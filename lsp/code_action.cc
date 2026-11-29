@@ -118,34 +118,58 @@ void AddEmptyParameterList(const Document& doc, const syntax::Diagnostic& diag, 
   });
 }
 
-// Every diagnostic that came with a machine-applicable fix gets it as a quick
-// fix, so a new suggestion in the parser shows up in the editor without a
-// handler of its own.
 void AddSuggestions(const Document& doc, const syntax::Diagnostic& diag, const Span& selection,
                     std::vector<CodeAction>& actions) {
   if (diag.suggestions.empty() || !Overlaps(diag.span, selection))
     return;
 
-  CodeAction action{
-      .title = diag.help.empty() ? std::format("Fix: {}", diag.message) : diag.help,
-      .isPreferred = true,
-      .uri = doc.GetUri(),
-  };
-
-  // `help:` is a sentence for the terminal ("#button elements should have ..."); as the
-  // title of an action it is the code that says what happens.
-  if (diag.code == syntax::DiagnosticCodes::kButtonMissingOnClick)
-    action.title = "Add an `on-click` property";
-  else if (action.title.size() > 72)
-    action.title = std::format("Fix: {}", diag.message);
+  std::vector<TextEdit> fix_edits{};
+  std::string fix_title{};
 
   for (const auto& edit : diag.suggestions) {
-    action.edits.push_back(TextEdit{
+    if (edit.kind == syntax::TextEdit::Kind::kSuppress) {
+      actions.push_back(CodeAction{
+          .title = edit.title.empty()
+                     ? std::format("Suppress {} with `kura-ignore-next-line`", syntax::ToString(diag.code))
+                     : edit.title,
+          .kind = "quickfix",
+          .isPreferred = false,
+          .uri = doc.GetUri(),
+          .edits = {TextEdit{
+              .range = doc.ToRange(edit.span),
+              .newText = edit.replacement,
+          }},
+      });
+      continue;
+    }
+
+    if (fix_title.empty() && !edit.title.empty())
+      fix_title = edit.title;
+
+    fix_edits.push_back(TextEdit{
         .range = doc.ToRange(edit.span),
         .newText = edit.replacement,
     });
   }
-  actions.push_back(std::move(action));
+
+  if (!fix_edits.empty()) {
+    if (fix_title.empty()) {
+      if (diag.code == syntax::DiagnosticCodes::kButtonMissingOnClick)
+        fix_title = "Add an `on-click` property";
+      else if (!diag.help.empty() && diag.help.size() <= 72)
+        fix_title = diag.help;
+      else
+        fix_title = std::format("Fix: {}", diag.message);
+    }
+
+    actions.push_back(CodeAction{
+        .title = std::move(fix_title),
+        .kind = "quickfix",
+        .isPreferred = true,
+        .uri = doc.GetUri(),
+        .edits = std::move(fix_edits),
+    });
+  }
 }
 }  // namespace
 
@@ -156,12 +180,12 @@ auto GetCodeActions(const Document& doc, const Range& range) -> std::vector<Code
 
   const auto selection = Span(doc.ToOffset(range.start), doc.ToOffset(range.end));
   for (const auto& diag : doc.GetTree()->GetDiagnostics()) {
-    if (diag.code == static_cast<uint64_t>(syntax::DiagnosticCodes::kFnWithoutParens))
+    if (diag.code == syntax::DiagnosticCodes::kFnWithoutParens)
       AddEmptyParameterList(doc, diag, selection, actions);
     else if (diag.code == syntax::DiagnosticCodes::kIfWithoutElse)
       AddElse(doc, diag, selection, actions);
-    else
-      AddSuggestions(doc, diag, selection, actions);
+
+    AddSuggestions(doc, diag, selection, actions);
   }
 
   return actions;

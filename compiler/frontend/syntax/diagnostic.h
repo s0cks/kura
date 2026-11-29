@@ -17,61 +17,63 @@ namespace kura::syntax {
 // `kurac --explain E0007` (and the LSP) can attach a long form explanation to
 // it. Codes are never reused. Name, code, one line summary.
 // clang-format off
-#define FOR_EACH_SYNTAX_DIAGNOSTIC(V)                                                  \
-  V(UnexpectedToken,           1, "unexpected token")                                  \
-  V(UnexpectedCharacter,       2, "character that is not part of Kura's syntax")       \
-  V(UnterminatedString,        3, "string literal is not terminated")                  \
-  V(InvalidEscape,             4, "unknown escape sequence in a string")               \
-  V(UnterminatedRawIdent,      5, "backtick name is not terminated")                   \
-  V(BadDirective,              6, "'@' is not followed by a directive name")           \
-  V(BinaryMinusSpacing,        7, "binary '-' needs whitespace on both sides")         \
-  V(IfWithoutElse,             8, "'if' without an 'else'")                            \
-  V(FnWithoutParens,           9, "function without a parameter list")                 \
-  V(ExternWithoutReturnType,  10, "extern function without a return type")             \
-  V(KeywordAsName,            11, "keyword used as a name")                            \
-  V(WildcardAsName,           12, "'_' used as a name")                                \
-  V(TopLevelExpression,       13, "expression at the top level")                       \
-  V(AssignToProperty,         14, "assignment to a property")                          \
-  V(BadRecordEntry,           15, "record entry is not 'name: value' or '...spread'")  \
-  V(PipeTargetNotCall,        16, "right side of '|>' is not a call")                  \
-  V(ForWithoutArrow,          17, "'for' without '=>'")                                \
-  V(UseWithoutHeader,         18, "'use' without a header string")                     \
-  V(ExpectedItem,             19, "expected a declaration")                            \
-  V(MissingClosingDelimiter,  20, "unclosed delimiter")                                \
-  V(DuplicateElse,            21, "'else' without a matching 'if'")                    \
-  V(EmptyMatch,               22, "'match' without any arms")                          \
-  V(TooMuchNesting,           23, "expression is nested too deeply")                   \
-  V(BadInterpolation,         24, "string interpolation is malformed")                 \
-  V(PlaceholderOutsideCall,   25, "'_' placeholder outside a call argument or pipe")   \
-  V(MixedPipes,               26, "'|>' and '<|' mixed without parentheses")           \
-  V(PositionalNotLast,        27, "positional argument followed by other arguments")   \
-  V(BadRecordUpdate,          28, "record update entry is malformed")                  \
-  V(WhenWithElse,             29, "'when' with an 'else'")                             \
-  V(BadForBinding,            30, "malformed 'for' binding")                           \
-  V(BadStaticAssert,          31, "malformed 'static-assert'")                         \
-  V(StyleError,               32, "style error")                                       \
-  V(BadElementId,             33, "element id is malformed")                           \
-  V(ButtonMissingOnClick,     34, "button element is missing on-click")                \
-  V(TestWithoutName,          35, "test is missing name")                              \
-  V(BadAssert,                36, "malformed 'assert'")                                \
-  V(AssertOutsideTest,        37, "'assert' outside 'test' block")                     \
-  V(FnNameNotKebabCase,       38, "function name is not kebabe-case")                  \
-  V(RecordNameNotPascalCase,  39, "record name is not PascalCase")                     \
-  V(FnMissingResultType,      40, "function is missing a return type")                 \
-  V(MountWithoutAlias,        41, "'mount' without a module name")                     \
-  V(MountNotAfterUse,         42, "'mount' after a declaration")                       \
-  V(UseAfterMount,            43, "'use' after a 'mount'")                             \
-  V(ModuleNotFound,           44, "imported module does not exist")                    \
-  V(ModuleCycle,              45, "modules import each other in a cycle")              \
-  V(DuplicateAlias,           46, "two imports with the same name")                    \
-  V(StdNotConfigured,         47, "standard library location is not set")              \
-  V(ModuleHasErrors,          48, "imported module has errors")                        \
-  V(MountUnknownAlias,        49, "'mount' of a name that is not imported")            \
-  V(MountNotModule,           50, "'mount' of a C header")                             \
+#define FOR_EACH_SYNTAX_DIAGNOSTIC(V)                                                    \
+  V(UnexpectedToken,           1, "unexpected token")                                    \
+  V(UnexpectedCharacter,       2, "character that is not part of Kura's syntax")         \
+  V(UnterminatedString,        3, "string literal is not terminated")                    \
+  V(InvalidEscape,             4, "unknown escape sequence in a string")                 \
+  V(UnterminatedRawIdent,      5, "backtick name is not terminated")                     \
+  V(BadDirective,              6, "'@' is not followed by a directive name")             \
+  V(BinaryMinusSpacing,        7, "binary '-' needs whitespace on both sides")           \
+  V(IfWithoutElse,             8, "'if' without an 'else'")                              \
+  V(FnWithoutParens,           9, "function without a parameter list")                   \
+  V(ExternWithoutReturnType,  10, "extern function without a return type")               \
+  V(KeywordAsName,            11, "keyword used as a name")                              \
+  V(WildcardAsName,           12, "'_' used as a name")                                  \
+  V(TopLevelExpression,       13, "expression at the top level")                         \
+  V(AssignToProperty,         14, "assignment to a property")                            \
+  V(BadRecordEntry,           15, "record entry is not 'name: value' or '...spread'")    \
+  V(PipeTargetNotCall,        16, "right side of '|>' is not a call")                    \
+  V(ForWithoutArrow,          17, "'for' without '=>'")                                  \
+  V(UseWithoutHeader,         18, "'use' without a header string")                       \
+  V(ExpectedItem,             19, "expected a declaration")                              \
+  V(MissingClosingDelimiter,  20, "unclosed delimiter")                                  \
+  V(DuplicateElse,            21, "'else' without a matching 'if'")                      \
+  V(EmptyMatch,               22, "'match' without any arms")                            \
+  V(TooMuchNesting,           23, "expression is nested too deeply")                     \
+  V(BadInterpolation,         24, "string interpolation is malformed")                   \
+  V(PlaceholderOutsideCall,   25, "'_' placeholder outside a call argument or pipe")     \
+  V(MixedPipes,               26, "'|>' and '<|' mixed without parentheses")             \
+  V(PositionalNotLast,        27, "positional argument followed by other arguments")     \
+  V(BadRecordUpdate,          28, "record update entry is malformed")                    \
+  V(WhenWithElse,             29, "'when' with an 'else'")                               \
+  V(BadForBinding,            30, "malformed 'for' binding")                             \
+  V(BadStaticAssert,          31, "malformed 'static-assert'")                           \
+  V(StyleError,               32, "style error")                                         \
+  V(BadElementId,             33, "element id is malformed")                             \
+  V(ButtonMissingOnClick,     34, "button element is missing on-click")                  \
+  V(TestWithoutName,          35, "test is missing name")                                \
+  V(BadAssert,                36, "malformed 'assert'")                                  \
+  V(AssertOutsideTest,        37, "'assert' outside 'test' block")                       \
+  V(FnNameNotKebabCase,       38, "function name is not kebabe-case")                    \
+  V(RecordNameNotPascalCase,  39, "record name is not PascalCase")                       \
+  V(FnMissingResultType,      40, "function is missing a return type")                   \
+  V(MountWithoutAlias,        41, "'mount' without a module name")                       \
+  V(MountNotAfterUse,         42, "'mount' after a declaration")                         \
+  V(UseAfterMount,            43, "'use' after a 'mount'")                               \
+  V(ModuleNotFound,           44, "imported module does not exist")                      \
+  V(ModuleCycle,              45, "modules import each other in a cycle")                \
+  V(DuplicateAlias,           46, "two imports with the same name")                      \
+  V(StdNotConfigured,         47, "standard library location is not set")                \
+  V(ModuleHasErrors,          48, "imported module has errors")                          \
+  V(MountUnknownAlias,        49, "'mount' of a name that is not imported")              \
+  V(MountNotModule,           50, "'mount' of a C header")                               \
   V(MountMissingMember,       51, "mounted module is missing a part of the UI contract") \
-  V(MountCannotExpand,        52, "'mount' cannot be expanded into this file")         \
-  V(MountNeverShown,          53, "mounted view is never shown")                       \
-  V(DuplicateMount,           54, "module mounted twice")
+  V(MountCannotExpand,        52, "'mount' cannot be expanded into this file")           \
+  V(MountNeverShown,          53, "mounted view is never shown")                         \
+  V(DuplicateMount,           54, "module mounted twice")                                \
+  V(UnclosedIgnoreBlock,      55, "unclosed `kura-ignore-begin` comment")                \
+  V(UnusedIgnoreComment,      56, "unused `kura-ignore` comment")
 // clang-format on
 
 enum class Severity : uint8_t {
@@ -100,8 +102,15 @@ auto ToString(Severity severity) -> std::string_view;
 auto ParseDiagnosticCode(const std::string_view rhs) -> std::optional<DiagnosticCode>;
 
 struct TextEdit {
+  enum class Kind : uint8_t {
+    kFix,
+    kSuppress,
+  };
+
+  Kind kind = Kind::kFix;
   Span span;                // Byte range [begin, end) in SourceFile to replace
   std::string replacement;  // Text to insert (empty = deletion, begin == end = insertion)
+  std::string title{};
 };
 
 struct Diagnostic {
@@ -143,6 +152,8 @@ struct Diagnostic {
     return *this;
   }
 };
+
+auto MakeAddIgnoreEdit(const SourceFile& source, const Diagnostic& d) -> TextEdit;
 
 class DiagnosticList {
  private:
@@ -188,6 +199,10 @@ class DiagnosticList {
     d.span = span;
     d.span_label = std::move(span_label);
     return Add(std::move(d));
+  }
+
+  auto mutable_data() -> std::vector<Diagnostic>& {
+    return diagnostics_;
   }
 
   // Orders by where in the file the diagnostics are; equal positions keep the
@@ -240,6 +255,7 @@ class DiagnosticList {
 struct SuppressionRule {
   bool all = false;
   bool used = false;
+  Span span{};
   std::vector<DiagnosticCode> codes{};
 
   auto Matches(const DiagnosticCode rhs) const -> bool {
@@ -250,10 +266,50 @@ struct SuppressionRule {
   }
 };
 
-using SuppressionRuleMap = std::unordered_map<uint32_t, std::vector<SuppressionRule>>;
+using SuppressionRuleList = std::vector<SuppressionRule>;
 
-void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Span>& comments,
-                                  SuppressionRuleMap& rules);
+struct SuppressionRange {
+  uint32_t start = 0;
+  uint32_t end = UINT32_MAX;
+  Span span{};
+  SuppressionRule rule{};
+};
+
+using SuppressionRangeList = std::vector<SuppressionRange>;
+
+struct SuppressionSet {
+  std::unordered_map<uint32_t, SuppressionRuleList> lines{};
+  SuppressionRangeList ranges{};
+
+  auto IsEmpty() const -> bool {
+    return lines.empty() && ranges.empty();
+  }
+
+  auto IsSuppressed(const uint32_t line, const DiagnosticCode code) -> bool {
+    if (const auto it = lines.find(line); it != lines.end()) {
+      for (auto& rule : it->second) {
+        if (rule.Matches(code)) {
+          rule.used = true;
+          return true;
+        }
+      }
+    }
+
+    for (auto& entry : ranges) {
+      if (line >= entry.start && line <= entry.end && entry.rule.Matches(code)) {
+        entry.rule.used = true;
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  void ReportUnused(const SourceFile& source, DiagnosticList& diagnostics) const;
+};
+
+void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Span>& comments, SuppressionSet& rules,
+                                  DiagnosticList& diagnostics);
 
 struct RenderOptions {
   bool color = false;

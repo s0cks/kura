@@ -2090,17 +2090,20 @@ class TreeBuilder {
         const bool has_any_arg = element->has_id || !element->props.empty();
         if (!has_any_arg) {
           diag.WithSuggestion({
+              TextEdit::Kind::kFix,
               Span{rparen_span->begin, rparen_span->begin},
               "on-click: MyMessage",
           });
         } else if (first_positional) {
-          diag.WithSuggestion({Span{
+          diag.WithSuggestion({TextEdit::Kind::kFix,
+                               Span{
                                    *first_positional,
                                    *first_positional,
                                },
                                "on-click: MyMessage, "});
         } else {
-          diag.WithSuggestion({Span{
+          diag.WithSuggestion({TextEdit::Kind::kFix,
+                               Span{
                                    rparen_span->begin,
                                    rparen_span->begin,
                                },
@@ -2108,6 +2111,7 @@ class TreeBuilder {
         }
       } else if (!lparen_span) {
         diag.WithSuggestion({
+            TextEdit::Kind::kFix,
             Span{
                 element->tag.span.end,
                 element->tag.span.end,
@@ -2850,25 +2854,27 @@ class TreeBuilder {
     TreeBuilder(*tree, options).Run();
     CoverChildren(const_cast<Module*>(tree->root_));
 
-    SuppressionRuleMap suppressions{};
-    ParseSuppressionRuleComments(tree->GetSource(), tree->GetComments(), suppressions);
-    if (!suppressions.empty()) {
+    SuppressionSet suppressions{};
+    ParseSuppressionRuleComments(tree->GetSource(), tree->GetComments(), suppressions, tree->diagnostics_);
+    if (!suppressions.IsEmpty()) {
       tree->diagnostics_.RemoveIf([&](const Diagnostic& d) {
         if (d.severity == Severity::kError)
           return false;
 
         const auto line = tree->GetSource().GetPosition(d.span.begin).line;
-        const auto it = suppressions.find(line);
-        if (it == suppressions.end())
-          return false;
-
-        for (const auto& rule : it->second) {
-          if (rule.Matches(d.code))
-            return true;
-        }
-
-        return false;
+        return suppressions.IsSuppressed(line, d.code);
       });
+      suppressions.ReportUnused(tree->GetSource(), tree->diagnostics_);
+    }
+
+    for (auto& d : tree->diagnostics_.mutable_data()) {
+      if (d.severity == Severity::kError)
+        continue;
+      if (d.code == DiagnosticCodes::kUnclosedIgnoreBlock || d.code == DiagnosticCodes::kUnusedIgnoreComment) {
+        continue;
+      }
+
+      d.WithSuggestion(MakeAddIgnoreEdit(tree->GetSource(), d));
     }
 
     tree->diagnostics_.SortBySpan();

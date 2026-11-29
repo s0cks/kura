@@ -119,7 +119,7 @@ fn view(state: State): Node => {
       #block(gap: 16px){
         #input(size: 24px, grow: 1, placeholder: "Init value...", on-input: InitValue, state.message)
 
-        // kura-ignore-next-line
+        // kura-ignore-next-line(K0034)
         #button(shrink: 0){
           #text("Set")
         }

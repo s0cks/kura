@@ -7,6 +7,55 @@
 #include <sstream>
 
 namespace kura::syntax {
+static inline auto Trim(std::string_view rhs) -> std::string_view {
+  while (!rhs.empty() && std::isspace(static_cast<unsigned char>(rhs.front())))
+    rhs.remove_prefix(1);
+  while (!rhs.empty() && std::isspace(static_cast<unsigned char>(rhs.back())))
+    rhs.remove_suffix(1);
+  return rhs;
+}
+
+static inline auto MakeDeleteCommentEdit(const SourceFile& source, const Span& comment_span) -> TextEdit {
+  const auto pos = source.GetPosition(comment_span.begin);
+  const Span line_span = source.GetLineSpan(pos.line);
+  const std::string_view line_text = source.GetText(line_span);
+  const std::string_view full_text = source.GetText(Span(0, source.GetSize()));
+
+  // Check if everything before the comment on this line is whitespace
+  const size_t comment_col = comment_span.begin - line_span.begin;
+  bool standalone_line = true;
+  for (size_t i = 0; i < comment_col; ++i) {
+    if (line_text[i] != ' ' && line_text[i] != '\t') {
+      standalone_line = false;
+      break;
+    }
+  }
+
+  if (standalone_line) {
+    uint32_t delete_end = line_span.end;
+    if (delete_end < full_text.size() && full_text[delete_end] == '\r')
+      ++delete_end;
+    if (delete_end < full_text.size() && full_text[delete_end] == '\n')
+      ++delete_end;
+
+    return TextEdit{
+        .span = Span(line_span.begin, delete_end),
+        .replacement = "",
+    };
+  }
+
+  uint32_t delete_begin = comment_span.begin;
+  while (delete_begin > line_span.begin &&
+         (full_text[delete_begin - 1] == ' ' || full_text[delete_begin - 1] == '\t')) {
+    --delete_begin;
+  }
+
+  return TextEdit{
+      .span = Span(delete_begin, comment_span.end),
+      .replacement = "",
+  };
+}
+
 static inline auto CodeToString(const DiagnosticCode code) -> std::string {
   char buffer[8];
   std::snprintf(buffer, sizeof(buffer), "K%04lu", code);
@@ -42,6 +91,78 @@ auto ToString(const Severity severity) -> std::string_view {
   }
 
   return "error";
+}
+
+static auto TryAppendToExistingIgnore(const SourceFile& source, const Span& line_span, std::string_view directive,
+                                      std::string_view code_str) -> std::optional<TextEdit> {
+  const std::string_view line_text = source.GetText(line_span);
+  const size_t dir_pos = line_text.find(directive);
+  if (dir_pos == std::string_view::npos)
+    return std::nullopt;
+
+  // Verify it's inside a `//` comment
+  const size_t comment_pos = line_text.rfind("//", dir_pos);
+  if (comment_pos == std::string_view::npos)
+    return std::nullopt;
+
+  const size_t open_paren = dir_pos + directive.size();
+  if (open_paren >= line_text.size() || line_text[open_paren] != '(')
+    return std::nullopt;
+
+  const size_t close_paren = line_text.find(')', open_paren + 1);
+  if (close_paren == std::string_view::npos)
+    return std::nullopt;
+
+  const std::string_view inner = Trim(line_text.substr(open_paren + 1, close_paren - open_paren - 1));
+  const uint32_t insert_offset = line_span.begin + static_cast<uint32_t>(close_paren);
+
+  std::string replacement = inner.empty() ? std::string(code_str) : ", " + std::string(code_str);
+  return TextEdit{
+      .kind = TextEdit::Kind::kSuppress,
+      .span = Span(insert_offset, insert_offset),
+      .replacement = std::move(replacement),
+      .title = "Suppress " + std::string(code_str) + " on this line",
+  };
+}
+
+auto MakeAddIgnoreEdit(const SourceFile& source, const Diagnostic& d) -> TextEdit {
+  const auto pos = source.GetPosition(d.span.begin);
+  const Span line_span = source.GetLineSpan(pos.line);
+  const std::string code_str = CodeToString(d.code);
+
+  // 1. Check for an existing `// kura-ignore-next-line(...)` on the line above
+  if (pos.line > 0) {
+    const Span prev_span = source.GetLineSpan(pos.line - 1);
+    if (auto edit = TryAppendToExistingIgnore(source, prev_span, "kura-ignore-next-line", code_str)) {
+      return *edit;
+    }
+  }
+
+  // 2. Check for an existing inline `// kura-ignore(...)` on the current line
+  if (auto edit = TryAppendToExistingIgnore(source, line_span, "kura-ignore", code_str)) {
+    return *edit;
+  }
+
+  // 3. Otherwise, insert a new indented `// kura-ignore-next-line(K00xx)` line above
+  const std::string_view line_text = source.GetText(line_span);
+  size_t indent_len = 0;
+  while (indent_len < line_text.size() && (line_text[indent_len] == ' ' || line_text[indent_len] == '\t')) {
+    ++indent_len;
+  }
+
+  std::string replacement;
+  replacement.reserve(indent_len + 32);
+  replacement.append(line_text.substr(0, indent_len));
+  replacement.append("// kura-ignore-next-line(");
+  replacement.append(code_str);
+  replacement.append(")\n");
+
+  return TextEdit{
+      .kind = TextEdit::Kind::kSuppress,
+      .span = Span(line_span.begin, line_span.begin),
+      .replacement = std::move(replacement),
+      .title = "Suppress " + code_str + " with `kura-ignore-next-line`",
+  };
 }
 
 namespace {
@@ -299,69 +420,153 @@ auto RenderToString(const SourceFile& source, const DiagnosticList& diagnostics,
   return ss.str();
 }
 
-static inline auto Trim(std::string_view rhs) -> std::string_view {
-  while (!rhs.empty() && std::isspace(static_cast<unsigned char>(rhs.front())))
-    rhs.remove_prefix(1);
-  while (!rhs.empty() && std::isspace(static_cast<unsigned char>(rhs.back())))
-    rhs.remove_suffix(1);
-  return rhs;
+static auto ParseRuleArgs(std::string_view rest, const Span& comment_span, SuppressionRule& out_rule) -> bool {
+  rest = Trim(rest);
+  out_rule.span = comment_span;
+
+  if (rest.starts_with('(')) {
+    const size_t close = rest.find(')');
+    if (close == std::string::npos)
+      return false;
+
+    std::string_view list = rest.substr(1, close - 1);
+    while (!list.empty()) {
+      const size_t comma = list.find(',');
+      const auto item = Trim(list.substr(0, comma));
+      if (auto code = ParseDiagnosticCode(item))
+        out_rule.codes.push_back(*code);
+
+      if (comma == std::string_view::npos)
+        break;
+
+      list.remove_prefix(comma + 1);
+    }
+
+    std::sort(out_rule.codes.begin(), out_rule.codes.end());
+    out_rule.codes.erase(std::unique(out_rule.codes.begin(), out_rule.codes.end()), out_rule.codes.end());
+    return !out_rule.codes.empty();
+  }
+
+  out_rule.all = true;
+  return true;
 }
 
 void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Span>& comments,
-                                  SuppressionRuleMap& rules) {
+                                  SuppressionSet& suppressions, DiagnosticList& diagnostics) {
+  std::vector<SuppressionRange> open_ranges{};
+
   for (const Span& span : comments) {
     std::string_view text = source.GetText(span);
     if (text.starts_with("//"))
       text.remove_prefix(2);
     text = Trim(text);
 
-    auto target_line = source.GetPosition(span.begin).line;
+    const uint32_t comment_line = source.GetPosition(span.begin).line;
+
+    enum class Kind { kLine, kNextLine, kBegin, kEnd };
+    Kind kind;
     std::string_view rest{};
 
-    if (text.starts_with("kura-ignore-next-line")) {
-      target_line += 1;
-      rest = text.substr(std::string_view("kura-ignore-next-line").size());
-    } else if (text.starts_with("kura-ignore")) {
-      rest = text.substr(std::string_view("kura-ignore").size());
-    } else if (text.starts_with("NOLINTNEXTLINE")) {
-      target_line += 1;
-      rest = text.substr(std::string_view("NOLINTNEXTLINE").size());
-    } else if (text.starts_with("NOLINT")) {
-      rest = text.substr(std::string_view("NOLINT").size());
-    } else {
+    auto match_prefix = [&](std::string_view prefix, Kind k) -> bool {
+      if (!text.starts_with(prefix))
+        return false;
+
+      const auto tail = text.substr(prefix.size());
+      if (!tail.empty() && tail.front() != '(' && !std::isspace(static_cast<unsigned char>(tail.front())))
+        return false;
+
+      kind = k;
+      rest = tail;
+      return true;
+    };
+
+    if (!match_prefix("kura-ignore-next-line", Kind::kNextLine) && !match_prefix("kura-ignore-begin", Kind::kBegin) &&
+        !match_prefix("kura-ignore-end", Kind::kEnd) && !match_prefix("kura-ignore", Kind::kLine) &&
+        !match_prefix("NOLINTNEXTLINE", Kind::kNextLine) && !match_prefix("NOLINTBEGIN", Kind::kBegin) &&
+        !match_prefix("NOLINTEND", Kind::kEnd) && !match_prefix("NOLINT", Kind::kLine)) {
       continue;
     }
 
-    if (!rest.empty() && rest.front() != '(' && !std::isspace(static_cast<unsigned char>(rest.front())))
-      continue;
-
-    rest = Trim(rest);
     SuppressionRule rule{};
-    if (rest.starts_with('(')) {
-      const size_t close = rest.find(')');
-      if (close == std::string::npos)
-        continue;
+    if (!ParseRuleArgs(rest, span, rule))
+      continue;
 
-      std::string_view list = rest.substr(1, close - 1);
-      while (!list.empty()) {
-        const size_t comma = list.find(',');
-        const auto item = Trim(list.substr(0, comma));
-        if (auto code = ParseDiagnosticCode(item))
-          rule.codes.push_back(*code);
+    switch (kind) {
+      case Kind::kLine:
+        suppressions.lines[comment_line].push_back(std::move(rule));
+        break;
 
-        if (comma == std::string_view::npos)
-          break;
+      case Kind::kNextLine:
+        suppressions.lines[comment_line + 1].push_back(std::move(rule));
+        break;
 
-        list.remove_prefix(comma + 1);
+      case Kind::kBegin:
+        open_ranges.push_back(SuppressionRange{
+            .start = comment_line,
+            .end = UINT32_MAX,
+            .rule = std::move(rule),
+        });
+        break;
+
+      case Kind::kEnd: {
+        bool matched = false;
+        for (auto it = open_ranges.rbegin(); it != open_ranges.rend(); ++it) {
+          if (rule.all || (it->rule.all == rule.all && it->rule.codes == rule.codes)) {
+            it->end = comment_line;
+            it->span = span;
+            suppressions.ranges.push_back(std::move(*it));
+            open_ranges.erase(std::next(it).base());
+            matched = true;
+            break;
+          }
+        }
+
+        if (!matched) {
+          diagnostics
+              .Warning(DiagnosticCodes::kUnclosedIgnoreBlock, span,
+                       "unmatched `kura-ignore-end` with no matching `kura-ignore-begin`",
+                       "no matching `kura-ignore-begin`")
+              .WithHelp("remove this comment or add a matching `// kura-ignore-begin` above it");
+        }
+
+        break;
       }
-
-      if (rule.codes.empty())
-        continue;
-    } else {
-      rule.all = true;
     }
-
-    rules[target_line].push_back(std::move(rule));
   }
+
+  for (auto& dangling : open_ranges) {
+    diagnostics
+        .Warning(DiagnosticCodes::kUnclosedIgnoreBlock, dangling.rule.span, "unclosed `kura-ignore-begin` block",
+                 "never closed")
+        .WithHelp("add a matching `// kura-ignore-end` below the suppressed code");
+    suppressions.ranges.push_back(std::move(dangling));
+  }
+}
+
+void SuppressionSet::ReportUnused(const SourceFile& source, DiagnosticList& diagnostics) const {
+  auto warn_unused = [&](const SuppressionRule& rule, const Span& extra_span = {}) {
+    if (rule.used)
+      return;
+
+    auto& diag =
+        diagnostics
+            .Warning(DiagnosticCodes::kUnusedIgnoreComment, rule.span,
+                     "this ignore comment does not suppress any warning or style diagnostic", "unused ignore comment")
+            .WithHelp("remove this comment if the issue has already been fixed")
+            .WithSuggestion(MakeDeleteCommentEdit(source, rule.span));
+
+    if (extra_span.end > extra_span.begin) {
+      diag.WithLabel(extra_span, "matching `kura-ignore-end` here")
+          .WithSuggestion(MakeDeleteCommentEdit(source, extra_span));
+    }
+  };
+
+  for (const auto& [line, rules] : lines) {
+    for (const auto& rule : rules)
+      warn_unused(rule);
+  }
+
+  for (const auto& range : ranges)
+    warn_unused(range.rule, range.span);
 }
 }  // namespace kura::syntax
