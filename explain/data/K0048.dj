@@ -1,0 +1,24 @@
+---
+code: K0048
+title: Module Has Errors
+severity: ERROR
+since: 0.1.0
+category: module
+deprecated: False
+tags: [module, use, import]
+description: "an imported module has errors"
+---
+
+A file can't be used by another while it has errors of its own. The error is shown on the `use`, with the first error of the module as a note; the module's other errors are shown in the module.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+```
+
+where `inventory.kui` doesn't parse.
+
+## Solution
+
+Fix the errors in the imported file.

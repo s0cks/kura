@@ -148,6 +148,12 @@ auto FindRenameable(Document& doc, const Position& pos) -> std::expected<Renamea
         std::format("`{}` is the name Kura gives the header; write `as <name>` after the `use` to choose one", decl.name));
   }
 
+  if (decl.kind == DeclKind::kField && decl.node && decl.node->Is<syntax::MountDecl>()) {
+    return std::unexpected(std::format(
+        "`{}` is a field that `mount {}` adds; rename the name the `use` gives the module instead, and the field follows",
+        decl.name, decl.name));
+  }
+
   if (decl.kind == DeclKind::kField) {
     // Fields are found by the type of what is in front of the `.`. Where that type
     // can't be worked out, a use can't be tied to the field, and renaming only the
@@ -226,7 +232,24 @@ auto Rename(Document& doc, const Position& pos, const std::string& new_name)
   };
 
   const auto old_spelling = decl.raw ? "`" + decl.name + "`" : decl.name;
-  for (const auto* o : bindings.GetOccurrences(decl.id, false)) {
+
+  // A module that is mounted gives its name to a field of `State`: the
+  // field is renamed with it, wherever it is used.
+  std::vector<const Occurrence*> occurrences = bindings.GetOccurrences(decl.id, false);
+  if (decl.kind == DeclKind::kAlias) {
+    for (const auto& other : bindings.GetDecls()) {
+      if (other.kind != DeclKind::kField || !other.node || !other.node->Is<syntax::MountDecl>() || other.name != decl.name)
+        continue;
+      for (const auto* sibling : bindings.GetChildren(static_cast<uint32_t>(other.parent))) {
+        if (sibling->kind == DeclKind::kField && sibling->name == bare && sibling->id != other.id)
+          return std::unexpected(std::format("`State` already has a field called `{}`, which the renamed mount would collide with", bare));
+      }
+      for (const auto* o : bindings.GetOccurrences(other.id, false))
+        occurrences.push_back(o);
+    }
+  }
+
+  for (const auto* o : occurrences) {
     const bool is_field = decl.kind == DeclKind::kField;
     switch (o->pun) {
       case Pun::kArg:

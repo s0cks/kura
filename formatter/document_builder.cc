@@ -242,11 +242,15 @@ LOWER_FN(Directive) {
 }
 
 LOWER_FN(Module) {
-  // use expressions first
+  // use expressions first, then the mounts that follow them
   std::vector<NodePtr> use{};
   for (const auto& item : rhs.items) {
     if (const auto* use_node = item->As<syntax::UseDecl>())
       use.push_back(Lower(*use_node));
+  }
+  for (const auto& item : rhs.items) {
+    if (const auto* mount_node = item->As<syntax::MountDecl>())
+      use.push_back(Lower(*mount_node));
   }
   const auto use_node = use.empty() ? NewEmpty()
                                     : NewConcat({
@@ -258,14 +262,14 @@ LOWER_FN(Module) {
   std::vector<NodePtr> items{};
   if (config_.types_first) {
     for (const auto* item : rhs.items) {
-      if (const auto* use_node = item->As<syntax::UseDecl>())
+      if (item->Is<syntax::UseDecl>() || item->Is<syntax::MountDecl>())
         continue;
       else if (const auto* type_node = item->As<syntax::TypeDecl>())
         items.push_back(Lower(*item));
     }
 
     for (const auto* item : rhs.items) {
-      if (const auto* use_node = item->As<syntax::UseDecl>())
+      if (item->Is<syntax::UseDecl>() || item->Is<syntax::MountDecl>())
         continue;
       else if (const auto* type_node = item->As<syntax::TypeDecl>())
         continue;
@@ -274,7 +278,7 @@ LOWER_FN(Module) {
     }
   } else {
     for (const auto* item : rhs.items) {
-      if (const auto* use_node = item->As<syntax::UseDecl>())
+      if (item->Is<syntax::UseDecl>() || item->Is<syntax::MountDecl>())
         continue;
 
       items.push_back(Lower(*item));
@@ -883,6 +887,19 @@ LOWER_FN(UseDecl) {
   return NewGroup(NewConcat(parts));
 }
 
+LOWER_FN(MountDecl) {
+  std::vector<NodePtr> parts{};
+  for (const auto& dir : rhs.directives)
+    parts.push_back(Lower(*dir));
+  parts.push_back(NewText("mount "));
+  parts.push_back(FormatName(rhs.alias));
+  return NewConcat(parts);
+}
+
+LOWER_FN(TypePattern) {
+  return NewConcat({FormatName(rhs.qualifier), NewText("."), FormatName(rhs.member)});
+}
+
 LOWER_FN(NamedType) {
   if (rhs.args.empty())
     return FormatName(rhs.name);
@@ -1197,6 +1214,8 @@ auto DocumentBuilder::Lower(const syntax::Node& node) -> NodePtr {
     LOWER(Pipe)
     LOWER(ForExpr);
     LOWER(Paren);
+    LOWER(MountDecl);
+    LOWER(TypePattern);
     LOWER(BoolLit);
     LOWER(Index);
     LOWER(RangeExpr);

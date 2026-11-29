@@ -1,0 +1,31 @@
+---
+code: K0053
+title: Mount Never Shown
+severity: WARNING
+since: 0.1.0
+category: mount
+deprecated: False
+tags: [mount, module, view]
+description: "a mounted view is never shown"
+---
+
+A mounted module's `view` is placed with `#name`, where `name` is the mount. With no `#name` anywhere in the file, the module's state and messages are part of the program, but nothing of it is drawn.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+mount inv
+
+fn view(state: State): Node => #block {}
+```
+
+## Solution
+
+Put `#inv` where the view belongs:
+
+```kura
+fn view(state: State): Node => #block {
+  #inv
+}
+```

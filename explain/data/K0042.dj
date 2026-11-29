@@ -1,0 +1,33 @@
+---
+code: K0042
+title: Mount Not After Use
+severity: ERROR
+since: 0.1.0
+category: parse
+deprecated: False
+tags: [parse, syntax, mount, use]
+description: "`mount` must come right after the `use` lines"
+---
+
+`use` lines come first in a file, then `mount` lines, then everything else. A `mount` is part of the file's imports: it says that a module brought in by `use` is part of this UI, and the declarations below it rely on what it adds.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+
+type Message = Reset
+
+mount inv
+```
+
+## Solution
+
+Move the `mount` up, below the last `use`:
+
+```kura
+use "inventory.kui" as inv
+mount inv
+
+type Message = Reset
+```

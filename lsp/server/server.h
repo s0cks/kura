@@ -10,6 +10,7 @@
 #include "lsp/diagnostic.h"
 #include "lsp/document.h"
 #include "lsp/error.h"
+#include "frontend/module/module.h"
 #include "lsp/modules.h"
 #include "lsp/server/response.h"
 #include "lsp/server/router.h"
@@ -52,6 +53,25 @@ class Server {
   Router router_{};
   DocumentStore docs_{};
   ModuleResolver modules_{docs_};
+
+  // What the compiler's module graph reads: the editor's text first, the disk after.
+  class EditorFileSystem final : public module::FileSystem {
+   private:
+    DocumentStore& docs_;
+    module::DiskFileSystem disk_{};
+
+   public:
+    explicit EditorFileSystem(DocumentStore& docs) :
+      docs_(docs) {}
+
+    auto Read(const std::filesystem::path& path) const -> std::optional<std::string> override;
+  };
+
+  EditorFileSystem editor_files_{docs_};
+  std::unique_ptr<module::Graph> graph_{};
+
+  // The graph is made when first needed, and again when the standard library moves.
+  auto GetGraph() -> module::Graph&;
   ServerInfo info_{};
   ServerCapabilities caps_{};
 
@@ -123,6 +143,14 @@ class Server {
   void Send(const json_int_t req_id, const std::vector<CompletionItem>& rhs);
   void Send(const json_int_t req_id, const std::vector<CodeAction>& rhs);
   void Send(const URI& uri, const std::vector<Diagnostic>& diagnostics);
+
+  // Tells the editor what is wrong with `doc`: what the parser found, and what is
+  // wrong with its imports and mounts.
+  void PublishDiagnostics(Document& doc);
+
+  // Does that again for every other open file that imports `doc`: what a module
+  // is missing or has wrong is news in the files that use it.
+  void RefreshImporters(Document& doc);
 
   // Answers a request with `result`, taking ownership of it. A null `result`
   // is sent as JSON `null`, which is how a request with nothing to say is

@@ -457,6 +457,39 @@ void CompleteModuleMember(Builder& b, Document& from, const Decl& alias, ModuleR
   }
 }
 
+// The `mount` fields of the record type `type` names: written nowhere, added by `mount`.
+auto FindMountField(const Bindings& bindings, const syntax::Node* type, const std::string& name) -> const Decl* {
+  const auto* named = type ? type->As<syntax::NamedType>() : nullptr;
+  if (!named)
+    return nullptr;
+  for (const auto& decl : bindings.GetDecls()) {
+    if (decl.kind != DeclKind::kType || decl.name != named->name.GetValue())
+      continue;
+    for (const auto* child : bindings.GetChildren(decl.id)) {
+      if (child->kind == DeclKind::kField && child->node && child->node->Is<syntax::MountDecl>() &&
+          (name.empty() || child->name == name))
+        return child;
+    }
+  }
+  return nullptr;
+}
+
+auto MountFieldsOf(const Bindings& bindings, const syntax::Node* type) -> std::vector<const Decl*> {
+  std::vector<const Decl*> fields{};
+  const auto* named = type ? type->As<syntax::NamedType>() : nullptr;
+  if (!named)
+    return fields;
+  for (const auto& decl : bindings.GetDecls()) {
+    if (decl.kind != DeclKind::kType || decl.name != named->name.GetValue())
+      continue;
+    for (const auto* child : bindings.GetChildren(decl.id)) {
+      if (child->kind == DeclKind::kField && child->node && child->node->Is<syntax::MountDecl>())
+        fields.push_back(child);
+    }
+  }
+  return fields;
+}
+
 void CompleteMember(Builder& b, Document& doc, const Bindings& bindings, const uint32_t offset, ModuleResolver* modules) {
   const auto& chain = b.ctx.chain;
   if (chain.empty())
@@ -475,6 +508,24 @@ void CompleteMember(Builder& b, Document& doc, const Bindings& bindings, const u
     const auto fields = RecordFieldsOf(bindings, type);
     const auto it = std::find_if(fields.begin(), fields.end(), [&](const syntax::Field* f) { return f->name.GetValue() == chain[i]; });
     if (it == fields.end()) {
+      // `state.inv.`: `inv` is a mounted module's State, whose fields are in that module.
+      if (i + 1 == chain.size()) {
+        if (const auto* mount = FindMountField(bindings, type, chain[i])) {
+          const auto* use = bindings.Lookup(mount->name, Ns::kValue, offset);
+          const auto* use_decl = use && use->node ? use->node->As<syntax::UseDecl>() : nullptr;
+          auto* module = use_decl && modules ? modules->LoadUse(doc, *use_decl) : nullptr;
+          auto* module_bindings = module ? module->GetBindings() : nullptr;
+          if (module_bindings) {
+            for (const auto* d : GetTopLevelDecls(*module, Ns::kType)) {
+              if (d->name != "State" || d->kind != DeclKind::kType)
+                continue;
+              for (const auto* field : RecordFieldsOf(*module_bindings, d->node->As<syntax::TypeDecl>()->type))
+                b.Add(CompletionItem::kField, field->name.GetValue(), TypeToString(field->type), {}, false, "1");
+            }
+            return;
+          }
+        }
+      }
       known = false;
       break;
     }
@@ -484,6 +535,8 @@ void CompleteMember(Builder& b, Document& doc, const Bindings& bindings, const u
   if (known) {
     for (const auto* field : RecordFieldsOf(bindings, type))
       b.Add(CompletionItem::kField, field->name.GetValue(), TypeToString(field->type), {}, false, "1");
+    for (const auto* mounted : MountFieldsOf(bindings, type))
+      b.Add(CompletionItem::kField, mounted->name, mounted->name + ".State (mounted)", {}, false, "1");
     if (const auto* named = type->As<syntax::NamedType>()) {
       for (const auto& name : BuiltinFields(named->name.text))
         b.Add(CompletionItem::kField, name, named->name.text, {}, false, "1");

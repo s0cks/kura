@@ -7,6 +7,7 @@
 
 #include "compiler/frontend/syntax/parser.h"
 #include "lsp/binder.h"
+#include "lsp/diagnostic.h"
 #include "lsp/symbol.h"
 #include "lsp/types.h"
 #include "lsp/uri.h"
@@ -25,6 +26,7 @@ class Document {
   uint64_t tree_version_ = 0;
   std::shared_ptr<const syntax::SourceFile> source_{};
   std::unique_ptr<Bindings> bindings_{};
+  std::vector<Diagnostic> syntax_diagnostics_{};
 
   void Update(std::string content);
 
@@ -105,6 +107,15 @@ class Document {
   // The names in the current tree: what they are declared as and where they
   // are used. Built when first asked for, and again after the tree changes.
   auto GetBindings() -> const Bindings*;
+
+  // What the parser found wrong with the text, as of the last indexing run.
+  auto GetSyntaxDiagnostics() const -> const std::vector<Diagnostic>& {
+    return syntax_diagnostics_;
+  }
+
+  void SetSyntaxDiagnostics(std::vector<Diagnostic> diagnostics) {
+    syntax_diagnostics_ = std::move(diagnostics);
+  }
 
   auto GetOffsetNode(uint32_t offset) const -> const syntax::Node* {
     return tree_ ? syntax::FindNodeAt(tree_->GetRoot(), offset) : nullptr;

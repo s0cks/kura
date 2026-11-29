@@ -63,8 +63,8 @@ TEST(LexerTest, NumbersAndUnits) {
 
 TEST(LexerTest, Punctuation) {
   EXPECT_EQ(Kinds("|> || | ... . => == = != ! <= >= < >"),
-            (Kinds_t{K::kPipe, K::kOr, K::kBar, K::kSpread, K::kDot, K::kFatArrow, K::kEq, K::kAssign, K::kNeq, K::kBang,
-                     K::kLe, K::kGe, K::kLt, K::kGt, K::kEof}));
+            (Kinds_t{K::kPipe, K::kOr, K::kBar, K::kSpread, K::kDot, K::kFatArrow, K::kEq, K::kAssign, K::kNeq,
+                     K::kBang, K::kLe, K::kGe, K::kLt, K::kGt, K::kEof}));
   // `>>` is two tokens so that Seq<Seq<Px>> closes both lists
   EXPECT_EQ(Kinds(">>"), (Kinds_t{K::kGt, K::kGt, K::kEof}));
 }
@@ -83,7 +83,7 @@ TEST(LexerTest, UnterminatedStringIsReportedAndStillAToken) {
   const SourceFile source("t", "let s = \"abc\nlet t = 1");
   const auto result = Lex(source, diagnostics);
   ASSERT_EQ(diagnostics.size(), 1U);
-  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCode::kUnterminatedString);
+  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCodes::kUnterminatedString);
   EXPECT_EQ(diagnostics.at(0).span, Span(8, 9));
   // lexing carried on into the second line
   EXPECT_EQ(result.tokens[3].kind, K::kString);
@@ -95,7 +95,7 @@ TEST(LexerTest, UnknownEscapeIsReported) {
   const SourceFile source("t", "\"a\\qb\"");
   Lex(source, diagnostics);
   ASSERT_EQ(diagnostics.size(), 1U);
-  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCode::kInvalidEscape);
+  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCodes::kInvalidEscape);
   EXPECT_EQ(diagnostics.at(0).span, Span(2, 4));
 }
 
@@ -107,7 +107,7 @@ TEST(LexerTest, DirectivesAndRawNames) {
   const auto result = Lex(source, diagnostics);
   EXPECT_EQ(result.tokens[0].kind, K::kInvalid);
   ASSERT_EQ(diagnostics.size(), 1U);
-  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCode::kBadDirective);
+  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCodes::kBadDirective);
 }
 
 TEST(LexerTest, CommentsAreKeptAside) {
@@ -201,7 +201,7 @@ TEST(LexerTest, AnUnclosedInterpolationIsReportedOnce) {
   const SourceFile source("t", "let s = \"a {b c\nlet t = 1");
   const auto result = Lex(source, diagnostics);
   ASSERT_EQ(diagnostics.size(), 1U);
-  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCode::kBadInterpolation);
+  EXPECT_EQ(diagnostics.at(0).code, DiagnosticCodes::kBadInterpolation);
   EXPECT_EQ(diagnostics.at(0).span, Span(11, 12));
   EXPECT_EQ(result.tokens[4].kind, K::kLet);
 }

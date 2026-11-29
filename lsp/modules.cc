@@ -4,24 +4,25 @@
 #include <optional>
 #include <sstream>
 
+#include "frontend/module/module.h"
 #include "lsp/uri.h"
 
 namespace kura::lsp {
 namespace fs = std::filesystem;
 
-auto ModuleResolver::ResolvePath(const Document& from, const std::string& header) -> fs::path {
-  if (!header.ends_with(".kui") || header.starts_with("std/"))
-    return {};
+auto ModuleResolver::GetStdRoot() const -> std::optional<fs::path> {
+  return std_root_ ? std_root_ : module::GetStdRootFromEnvironment();
+}
 
+auto ModuleResolver::ResolvePath(const Document& from, const std::string& header) const -> fs::path {
   const auto from_path = UriToPath(from.GetUri());
   if (!from_path)
     return {};
 
-  const fs::path target(header);
-  const auto resolved = target.is_absolute() ? target : fs::path(*from_path).parent_path() / target;
-  std::error_code ec{};
-  auto canonical = fs::weakly_canonical(resolved, ec);
-  return ec ? resolved.lexically_normal() : canonical;
+  const auto resolved = module::ResolveHeader(*from_path, header, GetStdRoot());
+  if (resolved.kind != module::ResolvedHeader::kFile && resolved.kind != module::ResolvedHeader::kStd)
+    return {};
+  return resolved.path;
 }
 
 auto ModuleResolver::Load(const fs::path& path) -> Document* {

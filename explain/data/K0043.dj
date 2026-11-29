@@ -1,0 +1,30 @@
+---
+code: K0043
+title: Use After Mount
+severity: ERROR
+since: 0.1.0
+category: parse
+deprecated: False
+tags: [parse, syntax, mount, use]
+description: "`use` must come before any `mount`"
+---
+
+All the `use` lines of a file come before its first `mount`, so the imports are read in one place.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+mount inv
+use "hud.kui" as hud
+```
+
+## Solution
+
+Move the `use` above the first `mount`:
+
+```kura
+use "inventory.kui" as inv
+use "hud.kui" as hud
+mount inv
+```

@@ -27,7 +27,8 @@ target_link_libraries(kura-lsp-common
   PUBLIC jansson::jansson
          $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
          kurart
-         kura-compiler)
+         kura-compiler
+         kura-module)
 
 add_executable(kura-lsp main.cc)
 target_link_libraries(kura-lsp

@@ -7,7 +7,7 @@
 #include <sstream>
 
 namespace kura::syntax {
-static inline auto CodeToString(const uint64_t code) -> std::string {
+static inline auto CodeToString(const DiagnosticCode code) -> std::string {
   char buffer[8];
   std::snprintf(buffer, sizeof(buffer), "K%04lu", code);
   return buffer;
@@ -20,7 +20,7 @@ auto ToString(const DiagnosticCode code) -> std::string {
 auto GetSummary(const DiagnosticCode code) -> std::string_view {
   switch (code) {
 #define DEFINE_CASE(Name, Number, Summary) \
-  case DiagnosticCode::k##Name:            \
+  case DiagnosticCodes::k##Name:           \
     return Summary;
     FOR_EACH_SYNTAX_DIAGNOSTIC(DEFINE_CASE)
 #undef DEFINE_CASE
@@ -258,6 +258,27 @@ class DiagnosticRenderer {
   }
 };
 
+auto ParseDiagnosticCode(const std::string_view rhs) -> std::optional<DiagnosticCode> {
+  if (rhs.size() == 5 && (rhs[0] == 'K' || rhs[0] == 'k')) {
+    uint64_t val = 0;
+    for (size_t i = 1; i < 5; ++i) {
+      if (rhs[i] < '0' || rhs[i] > '9')
+        return std::nullopt;
+
+      val = val * 10 + (rhs[i] - '0');
+    }
+
+    if (val > 0 && val < kTotalNumberOfParserDiagnosticCodes) {
+      return static_cast<DiagnosticCode>(val);
+    }
+
+    return std::nullopt;
+  }
+
+  // TODO(@s0cks): parse by name
+  return std::nullopt;
+}
+
 void Render(std::ostream& out, const SourceFile& source, const Diagnostic& d, const RenderOptions& options) {
   DiagnosticRenderer renderer(out, options);
   renderer.Render(source, d);
@@ -276,5 +297,71 @@ auto RenderToString(const SourceFile& source, const DiagnosticList& diagnostics,
   std::stringstream ss{};
   Render(ss, source, diagnostics, options);
   return ss.str();
+}
+
+static inline auto Trim(std::string_view rhs) -> std::string_view {
+  while (!rhs.empty() && std::isspace(static_cast<unsigned char>(rhs.front())))
+    rhs.remove_prefix(1);
+  while (!rhs.empty() && std::isspace(static_cast<unsigned char>(rhs.back())))
+    rhs.remove_suffix(1);
+  return rhs;
+}
+
+void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Span>& comments,
+                                  SuppressionRuleMap& rules) {
+  for (const Span& span : comments) {
+    std::string_view text = source.GetText(span);
+    if (text.starts_with("//"))
+      text.remove_prefix(2);
+    text = Trim(text);
+
+    auto target_line = source.GetPosition(span.begin).line;
+    std::string_view rest{};
+
+    if (text.starts_with("kura-ignore-next-line")) {
+      target_line += 1;
+      rest = text.substr(std::string_view("kura-ignore-next-line").size());
+    } else if (text.starts_with("kura-ignore")) {
+      rest = text.substr(std::string_view("kura-ignore").size());
+    } else if (text.starts_with("NOLINTNEXTLINE")) {
+      target_line += 1;
+      rest = text.substr(std::string_view("NOLINTNEXTLINE").size());
+    } else if (text.starts_with("NOLINT")) {
+      rest = text.substr(std::string_view("NOLINT").size());
+    } else {
+      continue;
+    }
+
+    if (!rest.empty() && rest.front() != '(' && !std::isspace(static_cast<unsigned char>(rest.front())))
+      continue;
+
+    rest = Trim(rest);
+    SuppressionRule rule{};
+    if (rest.starts_with('(')) {
+      const size_t close = rest.find(')');
+      if (close == std::string::npos)
+        continue;
+
+      std::string_view list = rest.substr(1, close - 1);
+      while (!list.empty()) {
+        const size_t comma = list.find(',');
+        const auto item = Trim(list.substr(0, comma));
+        if (auto code = ParseDiagnosticCode(item))
+          rule.codes.push_back(*code);
+
+        if (comma == std::string_view::npos)
+          break;
+
+        list.remove_prefix(comma + 1);
+      }
+
+      if (rule.codes.empty())
+        continue;
+    } else {
+      rule.all = true;
+    }
+
+    rules[target_line].push_back(std::move(rule));
+  }
 }
 }  // namespace kura::syntax

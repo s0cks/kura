@@ -225,6 +225,12 @@ auto DescribeDecl(const Bindings& bindings, const Decl& decl, const std::string_
       break;
     }
     case DeclKind::kField: {
+      if (node && node->Is<syntax::MountDecl>()) {
+        // Written nowhere: `mount` adds it.
+        code = std::format("{}: {}.State", decl.name, decl.name);
+        note = std::format("A field of `{}`, added by `mount {}`.", parent_name(), decl.name);
+        break;
+      }
       const auto* f = node->As<syntax::Field>();
       code = std::format("{}{}: {}", decl.name, f && f->optional ? "?" : "", f ? TypeToString(f->type) : "?");
       note = std::format("A field of `{}`.", parent_name());

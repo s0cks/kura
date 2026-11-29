@@ -1,0 +1,24 @@
+---
+code: K0047
+title: Std Not Configured
+severity: ERROR
+since: 0.1.0
+category: module
+deprecated: False
+tags: [module, use, std, environment]
+description: "the standard library's location is not set"
+---
+
+`use "std/color.kui"` names a file in the standard library. Where that is comes from the `KURA_STD` environment variable. Kura doesn't guess a location: a standard library that isn't where it was looked for would silently be some other file.
+
+## Example
+
+```kura
+use "std/color.kui" as color
+```
+
+with `KURA_STD` unset.
+
+## Solution
+
+Set `KURA_STD` to the folder that holds the standard library, such as `export KURA_STD=/usr/local/share/kura/std`. A language server started by an editor needs it in the editor's environment, or in its `stdRoot` initialization option.

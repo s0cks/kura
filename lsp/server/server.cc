@@ -358,10 +358,13 @@ void Server::HandleDidClose(const Request& req) {
   TextDocument textDocument{};
   textDocument << doc;
   log::info(std::format("didClose: {}", textDocument.uri));
+  // What the files that import it see changes when the editor's text of it is gone.
+  Document closed_copy(textDocument.uri, "");
   docs_.Remove(textDocument.uri);
   // A closed file has no problems to show, and the editor keeps what it was
   // last told until it is told otherwise.
   Send(textDocument.uri, std::vector<Diagnostic>{});
+  RefreshImporters(closed_copy);
 }
 
 void Server::HandleHover(const Request& req) {

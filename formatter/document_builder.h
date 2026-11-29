@@ -53,6 +53,8 @@ class DocumentBuilder {
   DECLARE_LOWER_FN(Pipe);
   DECLARE_LOWER_FN(ForExpr);
   DECLARE_LOWER_FN(Paren);
+  DECLARE_LOWER_FN(MountDecl);
+  DECLARE_LOWER_FN(TypePattern);
   DECLARE_LOWER_FN(BoolLit);
   DECLARE_LOWER_FN(Index);
   DECLARE_LOWER_FN(RangeExpr);

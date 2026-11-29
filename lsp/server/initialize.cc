@@ -1,3 +1,5 @@
+#include <filesystem>
+
 #include "lsp/json.h"
 #include "lsp/server/initialize.h"
 #include "lsp/uri.h"
@@ -42,6 +44,15 @@ void Server::HandleInitialize(const Request& req) {
       add_root(json::GetString(req.params, "rootUri"));
   }
   modules_.SetRoots(std::move(roots));
+
+  // `initializationOptions.stdRoot` says where `std/` is; without it, $KURA_STD does.
+  graph_.reset();
+  if (req.params) {
+    if (const auto* options = json::GetObject(req.params, "initializationOptions")) {
+      if (const auto root = json::GetString(options, "stdRoot"); !root.empty())
+        modules_.SetStdRoot(std::filesystem::path(root));
+    }
+  }
 
   return Send(req.id, InitializeResult{
                           .info = info_,

@@ -1,0 +1,3 @@
+use "a.kui" as a
+fn f() => 1
+mount a

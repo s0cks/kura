@@ -24,6 +24,7 @@ namespace kura::syntax {
   V(In,     "in")                  \
   V(Fold,   "fold")                \
   V(Use,    "use")                 \
+  V(Mount,  "mount")               \
   V(As,     "as")                  \
   V(Extern, "extern")              \
   V(When,   "when")                \

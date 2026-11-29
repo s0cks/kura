@@ -427,6 +427,98 @@ TEST(FormattingTest, LeavesAFileWithSyntaxErrorsAlone) {
   EXPECT_FALSE(FormatDocument(*doc, FormattingOptions{}));
 }
 
+// ---- mount --------------------------------------------------------------------
+
+namespace {
+constexpr auto kMounted = R"(use "inventory.kui" as inv
+mount inv
+
+type Message = Reset
+
+type State = {
+  value: Int,
+}
+
+fn init(): State => { value: 0 }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    Reset => { state | value: 0 }
+  }
+
+fn total(state: State): Int => state.value + state.inv.count
+
+fn view(state: State): Node => #block {
+  #inv
+}
+)";
+}  // namespace
+
+TEST(MountLspTest, TheFieldItAddsIsDeclaredAtTheMount) {
+  auto doc = Open(kMounted);
+  const auto* bindings = doc->GetBindings();
+  const auto* use = bindings->FindOccurrenceAt(doc->ToOffset(At(kMounted, "state.inv", 0, 7)));
+  ASSERT_NE(use, nullptr);
+  const auto& decl = bindings->GetDecl(use->decl);
+  EXPECT_EQ(decl.kind, DeclKind::kField);
+  EXPECT_NE(decl.node->As<syntax::MountDecl>(), nullptr);
+
+  const auto target = GetDefinition(*doc, At(kMounted, "state.inv", 0, 7));
+  ASSERT_TRUE(target);
+  EXPECT_EQ(target->range.start.line, 1) << "the `mount inv` line";
+}
+
+TEST(MountLspTest, TheMountNamesTheImport) {
+  auto doc = Open(kMounted);
+  const auto target = GetDefinition(*doc, At(kMounted, "mount inv", 0, 7));
+  ASSERT_TRUE(target);
+  EXPECT_EQ(target->range.start.line, 0) << "the `use ... as inv` line";
+}
+
+TEST(MountLspTest, HoverSaysWhereTheFieldComesFrom) {
+  auto doc = Open(kMounted);
+  const auto hover = GetHover(*doc, At(kMounted, "state.inv", 0, 7));
+  ASSERT_TRUE(hover);
+  EXPECT_NE(hover->contents.value.find("inv: inv.State"), std::string::npos);
+  EXPECT_NE(hover->contents.value.find("added by `mount inv`"), std::string::npos);
+}
+
+TEST(MountLspTest, TheFieldCannotBeRenamedButTheImportCan) {
+  auto doc = Open(kMounted);
+  EXPECT_FALSE(Rename(*doc, At(kMounted, "state.inv", 0, 7), "stock"));
+
+  const auto edits = Rename(*doc, At(kMounted, "as inv", 0, 4), "stock");
+  ASSERT_TRUE(edits);
+  const auto renamed = Apply(*doc, *edits);
+  EXPECT_NE(renamed.find("use \"inventory.kui\" as stock\nmount stock"), std::string::npos);
+  // The field follows the name.
+  EXPECT_NE(renamed.find("state.stock.count"), std::string::npos);
+}
+
+TEST(MountLspTest, TheFieldIsAMemberOfState) {
+  const auto labels = Complete("use \"inventory.kui\" as inv\nmount inv\ntype State = { value: Int }\nfn f(state: State): Int => state.§\n");
+  EXPECT_TRUE(Contains(labels, "value"));
+  EXPECT_TRUE(Contains(labels, "inv"));
+}
+
+TEST(MountLspTest, ItAppearsInTheOutlineOfState) {
+  auto doc = Open(kMounted);
+  const auto symbols = GetOutline(*doc);
+  const auto state = std::find_if(symbols.begin(), symbols.end(), [](const Symbol& s) { return s.name == "State"; });
+  ASSERT_NE(state, symbols.end());
+  ASSERT_EQ(state->children.size(), 2u);
+  EXPECT_EQ(state->children[1].name, "inv");
+}
+
+TEST(MountLspTest, FormattingKeepsTheMountWithTheUses) {
+  const std::string text = "use   \"inventory.kui\"   as inv\nmount    inv\n\nfn f(): Int => 1\n";
+  auto doc = Open(text);
+  const auto edits = FormatDocument(*doc, FormattingOptions{});
+  ASSERT_TRUE(edits);
+  ASSERT_EQ(edits->size(), 1u);
+  EXPECT_EQ(Apply(*doc, *edits), "use \"inventory.kui\" as inv\nmount inv\n\nfn f(): Int => 1\n");
+}
+
 // ---- uri ----------------------------------------------------------------------
 
 TEST(UriTest, RoundTripsPathsWithSpaces) {

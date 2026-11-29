@@ -77,3 +77,7 @@ if(KURA_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
+
+# The standard library: point KURA_STD at <prefix>/share/kura/std (see std/README.md).
+install(DIRECTORY std/ DESTINATION share/kura/std
+        FILES_MATCHING PATTERN "*.kui" PATTERN "README.md")

@@ -1,0 +1,24 @@
+---
+code: K0044
+title: Module Not Found
+severity: ERROR
+since: 0.1.0
+category: module
+deprecated: False
+tags: [module, use, import, std]
+description: "the `.kui` file named by a `use` does not exist"
+---
+
+`use "x.kui"` names a file. The path is relative to the file that has the `use`, unless it starts with `std/`, which stands for the standard library folder (the folder `KURA_STD` is set to). Also reported for a `std/` path that climbs out of the standard library with `..`.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+```
+
+with no `inventory.kui` next to this file.
+
+## Solution
+
+Check the spelling and the path. The error shows the file that was looked for. For the standard library, check that `KURA_STD` points at its folder.

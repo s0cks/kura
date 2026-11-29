@@ -24,8 +24,6 @@ struct EditorConfigHandleDeleter {
 using EditorConfigHandle = std::unique_ptr<std::remove_pointer_t<editorconfig_handle>, EditorConfigHandleDeleter>;
 
 static inline std::unordered_map<std::string, std::string> parse_editorconfig(const std::filesystem::path& filepath) {
-  std::cout << "parsing editorconfig...." << std::endl;
-
   EditorConfigHandle handle(editorconfig_handle_init());
   if (!handle) {
     throw std::runtime_error("Failed to initialize editorconfig handle");

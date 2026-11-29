@@ -232,6 +232,56 @@ TEST(ParserDeclTest, TypeDeclarations) {
   EXPECT_EQ(foreign->members[1]->As<QualifiedType>()->qualifier.text, "Other");
 }
 
+TEST(ParserMountTest, MountFollowsTheUseLines) {
+  const auto tree = Tree(
+      "use \"inventory.kui\" as inv\n"
+      "use \"hud.kui\"\n"
+      "mount inv\n"
+      "mount hud\n"
+      "fn f() => 1\n");
+  ASSERT_TRUE(tree->IsValid()) << RenderToString(tree->GetSource(), tree->GetDiagnostics());
+  const auto& items = tree->GetRoot()->items;
+  ASSERT_EQ(items.size(), 5U);
+  ASSERT_TRUE(items[2]->Is<MountDecl>());
+  EXPECT_EQ(items[2]->As<MountDecl>()->alias.text, "inv");
+  EXPECT_EQ(items[3]->As<MountDecl>()->alias.text, "hud");
+}
+
+TEST(ParserMountTest, MountIsAKeyword) {
+  const auto tree = Tree("let mount = 1\n");
+  EXPECT_FALSE(tree->IsValid());
+}
+
+TEST(ParserMountTest, AQualifiedTypeIsAPatternAndAUnionMember) {
+  const auto tree = Tree(
+      "type Message = Reset | inv.Message\n"
+      "fn update(msg: Message, state: State): State =>\n"
+      "  match msg {\n"
+      "    inv.Message => { state | inv: inv.update(msg, state.inv) }\n"
+      "    Reset => state\n"
+      "  }\n");
+  ASSERT_TRUE(tree->IsValid()) << RenderToString(tree->GetSource(), tree->GetDiagnostics());
+  const auto* type = tree->GetRoot()->items[0]->As<TypeDecl>();
+  const auto* onion = type->type->As<UnionType>();
+  ASSERT_NE(onion, nullptr);
+  EXPECT_TRUE(onion->members[1]->Is<QualifiedType>());
+
+  const auto* fn = tree->GetRoot()->items[1]->As<FnDecl>();
+  const auto* match = fn->body->As<MatchExpr>();
+  ASSERT_NE(match, nullptr);
+  const auto* pattern = match->arms[0]->As<MatchArm>()->pattern->As<TypePattern>();
+  ASSERT_NE(pattern, nullptr);
+  EXPECT_EQ(pattern->qualifier.text, "inv");
+  EXPECT_EQ(pattern->member.text, "Message");
+}
+
+TEST(ParserMountTest, ALowercaseNameIsStillABinding) {
+  const auto tree = Tree("fn f(x: Int): Int => match x { y => y }\n");
+  ASSERT_TRUE(tree->IsValid());
+  const auto* fn = tree->GetRoot()->items[0]->As<FnDecl>();
+  EXPECT_TRUE(fn->body->As<MatchExpr>()->arms[0]->As<MatchArm>()->pattern->Is<BindingPattern>());
+}
+
 TEST(ParserDeclTest, FunctionsExternsAndUses) {
   const auto tree = Tree(
       "use \"math.h\"\n"

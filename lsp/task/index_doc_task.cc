@@ -19,26 +19,8 @@ void IndexDocumentTask::DoWork(IndexDocumentTask* ctx) {
   const auto& tree = ctx->tree;
   const auto& source = tree->GetSource();
 
-  for (const auto& d : tree->GetDiagnostics()) {
-    Diagnostic out{
-        .range = Range{ToLspPosition(source, d.span.begin), ToLspPosition(source, d.span.end)},
-        .severity = ToLspSeverity(d.severity),
-        .code = d.code,
-        .source = std::string("kura"),
-        .message = ToLspMessage(d),
-    };
-
-    // Each secondary label becomes a "related information" entry, which
-    // editors show as a clickable list under the message.
-    for (const auto& label : d.labels) {
-      out.related.push_back(DiagnosticRelated{
-          .uri = ctx->doc->GetUri(),
-          .range = Range{ToLspPosition(source, label.span.begin), ToLspPosition(source, label.span.end)},
-          .message = label.message,
-      });
-    }
-    ctx->diagnostics.push_back(std::move(out));
-  }
+  for (const auto& d : tree->GetDiagnostics())
+    ctx->diagnostics.push_back(ConvertDiagnostic(d, source, ctx->doc->GetUri()));
   log::info(std::format("{} indexed, {} diagnostics", ctx->name, ctx->diagnostics.size()));
 }
 
@@ -56,8 +38,13 @@ void IndexDocumentTask::OnFinished(IndexDocumentTask* ctx, int status) {
 
   // Only the newest text's diagnostics are worth showing: when a later edit
   // is already queued, its own run will publish, and this one would flicker.
-  if (ctx->version >= doc->GetVersion())
-    ctx->server->Send(doc->GetUri(), ctx->diagnostics);
+  if (ctx->version >= doc->GetVersion()) {
+    doc->SetSyntaxDiagnostics(std::move(ctx->diagnostics));
+    // The parser's problems, and the ones with the file as part of a program:
+    // its imports and mounts. A file that imports this one has new news too.
+    ctx->server->PublishDiagnostics(*doc);
+    ctx->server->RefreshImporters(*doc);
+  }
 
   delete ctx;
 }

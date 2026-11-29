@@ -1,0 +1,26 @@
+use "inventory.kui" as inv
+use "hud.kui" as hud
+mount inv
+mount hud
+
+type Message = Reset | inv.Message | hud.Message
+
+type State = {
+  value: Int,
+  inv: inv.State,
+  hud: hud.State,
+}
+
+fn init(): State => { value: 0, inv: inv.init(), hud: hud.init() }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    inv.Message => { state | inv: inv.update(msg, state.inv) }
+    hud.Message => { state | hud: hud.update(msg, state.hud) }
+    Reset => { state | value: 0 }
+  }
+
+fn view(state: State): Node => #block {
+  #inv
+  #hud
+}

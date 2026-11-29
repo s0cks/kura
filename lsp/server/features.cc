@@ -262,7 +262,7 @@ void Server::HandleDocumentLink(const Request& req) {
       continue;
 
     // `.kui` files are found by their path; a C header only when it sits next to the file.
-    std::filesystem::path target = ModuleResolver::ResolvePath(*doc, use->header);
+    std::filesystem::path target = modules_.ResolvePath(*doc, use->header);
     if (target.empty()) {
       if (const auto from = UriToPath(uri); from && !use->header.starts_with("std/"))
         target = std::filesystem::path(*from).parent_path() / use->header;

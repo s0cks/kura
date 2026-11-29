@@ -134,7 +134,7 @@ void AddSuggestions(const Document& doc, const syntax::Diagnostic& diag, const S
 
   // `help:` is a sentence for the terminal ("#button elements should have ..."); as the
   // title of an action it is the code that says what happens.
-  if (diag.code == syntax::DiagnosticCode::kButtonMissingOnClick)
+  if (diag.code == syntax::DiagnosticCodes::kButtonMissingOnClick)
     action.title = "Add an `on-click` property";
   else if (action.title.size() > 72)
     action.title = std::format("Fix: {}", diag.message);
@@ -156,9 +156,9 @@ auto GetCodeActions(const Document& doc, const Range& range) -> std::vector<Code
 
   const auto selection = Span(doc.ToOffset(range.start), doc.ToOffset(range.end));
   for (const auto& diag : doc.GetTree()->GetDiagnostics()) {
-    if (diag.code == static_cast<uint64_t>(syntax::DiagnosticCode::kFnWithoutParens))
+    if (diag.code == static_cast<uint64_t>(syntax::DiagnosticCodes::kFnWithoutParens))
       AddEmptyParameterList(doc, diag, selection, actions);
-    else if (diag.code == syntax::DiagnosticCode::kIfWithoutElse)
+    else if (diag.code == syntax::DiagnosticCodes::kIfWithoutElse)
       AddElse(doc, diag, selection, actions);
     else
       AddSuggestions(doc, diag, selection, actions);

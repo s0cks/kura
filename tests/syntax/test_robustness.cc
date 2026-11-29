@@ -7,10 +7,9 @@
 //   - a child node lies inside its parent,
 //   - an ErrorNode in the tree always comes with a diagnostic, and a tree with
 //     no diagnostics has no ErrorNode (no silent errors).
-#include <gtest/gtest.h>
-
 #include <chrono>
 #include <dirent.h>
+#include <gtest/gtest.h>
 #include <random>
 
 #include "test_util.h"
@@ -67,8 +66,10 @@ void CheckInvariants(const SyntaxTree& tree, const std::string& text, const std:
     ASSERT_LE(node->span.end, size) << context << " " << node->GetKindName();
     error_nodes += node->Is<Error>();
     node->ForEachChild([&](const Node* child) {
-      EXPECT_GE(child->span.begin, node->span.begin) << context << " " << node->GetKindName() << " > " << child->GetKindName();
-      EXPECT_LE(child->span.end, node->span.end) << context << " " << node->GetKindName() << " > " << child->GetKindName();
+      EXPECT_GE(child->span.begin, node->span.begin)
+          << context << " " << node->GetKindName() << " > " << child->GetKindName();
+      EXPECT_LE(child->span.end, node->span.end)
+          << context << " " << node->GetKindName() << " > " << child->GetKindName();
       stack.push_back(child);
     });
   }
@@ -87,7 +88,7 @@ void CheckInvariants(const SyntaxTree& tree, const std::string& text, const std:
     ASSERT_EQ(error_nodes, 0U) << context;
   }
   // rendering every diagnostic must not fall over either
-  (void) RenderToString(tree.GetSource(), tree.GetDiagnostics());
+  (void)RenderToString(tree.GetSource(), tree.GetDiagnostics());
 }
 
 auto ParseChecked(const std::string& text, const std::string& context) -> std::unique_ptr<SyntaxTree> {
@@ -106,7 +107,8 @@ TEST(CorpusTest, EveryValidFileParsesWithoutDiagnostics) {
   for (const auto& file : files) {
     const auto text = ReadFile(file);
     const auto tree = ParseChecked(text, file);
-    EXPECT_TRUE(tree->GetDiagnostics().empty()) << file << "\n" << RenderToString(tree->GetSource(), tree->GetDiagnostics());
+    EXPECT_TRUE(tree->GetDiagnostics().empty()) << file << "\n"
+                                                << RenderToString(tree->GetSource(), tree->GetDiagnostics());
   }
 }
 
@@ -162,12 +164,15 @@ TEST(FuzzTest, RandomMutationsOfValidFiles) {
   ASSERT_FALSE(corpus.empty());
 
   const std::vector<std::string> pieces = {
-      "(", ")", "{", "}", "[", "]", ",", ":", "=>", "=", "|>", "|", "...", ".", "#", "@", "-", " - ", "\"", "`", "<", ">",
-      "fn", "let", "type", "if", "else", "match", "for", "in", "fold", "use", "as", "extern", "None", "_", "x", "Foo",
-      "10px", "50%", "1.5", "\n", "  ", "//", "$", "\xC3\xA9"};
+      "(",    ")",   "{",    "}",     "[",   "]",   ",",    ":",   "=>", "=",       "|>",   "|",
+      "...",  ".",   "#",    "@",     "-",   " - ", "\"",   "`",   "<",  ">",       "fn",   "let",
+      "type", "if",  "else", "match", "for", "in",  "fold", "use", "as", "extern",  "None", "_",
+      "x",    "Foo", "10px", "50%",   "1.5", "\n",  "  ",   "//",  "$",  "\xC3\xA9"};
 
   std::mt19937 rng(0xC0FFEE);
-  const auto pick = [&](const size_t n) { return static_cast<size_t>(rng() % n); };
+  const auto pick = [&](const size_t n) {
+    return static_cast<size_t>(rng() % n);
+  };
   for (int iteration = 0; iteration < 4000; iteration++) {
     auto text = corpus[pick(corpus.size())];
     const auto edits = 1 + pick(4);
@@ -225,7 +230,7 @@ TEST(HostileInputTest, DeepNestingIsAnErrorNotACrash) {
     const auto tree = ParseChecked(text, std::string("nested ") + open);
     bool reported = false;
     for (const auto& d : tree->GetDiagnostics())
-      reported |= d.code == DiagnosticCode::kTooMuchNesting;
+      reported |= d.code == DiagnosticCodes::kTooMuchNesting;
     EXPECT_TRUE(reported) << open;
   }
 }

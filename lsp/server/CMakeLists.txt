@@ -10,5 +10,6 @@ target_sources(kura-lsp-common
          shutdown.cc
          completion.cc
          features.cc
+         module_diagnostics.cc
          document_symbols.cc
          document_references.cc)

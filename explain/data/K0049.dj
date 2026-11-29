@@ -1,0 +1,28 @@
+---
+code: K0049
+title: Mount Unknown Alias
+severity: ERROR
+since: 0.1.0
+category: mount
+deprecated: False
+tags: [mount, use, module]
+description: "`mount` of a name that no `use` gives"
+---
+
+`mount` names a module that was imported with `use`, by the name the `use` gave it.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+mount inventory
+```
+
+## Solution
+
+Mount the name the `use` gives:
+
+```kura
+use "inventory.kui" as inv
+mount inv
+```

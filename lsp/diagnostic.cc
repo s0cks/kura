@@ -3,6 +3,7 @@
 #include <format>
 
 #include "common.h"
+#include "lsp/document.h"
 
 namespace kura::lsp {
 auto Diagnostic::GetCodeName() const -> std::string {
@@ -53,6 +54,27 @@ auto ToLspSeverity(const syntax::Severity severity) -> Diagnostic::Severity {
       return Diagnostic::kHint;
   }
   return Diagnostic::kInformation;
+}
+
+auto ConvertDiagnostic(const syntax::Diagnostic& d, const syntax::SourceFile& source, const std::string& uri) -> Diagnostic {
+  Diagnostic out{
+      .range = Range{ToLspPosition(source, d.span.begin), ToLspPosition(source, d.span.end)},
+      .severity = ToLspSeverity(d.severity),
+      .code = d.code,
+      .source = std::string("kura"),
+      .message = ToLspMessage(d),
+  };
+
+  // Each secondary label becomes a "related information" entry, which
+  // editors show as a clickable list under the message.
+  for (const auto& label : d.labels) {
+    out.related.push_back(DiagnosticRelated{
+        .uri = uri,
+        .range = Range{ToLspPosition(source, label.span.begin), ToLspPosition(source, label.span.end)},
+        .message = label.message,
+    });
+  }
+  return out;
 }
 
 auto ToLspMessage(const syntax::Diagnostic& d) -> std::string {

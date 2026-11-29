@@ -221,6 +221,9 @@ class Binder {
         const auto field = FindField(info.decl, member->member.GetValue());
         if (field < 0)
           return nullptr;
+        // A field that `mount` added has the type of another file: not this file's to look into.
+        if (out_.decls_[field].node && out_.decls_[field].node->Is<syntax::MountDecl>())
+          return ExternalType();
         const auto* f = out_.decls_[field].node->As<syntax::Field>();
         return f ? f->type : nullptr;
       }
@@ -240,6 +243,12 @@ class Binder {
       default:
         return nullptr;
     }
+  }
+
+  // Stands for a type from another module, which is known to exist and not known more of.
+  static auto ExternalType() -> const Node* {
+    static const Node* type = syntax::QualifiedType::New(Span(0, 0));
+    return type;
   }
 
   auto FindField(const uint32_t type, const std::string& name) const -> int32_t {
@@ -326,6 +335,25 @@ class Binder {
     }
   }
 
+  // `mount inv` adds a field `inv` to `State`, written nowhere in the file. It is
+  // declared at the `mount` so that `state.inv` has a definition to go to.
+  void HoistMounts(const syntax::Module* root) {
+    const auto state = type_decl_ids_.find("State");
+    if (state == type_decl_ids_.end())
+      return;
+
+    for (const auto* item : root->items) {
+      const auto* mount = item->As<syntax::MountDecl>();
+      if (!mount || !IsUsable(mount->alias))
+        continue;
+
+      const auto id = Declare(DeclKind::kField, mount->alias, mount->span, mount, static_cast<int32_t>(state->second), 0);
+      // The text of the name belongs to the alias; this is only where the field is "written".
+      if (id >= 0)
+        out_.occurrences_.pop_back();
+    }
+  }
+
   void Hoist(const syntax::Module* root) {
     for (const auto* item : root->items) {
       if (const auto* type = item->As<syntax::TypeDecl>(); type && !type->name.missing)
@@ -367,6 +395,7 @@ class Binder {
           hoisted_[binding] = static_cast<uint32_t>(id);
       }
     }
+    HoistMounts(root);
   }
 
   // ---- patterns -----------------------------------------------------------
@@ -394,6 +423,16 @@ class Binder {
             payload_type = v->payload;
         }
         VisitPattern(p->payload, kind, visible_from, payload_type);
+        break;
+      }
+      case Node::kTypePattern: {
+        // `inv.Message`: a type of the file `inv` is.
+        const auto* p = pattern->As<syntax::TypePattern>();
+        const auto alias = Resolve(p->qualifier, Ns::kValue);
+        if (alias >= 0 && IsUsable(p->member)) {
+          out_.qualified_.push_back(QualifiedRef{
+              .span = p->member.span, .alias = static_cast<uint32_t>(alias), .name = p->member.GetValue(), .ns = Ns::kType});
+        }
         break;
       }
       case Node::kRecordPattern: {
@@ -749,6 +788,10 @@ class Binder {
         break;
       }
       case Node::kUseDecl:
+        break;
+      case Node::kMountDecl:
+        // `mount inv` is a use of the name `inv` that `use ... as inv` made.
+        Resolve(node->As<syntax::MountDecl>()->alias, Ns::kValue);
         break;
       default:
         node->ForEachChild([&](const Node* child) { Visit(child); });

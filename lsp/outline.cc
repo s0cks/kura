@@ -36,8 +36,10 @@ void AddTypeChildren(Document& doc, const Bindings& bindings, const syntax::Type
     } else if (child->kind == DeclKind::kField) {
       // Fields of record types nested inside a field belong to that field.
       const auto* f = child->node->As<syntax::Field>();
-      symbol.children.push_back(MakeSymbol(doc, child->name, f ? TypeToString(f->type) : "", Symbol::kFieldSymbol,
-                                           child->span, child->name_span));
+      const auto detail = child->node->Is<syntax::MountDecl>() ? child->name + ".State (mounted)"
+                          : f                                 ? TypeToString(f->type)
+                                                              : std::string{};
+      symbol.children.push_back(MakeSymbol(doc, child->name, detail, Symbol::kFieldSymbol, child->span, child->name_span));
     }
   }
 }

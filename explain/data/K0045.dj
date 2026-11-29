@@ -1,0 +1,26 @@
+---
+code: K0045
+title: Module Cycle
+severity: ERROR
+since: 0.1.0
+category: module
+deprecated: False
+tags: [module, use, import, cycle]
+description: "modules import each other in a cycle"
+---
+
+A module can't import a module that imports it, directly or through others: neither could be built before the other. The error names the chain, such as `a.kui -> b.kui -> a.kui`.
+
+## Example
+
+```kura
+// a.kui
+use "b.kui" as b
+
+// b.kui
+use "a.kui" as a
+```
+
+## Solution
+
+Move what both need into a third module that imports neither, and import that from both.

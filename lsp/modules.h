@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,6 +28,7 @@ class ModuleResolver {
   DocumentStore& open_;
   std::unordered_map<std::string, Entry> loaded_{};
   std::vector<std::string> roots_{};
+  std::optional<std::filesystem::path> std_root_{};
 
  public:
   explicit ModuleResolver(DocumentStore& open_documents) :
@@ -41,9 +43,16 @@ class ModuleResolver {
     return roots_;
   }
 
-  // The path a `use` in `from` names. Empty when it isn't a `.kui` file that
-  // can be told from the text alone.
-  static auto ResolvePath(const Document& from, const std::string& header) -> std::filesystem::path;
+  // Where `std/` is. Set from the client's options, else the environment's.
+  void SetStdRoot(std::optional<std::filesystem::path> root) {
+    std_root_ = std::move(root);
+  }
+
+  auto GetStdRoot() const -> std::optional<std::filesystem::path>;
+
+  // The path a `use` in `from` names, by the rules the compiler uses
+  // (frontend/module). Empty when it isn't a `.kui` file or can't be told.
+  auto ResolvePath(const Document& from, const std::string& header) const -> std::filesystem::path;
 
   // The document at `path`, or null when there is none.
   auto Load(const std::filesystem::path& path) -> Document*;

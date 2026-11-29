@@ -1,0 +1,23 @@
+---
+code: K0050
+title: Mount Not Module
+severity: ERROR
+since: 0.1.0
+category: mount
+deprecated: False
+tags: [mount, use, ffi]
+description: "`mount` of a C header"
+---
+
+Only `.kui` modules can be mounted: a mount puts another UI into this one. A C header is used by calling the functions it declares.
+
+## Example
+
+```kura
+use "math.h" as m
+mount m
+```
+
+## Solution
+
+Remove the `mount`.

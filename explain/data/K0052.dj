@@ -1,0 +1,41 @@
+---
+code: K0052
+title: Mount Cannot Expand
+severity: ERROR
+since: 0.1.0
+category: mount
+deprecated: False
+tags: [mount, module, mvu]
+description: "`mount` can't be written into this file"
+---
+
+`mount inv` adds to your code what you would write by hand: the member `inv.Message` of `Message`, the field `inv: inv.State` of `State`, the entry `inv: inv.init()` in the record `init` returns, an arm `inv.Message => { state | inv: inv.update(msg, state.inv) }` first in the `match msg` of `update`, and `inv.view(state.inv)` where `#inv` is.
+
+It only does that when your code already has that shape. Anything else, and `mount` says what is different instead of guessing, and nothing is changed. The cases:
+
+- `State` is not a record, or already has a field of that name.
+- `Message` is not a union, or already includes the module's `Message`.
+- `init` doesn't end in a record literal, or already sets the field.
+- `update` isn't a `match` on its message parameter, or already has an arm for the module's `Message`.
+- `#inv` has properties or children, or is in a function that has no `State` parameter.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+mount inv
+
+type State = { value: Int }
+type Message = Reset
+fn init(): State => make-state()
+```
+
+## Solution
+
+Make the code the shape the error asks for, or leave out the `mount` and write the composition yourself, with the same pieces:
+
+```kura
+type State = { value: Int, inv: inv.State }
+type Message = Reset | inv.Message
+fn init(): State => { value: 0, inv: inv.init() }
+```

@@ -5,8 +5,10 @@ description: Sharing code between .kui files with use and pub.
 
 import { Aside } from '@astrojs/starlight/components';
 
-<Aside type="caution" title="Planned">
-The module system is designed for v1 and will be implemented after the C interop work.
+<Aside type="caution" title="In progress">
+Finding modules, the module graph and `mount` are implemented in the compiler's frontend and in the
+language server. Type checking and code generation across modules is not wired up yet, so
+`kurac` does not build a program from several files.
 </Aside>
 
 Kura source files use the `.kui` extension. A file can share code with other files through
@@ -39,14 +41,30 @@ fn bar(h: hp.Health): Int => hp.percent(h)
 
 The default name is the file's base name. Unqualified imports are not supported.
 
+A path is relative to the file that has the `use`. The module graph is checked as a whole, and
+what is wrong is reported on the `use` that causes it (`kura explain K0044` says more about any code):
+
+| Problem | Code |
+| --- | --- |
+| the file does not exist | `K0044` |
+| two files import each other, directly or through others | `K0045` |
+| two imports have the same name | `K0046` |
+| the imported file has errors of its own | `K0048` |
+
 ## The standard library
 
-The standard library root comes from an environment variable and is imported with a
-`std/` prefix:
+The standard library is a folder of `.kui` files. The `KURA_STD` environment variable says where
+it is, and a path that starts with `std/` is looked up in it:
 
 ```kura
-use "std/color.kui" as color
+use "std/color.kui" as color     // $KURA_STD/color.kui
 ```
+
+Kura does not look anywhere else if `KURA_STD` is not set (`K0047`), and a
+`std/` path can't climb out of the folder with `..`. A language server started by an editor reads
+`KURA_STD` from the editor's environment, or from the `stdRoot` initialization option. The folder
+is `std/` in the source tree and `share/kura/std` once installed; its README describes how a
+module in it is written.
 
 The v1 standard library is intentionally minimal: just enough for runtime types with memory
 management, loading UIs, and rendering UIs.
@@ -55,6 +73,51 @@ management, loading UIs, and rendering UIs.
 
 `use` also imports C headers. A `.h` extension says the file is C. See
 [C Interop](/kura/reference/c-interop/).
+
+## `mount`
+
+A file that follows the UI contract (its own `State`, `Message`, `init`, `update` and `view`) can
+be put inside another UI with `mount`. It goes right after the `use` lines:
+
+```kura
+use "inventory.kui" as inv
+mount inv
+
+type Message = Reset
+type State = { value: Int }
+
+fn init(): State => { value: 0 }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    Reset => { state | value: 0 }
+  }
+
+fn view(state: State): Node => #block {
+  #inv
+}
+```
+
+`mount inv` writes into your file what you would otherwise write by hand:
+
+| In | `mount inv` adds |
+| --- | --- |
+| `type Message` | the member `inv.Message` |
+| `type State` | the field `inv: inv.State` |
+| `fn init` | `inv: inv.init()` in the record it returns |
+| `fn update` | first in the `match msg`, the arm `inv.Message => { state \| inv: inv.update(msg, state.inv) }` |
+| `#inv` | `inv.view(state.inv)` |
+
+The pattern `inv.Message` matches a message that is of that type, whatever its variant.
+
+It only does that when your code already has the shape the table assumes: `State` a record,
+`Message` a union, `init` ending in a record literal, `update` a `match` on its message. When it
+does not, the error says which part is different and why, nothing is changed, and you either make
+the code that shape or leave out the `mount` and write the composition yourself (`K0052`).
+The module has to follow the contract too (`K0051`).
+
+The language server shows the field `inv` as a member of `State` (it jumps to the `mount`), checks
+the `mount` against the module as you type, and renames the field with the module's name.
 
 ## One UI per file
 

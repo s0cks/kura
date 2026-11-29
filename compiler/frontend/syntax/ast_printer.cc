@@ -116,6 +116,8 @@ auto Details(const Node* node) -> std::string {
       const auto* d = node->As<UseDecl>();
       return Quote(d->header) + (d->has_alias ? " as " + N(d->alias) : "");
     }
+    case Node::kMountDecl:
+      return N(node->As<MountDecl>()->alias);
     case Node::kBinding: {
       const auto* b = node->As<Binding>();
       if (b->pattern != nullptr)
@@ -204,6 +206,10 @@ auto Details(const Node* node) -> std::string {
       return N(node->As<BindingPattern>()->name);
     case Node::kVariantPattern:
       return N(node->As<VariantPattern>()->name);
+    case Node::kTypePattern: {
+      const auto* t = node->As<TypePattern>();
+      return N(t->qualifier) + "." + N(t->member);
+    }
     case Node::kLiteralPattern:
       return node->As<LiteralPattern>()->negated ? "negated" : "";
     default:

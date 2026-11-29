@@ -33,6 +33,7 @@ namespace kura::syntax {
   V(FnDecl)              \
   V(ExternDecl)          \
   V(UseDecl)             \
+  V(MountDecl)           \
   V(Binding)             \
   V(NamedType)           \
   V(VariantType)         \
@@ -71,6 +72,7 @@ namespace kura::syntax {
   V(BindingPattern)      \
   V(NonePattern)         \
   V(VariantPattern)      \
+  V(TypePattern)         \
   V(LiteralPattern)      \
   V(Placeholder)         \
   V(StringTemplate)      \
@@ -369,6 +371,20 @@ struct UseDecl : Node {
   Span header_span{};
   std::string header{};  // unescaped, without quotes
   bool has_alias = false;
+  Name alias{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, directives);
+  }
+};
+
+// `mount name`: the module imported as `name` is part of this UI. It must come
+// right after the `use` lines. The mounted module's State, Message, init, update
+// and view are folded into this file's own (see module/mount.h); until that
+// happens, this declaration is all there is.
+struct MountDecl : Node {
+  DEFINE_NODE(MountDecl)
+  std::vector<Node*> directives{};
   Name alias{};
 
   void ForEachChild(const NodeFn& fn) const override {
@@ -749,11 +765,15 @@ struct UiElement : Node {
   // string (a text node), a `10px`/`50%`/`1fr` spacer, `when`, `if`, `for`,
   // `match`, or a call to a helper that returns a node.
   std::vector<Node*> children{};
+  // Set by `mount`: this element stands for that expression (`inv.view(state.inv)`
+  // for `#inv`). A parsed tree never has one.
+  Node* expansion = nullptr;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
     detail::VisitAll(fn, props);
     detail::VisitAll(fn, children);
+    detail::Visit(fn, expansion);
   }
 };
 
@@ -941,6 +961,15 @@ struct VariantPattern : Node {
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, payload);
   }
+};
+
+// `alias.Type` in a pattern: matches a message (or any value) that is of that
+// type, whatever its variant. It is what `mount` uses to hand a mounted
+// module's messages to that module's `update`.
+struct TypePattern : Node {
+  DEFINE_NODE(TypePattern)
+  Name qualifier{};
+  Name member{};
 };
 
 // `-1`, `10px`, `"x"`, `true`

@@ -124,7 +124,7 @@ const auto kExpressionStart = K::Set({
 
 // Where parsing of a top level item can safely start again.
 const auto kItemStart =
-    K::Set({K::kLet, K::kTest, K::kFn, K::kType, K::kUse, K::kExtern, K::kDirective, K::kStaticAssert});
+    K::Set({K::kLet, K::kMount, K::kTest, K::kFn, K::kType, K::kUse, K::kExtern, K::kDirective, K::kStaticAssert});
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
 const auto kPatternStart =
@@ -417,7 +417,7 @@ class TreeBuilder {
   }
 
   void ExpectedHere(const std::string& what) {
-    auto& d = ReportHere(DiagnosticCode::kUnexpectedToken, "expected " + what + ", found " + Found(Peek()),
+    auto& d = ReportHere(DiagnosticCodes::kUnexpectedToken, "expected " + what + ", found " + Found(Peek()),
                          "expected " + what + " here", true);
     // `a--b` and `a-` are not names; point at the likely cause
     const auto& token = Peek();
@@ -445,8 +445,8 @@ class TreeBuilder {
     ExpectedHere(K::Describe(kind));
     if (last_error_index_ == static_cast<int64_t>(index_) && !diagnostics_.empty()) {
       auto& last = const_cast<Diagnostic&>(diagnostics_.at(diagnostics_.size() - 1));
-      if (last.code == DiagnosticCode::kUnexpectedToken) {
-        last.code = DiagnosticCode::kMissingClosingDelimiter;
+      if (last.code == DiagnosticCodes::kUnexpectedToken) {
+        last.code = DiagnosticCodes::kMissingClosingDelimiter;
         const auto has_label = std::any_of(last.labels.begin(), last.labels.end(), [&](const Label& label) {
           return label.span == opener;
         });
@@ -508,8 +508,10 @@ class TreeBuilder {
   // middle of something else means the something else was never finished.
   auto AtItemKeyword() const -> bool {
     const auto kind = PeekKind();
-    if (kind != K::kFn && kind != K::kType && kind != K::kUse && kind != K::kExtern && kind != K::kTest)
+    if (kind != K::kFn && kind != K::kType && kind != K::kUse && kind != K::kMount && kind != K::kExtern &&
+        kind != K::kTest)
       return false;
+
     return !(index_ > 0 && tokens_[index_ - 1].kind == K::kDot);
   }
 
@@ -527,7 +529,7 @@ class TreeBuilder {
       return true;
     if (!depth_reported_) {
       depth_reported_ = true;
-      ReportHere(DiagnosticCode::kTooMuchNesting, "this is nested too deeply to parse",
+      ReportHere(DiagnosticCodes::kTooMuchNesting, "this is nested too deeply to parse",
                  "more than " + std::to_string(options_.max_depth) + " levels deep")
           .WithHelp("split the expression up with `let` bindings or helper functions");
     }
@@ -580,12 +582,12 @@ class TreeBuilder {
         Next();
         return MakeName(token.span, Text(token.span));
       case K::kUnderscore:
-        ReportHere(DiagnosticCode::kWildcardAsName, "`_` can't be used as a name", "not a name")
+        ReportHere(DiagnosticCodes::kWildcardAsName, "`_` can't be used as a name", "not a name")
             .WithHelp("`_` only works as a wildcard in `match` patterns; give this a real name instead");
         Next();
         return MakeName(token.span, "_");
       case K::kUpperIdent:
-        ReportHere(DiagnosticCode::kUnexpectedToken, "expected " + what + ", found " + Found(token),
+        ReportHere(DiagnosticCodes::kUnexpectedToken, "expected " + what + ", found " + Found(token),
                    "names start with a lowercase letter")
             .WithHelp("capitalized names are for types and variants; try `" + Text(token.span) + "` in lowercase");
         Next();
@@ -595,7 +597,7 @@ class TreeBuilder {
     }
     if (K::IsKeyword(token.kind) || token.kind == K::kColorLit) {
       const auto text = Text(token.span);
-      ReportHere(DiagnosticCode::kKeywordAsName, "`" + text + "` can't be used as a name",
+      ReportHere(DiagnosticCodes::kKeywordAsName, "`" + text + "` can't be used as a name",
                  token.kind == K::kColorLit ? "this is a color" : "this is a keyword")
           .WithHelp("pick a different name, for example `my-" + text + "`");
       Next();
@@ -656,7 +658,7 @@ class TreeBuilder {
   }
 
   void ReportInterpolationNotAllowed(const Token& token, const std::string& where) {
-    Report(DiagnosticCode::kBadInterpolation, token.span, "a string with `{...}` can't be used " + where,
+    Report(DiagnosticCodes::kBadInterpolation, token.span, "a string with `{...}` can't be used " + where,
            "interpolation isn't allowed here")
         .WithHelp("use `\\{` for a literal brace");
   }
@@ -797,7 +799,7 @@ class TreeBuilder {
     }
 
     if (items.empty()) {
-      Report(DiagnosticCode::kUnexpectedToken, SpanFrom(begin), "empty `()` is not a valid tuple type",
+      Report(DiagnosticCodes::kUnexpectedToken, SpanFrom(begin), "empty `()` is not a valid tuple type",
              "empty parentheses")
           .WithHelp("use `None` for no value, or add element types like `(Int, String)`");
       return NewError(begin);
@@ -844,7 +846,7 @@ class TreeBuilder {
           Next();
           return ParseQualifiedType(begin, MakeName(token.span, Text(token.span)));
         }
-        ReportHere(DiagnosticCode::kUnexpectedToken, "expected a type, found `" + Text(token.span) + "`",
+        ReportHere(DiagnosticCodes::kUnexpectedToken, "expected a type, found `" + Text(token.span) + "`",
                    "this is not a type")
             .WithHelp("type names are capitalized; did you mean `" + Capitalize(Text(token.span)) + "`?");
         Next();
@@ -1004,7 +1006,7 @@ class TreeBuilder {
       if (Is(K::kSpread)) {
         const auto spread = Next();
         if (pattern->has_rest) {
-          Report(DiagnosticCode::kUnexpectedToken, spread.span, "a record pattern can have only one `...`",
+          Report(DiagnosticCodes::kUnexpectedToken, spread.span, "a record pattern can have only one `...`",
                  "second `...` here");
         }
         pattern->has_rest = true;
@@ -1019,7 +1021,7 @@ class TreeBuilder {
         field->pattern = ParsePattern();
       field->span = SpanFrom(field_begin);
       if (pattern->has_rest) {
-        Report(DiagnosticCode::kUnexpectedToken, field->span, "fields can't follow `...` in a record pattern",
+        Report(DiagnosticCodes::kUnexpectedToken, field->span, "fields can't follow `...` in a record pattern",
                "this field is after the `...`")
             .WithHelp("put `...rest` last");
       }
@@ -1042,6 +1044,17 @@ class TreeBuilder {
         Next();
         return New<WildcardPattern>(begin);
       case K::kIdent: {
+        // `inv.Message`: a type from a module, not a name being bound.
+        if (PeekKind(1) == K::kDot && PeekKind(2) == K::kUpperIdent) {
+          Next();
+          Next();
+          const auto member = Next();
+          auto* pattern = New<TypePattern>(begin);
+          pattern->qualifier = MakeName(token.span, Text(token.span));
+          pattern->member = MakeName(member.span, Text(member.span));
+          pattern->span = SpanFrom(begin);
+          return pattern;
+        }
         Next();
         auto* pattern = New<BindingPattern>(begin);
         pattern->name = MakeName(token.span, Text(token.span));
@@ -1256,7 +1269,7 @@ class TreeBuilder {
         if (!LooksLikeBadSubtraction())
           break;
         const auto operand = Text(Peek(1).span);
-        ReportHere(DiagnosticCode::kBinaryMinusSpacing, "binary `-` needs whitespace on both sides",
+        ReportHere(DiagnosticCodes::kBinaryMinusSpacing, "binary `-` needs whitespace on both sides",
                    "add a space before and after the `-`")
             .WithHelp("did you mean `" + Text(lhs->span) + " - " + operand +
                       "`? `a - b` subtracts, `-b` negates, and `a-b` is a single name");
@@ -1384,7 +1397,7 @@ class TreeBuilder {
     while (Is(K::kPipe) || Is(K::kPipeBack)) {
       const auto is_forward = Is(K::kPipe);
       if ((is_forward && backward) || (!is_forward && forward)) {
-        ReportHere(DiagnosticCode::kMixedPipes, "`|>` and `<|` can't be mixed in one chain",
+        ReportHere(DiagnosticCodes::kMixedPipes, "`|>` and `<|` can't be mixed in one chain",
                    "this pipe points the other way")
             .WithHelp("put one of the chains in parentheses");
       }
@@ -1452,13 +1465,13 @@ class TreeBuilder {
     } else {
       if (!stage->Is<Error>()) {
         if (IsNameChain(stage)) {
-          Report(DiagnosticCode::kPipeTargetNotCall, stage->span,
+          Report(DiagnosticCodes::kPipeTargetNotCall, stage->span,
                  "the right side of `|>` must be a call, but `" + Text(stage->span) + "` has no argument list",
                  "add `()` here")
               .WithLabel(pipe.span, "this pipes the value on its left into a call")
               .WithHelp("write `|> " + Text(stage->span) + "()`; the value on the left becomes the first argument");
         } else {
-          Report(DiagnosticCode::kPipeTargetNotCall, stage->span,
+          Report(DiagnosticCodes::kPipeTargetNotCall, stage->span,
                  "the right side of `|>` must be a call, found `" + Text(stage->span) + "`",
                  "expected a function name and arguments here")
               .WithLabel(pipe.span, "this pipes the value on its left into a call")
@@ -1531,7 +1544,7 @@ class TreeBuilder {
     });
     if (comprehension != nullptr) {
       if (!seq->elements.empty()) {
-        Report(DiagnosticCode::kUnexpectedToken, seq->elements.front()->span,
+        Report(DiagnosticCodes::kUnexpectedToken, seq->elements.front()->span,
                "a comprehension is the only thing between its brackets", "this can't follow a `for`")
             .WithLabel(comprehension->span, "this comprehension");
       }
@@ -1551,7 +1564,7 @@ class TreeBuilder {
     node->body = element;
     ParseForHead(*node);
     if (Is(K::kFold)) {
-      ReportHere(DiagnosticCode::kUnexpectedToken, "`fold` can't be used in a `[...]` comprehension",
+      ReportHere(DiagnosticCodes::kUnexpectedToken, "`fold` can't be used in a `[...]` comprehension",
                  "a comprehension builds a Seq, not one value")
           .WithHelp("write the fold as a loop: `for _, x in xs fold total = 0 => total + x`");
       SkipUntil(K::Set({K::kRBrack}));
@@ -1617,7 +1630,7 @@ class TreeBuilder {
         entry->value = ParseExpression();
       } else {
         // `{ a: 1, 2 }`: not an entry. Say what an entry looks like and skip it.
-        ReportHere(DiagnosticCode::kBadRecordEntry,
+        ReportHere(DiagnosticCodes::kBadRecordEntry,
                    "expected `name: value`, `name:` or `...spread` in this record, found " + Found(Peek()),
                    "not a record entry")
             .WithLabel(open.span, "this `{` starts a record")
@@ -1682,7 +1695,7 @@ class TreeBuilder {
           entry->op = UpdateEntry::kMod;
           break;
         default:
-          ReportHere(DiagnosticCode::kBadRecordUpdate,
+          ReportHere(DiagnosticCodes::kBadRecordUpdate,
                      "expected `:` or an operator like `+=` after the field name, found " + Found(Peek()),
                      "expected `:` here")
               .WithLabel(open.span, "this `{` starts a record update")
@@ -1701,7 +1714,7 @@ class TreeBuilder {
     });
     update->span = SpanFrom(begin);
     if (update->entries.empty()) {
-      Report(DiagnosticCode::kBadRecordUpdate, update->span, "this record update changes nothing",
+      Report(DiagnosticCodes::kBadRecordUpdate, update->span, "this record update changes nothing",
              "no fields after the `|`")
           .WithHelp("list the fields to change, like `{ p | x: 1 }`");
     }
@@ -1713,7 +1726,7 @@ class TreeBuilder {
     if (!Is(K::kAssign))
       return false;
     const auto eq = Next();
-    auto& d = Report(DiagnosticCode::kAssignToProperty, Span(target->span.begin, eq.span.end),
+    auto& d = Report(DiagnosticCodes::kAssignToProperty, Span(target->span.begin, eq.span.end),
                      "`" + Text(target->span) + "` can't be assigned to", "can't assign here");
     if (const auto* member = target->As<Member>(); member != nullptr && member->member.IsRaw() == false) {
       d.WithHelp("records are immutable; build a new one instead: `" + Text(member->object->span) + " = { ..." +
@@ -1757,7 +1770,7 @@ class TreeBuilder {
     const auto begin = Here();
     const auto kw = Next();  // `assert`
     if (!allow_assert) {
-      Report(DiagnosticCode::kAssertOutsideTest, kw.span, "`assert` can only be used inside a `test` block",
+      Report(DiagnosticCodes::kAssertOutsideTest, kw.span, "`assert` can only be used inside a `test` block",
              "not inside a `test`")
           .WithHelp(
               "move this into a `test \"...\" { ... }` block, or use `static-assert(...)` for compile-time checks");
@@ -1775,7 +1788,7 @@ class TreeBuilder {
     if (Accept(K::kComma) && !Is(K::kRParen)) {
       node->message = ParseExpression();
       if (!node->message->Is<StringLit>() && !node->message->Is<StringTemplate>() && !node->message->Is<Error>()) {
-        Report(DiagnosticCode::kBadAssert, node->message->span, "the message of an `assert` must be a string",
+        Report(DiagnosticCodes::kBadAssert, node->message->span, "the message of an `assert` must be a string",
                "not a string");
       }
     }
@@ -1817,14 +1830,14 @@ class TreeBuilder {
         if (!Is(K::kRBrace) && !AtEof()) {
           if (Is(K::kComma) && block->statements.empty()) {
             // `{ 10, }`, `{ get-data(), }`: a record whose entry has no name
-            ReportHere(DiagnosticCode::kBadRecordEntry,
+            ReportHere(DiagnosticCodes::kBadRecordEntry,
                        "`{ ... }` with `" + Text(expr->span) + "` in it is a block, not a record",
                        "a `,` doesn't belong here")
                 .WithLabel(open.span, "this `{` starts a block because its first entry has no name")
                 .WithHelp("records need a name for every entry, like `{ value: " + Text(expr->span) +
                           " }`; a block is `{ ... }` holding one expression, with no commas");
           } else {
-            ReportHere(DiagnosticCode::kUnexpectedToken,
+            ReportHere(DiagnosticCodes::kUnexpectedToken,
                        "expected `}` after the last expression of this block, found " + Found(Peek()),
                        "the block should have ended here")
                 .WithLabel(open.span, "this `{` starts the block")
@@ -1833,7 +1846,7 @@ class TreeBuilder {
           SkipUntil(K::Set({K::kRBrace}));
         }
       } else {
-        ReportHere(DiagnosticCode::kUnexpectedToken,
+        ReportHere(DiagnosticCodes::kUnexpectedToken,
                    "expected a `let` binding, a `set` rule, an expression or `}`, found " + Found(Peek()),
                    "not allowed here");
         SkipUntil(K::Set({K::kRBrace, K::kLet}));
@@ -1864,7 +1877,7 @@ class TreeBuilder {
     if (Accept(K::kElse)) {
       node->else_branch = Is(K::kIf) ? ParseIf() : ParseBlock();
     } else {
-      ReportHere(DiagnosticCode::kIfWithoutElse, "this `if` has no `else`, found " + Found(Peek()) + " instead",
+      ReportHere(DiagnosticCodes::kIfWithoutElse, "this `if` has no `else`, found " + Found(Peek()) + " instead",
                  "expected `else` here", true)
           .WithLabel(if_token.span, "this `if` is an expression, so it must produce a value either way")
           .WithHelp("add an `else` branch: `if cond { a } else { b }`, or use `when cond { a }` for None");
@@ -1884,7 +1897,7 @@ class TreeBuilder {
     node->condition = ParseCondition();
     node->body = ParseBlock();
     if (Is(K::kElse)) {
-      ReportHere(DiagnosticCode::kWhenWithElse, "a `when` can't have an `else`", "unexpected `else`")
+      ReportHere(DiagnosticCodes::kWhenWithElse, "a `when` can't have an `else`", "unexpected `else`")
           .WithLabel(when_token.span, "this `when` is None when its condition is false")
           .WithHelp("use `if cond { a } else { b }` when both cases have a value");
       Next();
@@ -1924,7 +1937,7 @@ class TreeBuilder {
         },
         &kPatternStart);
     if (node->arms.empty()) {
-      Report(DiagnosticCode::kEmptyMatch, match_token.span, "this `match` has no arms", "nothing to match against")
+      Report(DiagnosticCodes::kEmptyMatch, match_token.span, "this `match` has no arms", "nothing to match against")
           .WithHelp("add at least one arm, like `_ => value`");
     }
     node->span = SpanFrom(begin);
@@ -1943,7 +1956,7 @@ class TreeBuilder {
     if (Accept(K::kComma))
       node.second = ParsePattern();
     if (Is(K::kComma)) {
-      ReportHere(DiagnosticCode::kBadForBinding, "a `for` binds at most two names, found a third", "no third binding")
+      ReportHere(DiagnosticCodes::kBadForBinding, "a `for` binds at most two names, found a third", "no third binding")
           .WithHelp("the first name is the index and the second is the element: `for i, x in xs`");
       SkipUntil(K::Set({K::kIn, K::kFatArrow}));
     }
@@ -1967,8 +1980,8 @@ class TreeBuilder {
       node->initial = ParseExpression();
     }
     if (!Accept(K::kFatArrow)) {
-      ReportHere(DiagnosticCode::kForWithoutArrow, "expected `=>` before the body of this loop, found " + Found(Peek()),
-                 "expected `=>` here")
+      ReportHere(DiagnosticCodes::kForWithoutArrow,
+                 "expected `=>` before the body of this loop, found " + Found(Peek()), "expected `=>` here")
           .WithLabel(for_token.span, "this loop")
           .WithHelp("a loop reads `for _, item in items => body`, or `for _, item in items fold acc = start => body`");
     }
@@ -1982,7 +1995,7 @@ class TreeBuilder {
   void ParseUiId(UiElement& element) {
     const auto colon = Next();  // ':'
     if (!Is(K::kIdent)) {
-      ReportHere(DiagnosticCode::kBadElementId, "expected a name after `:`, found " + Found(Peek()),
+      ReportHere(DiagnosticCodes::kBadElementId, "expected a name after `:`, found " + Found(Peek()),
                  "an id is `:` and a name")
           .WithHelp("write the id as `:name`, like `#button(:my-button, fill: red)`");
       return;
@@ -1990,12 +2003,12 @@ class TreeBuilder {
     const auto token = Next();
     const auto name = MakeName(token.span, Text(token.span));
     if (element.has_id) {
-      Report(DiagnosticCode::kBadElementId, SpanFrom(colon.span.begin), "an element has one id", "remove this id")
+      Report(DiagnosticCodes::kBadElementId, SpanFrom(colon.span.begin), "an element has one id", "remove this id")
           .WithLabel(element.id.span, "the id is already given here");
       return;
     }
     if (!element.props.empty()) {
-      Report(DiagnosticCode::kBadElementId, SpanFrom(colon.span.begin), "the id comes first",
+      Report(DiagnosticCodes::kBadElementId, SpanFrom(colon.span.begin), "the id comes first",
              "move the id before the other arguments")
           .WithHelp("the id is the first argument of an element: `#button(:my-button, fill: red)`");
     }
@@ -2053,7 +2066,7 @@ class TreeBuilder {
             first_positional = arg->span.begin;
           seen_positional = true;
         } else if (seen_positional) {
-          Report(DiagnosticCode::kPositionalNotLast, arg->span, "this argument comes after a positional one",
+          Report(DiagnosticCodes::kPositionalNotLast, arg->span, "this argument comes after a positional one",
                  "move it before the positional argument")
               .WithHelp("positional arguments go last, like `#text(fill: red, \"hi\")`");
           break;
@@ -2070,7 +2083,7 @@ class TreeBuilder {
 
     if (element->tag.text == "button" && !seen_on_click) {
       auto& diag =
-          Warn(DiagnosticCode::kButtonMissingOnClick, element->span, "#button is missing on-click",
+          Warn(DiagnosticCodes::kButtonMissingOnClick, element->span, "#button is missing on-click",
                "add an on-click property")
               .WithHelp("#button elements should have an on-click property, like: #button(on-click: MyMessage)");
       if (lparen_span && rparen_span) {
@@ -2122,7 +2135,7 @@ class TreeBuilder {
         element.children.push_back(ParseExpression());
       } else {
         ReportHere(
-            DiagnosticCode::kUnexpectedToken,
+            DiagnosticCodes::kUnexpectedToken,
             "expected a child `#element`, a string, a `let` binding, a `set` rule or `}`, found " + Found(Peek()),
             "not allowed here")
             .WithLabel(open, "inside the children of this element")
@@ -2152,7 +2165,7 @@ class TreeBuilder {
       case K::kUnderscore: {
         Next();
         if (pipe_depth_ == 0) {
-          Report(DiagnosticCode::kPlaceholderOutsideCall, token.span,
+          Report(DiagnosticCodes::kPlaceholderOutsideCall, token.span,
                  "`_` can only be used as a whole argument of a call, or inside a `|>` stage", "not allowed here")
               .WithHelp("`add(_, 10)` is a function waiting for its first argument, and `x |> add(_, 10)` fills it in");
         }
@@ -2201,7 +2214,7 @@ class TreeBuilder {
       case K::kDirective: {
         auto directives = ParseDirectives();
         if (!Is(K::kHash)) {
-          ReportHere(DiagnosticCode::kUnexpectedToken,
+          ReportHere(DiagnosticCodes::kUnexpectedToken,
                      "expected a `#element` after this directive, found " + Found(Peek()), "expected `#` here")
               .WithLabel(directives.back()->span, "directives in an expression apply to the element after them");
           return NewError(begin);
@@ -2218,7 +2231,7 @@ class TreeBuilder {
         FlagScope no_condition(no_brace_pattern_, false);
 
         if (Accept(K::kRParen)) {
-          Report(DiagnosticCode::kUnexpectedToken, SpanFrom(begin), "empty `()` is not a valid expression",
+          Report(DiagnosticCodes::kUnexpectedToken, SpanFrom(begin), "empty `()` is not a valid expression",
                  "empty parentheses")
               .WithHelp("use `None` for no value, or write a tuple like `(1, 2)`");
           return NewError(begin);
@@ -2239,7 +2252,7 @@ class TreeBuilder {
         auto* first = parse_tuple_elem();
         if (!Accept(K::kComma)) {
           if (const auto* arg = first->As<Arg>(); arg && arg->form == Arg::kSpread) {
-            Report(DiagnosticCode::kUnexpectedToken, arg->span,
+            Report(DiagnosticCodes::kUnexpectedToken, arg->span,
                    "spread `...` is only valid inside a tuple, record, list, or call", "unexpected `...`");
             return NewError(begin);
           }
@@ -2259,11 +2272,12 @@ class TreeBuilder {
         return tuple;
       }
       case K::kElse:
-        ReportHere(DiagnosticCode::kDuplicateElse, "this `else` has no `if` to belong to", "no matching `if`")
+        ReportHere(DiagnosticCodes::kDuplicateElse, "this `else` has no `if` to belong to", "no matching `if`")
             .WithHelp("an `else` must directly follow the closing `}` of an `if` block");
         return NewMissing();
       case K::kBinMinus:
-        ReportHere(DiagnosticCode::kUnexpectedToken, "expected an expression, found `-`", "expected an expression here")
+        ReportHere(DiagnosticCodes::kUnexpectedToken, "expected an expression, found `-`",
+                   "expected an expression here")
             .WithHelp("a negative number is written without a space, like `-1`");
         return NewMissing();
       default:
@@ -2292,7 +2306,7 @@ class TreeBuilder {
       if (Is(K::kSpread)) {
         const auto spread = Next();
         if (pattern->rest_index >= 0) {
-          Report(DiagnosticCode::kUnexpectedToken, spread.span, "a tuple pattern can have only one `...`",
+          Report(DiagnosticCodes::kUnexpectedToken, spread.span, "a tuple pattern can have only one `...`",
                  "second `...` here");
         }
 
@@ -2314,7 +2328,7 @@ class TreeBuilder {
                           const uint32_t close) -> Node* {
     auto lexed = LexRange(source_, inner_begin, inner_end, diagnostics_);
     if (lexed.tokens.size() == 1) {
-      Report(DiagnosticCode::kBadInterpolation, Span(open, close), "this interpolation is empty",
+      Report(DiagnosticCodes::kBadInterpolation, Span(open, close), "this interpolation is empty",
              "nothing between the braces")
           .WithHelp("put an expression in the braces, like `{count}`, or write `\\{` for a literal brace");
       return Error::New(Span(open, close));
@@ -2326,7 +2340,7 @@ class TreeBuilder {
     inner.in_interpolation_ = true;
     auto* expr = inner.ParseExpression();
     if (!inner.AtEof()) {
-      auto& d = inner.ReportHere(DiagnosticCode::kBadInterpolation,
+      auto& d = inner.ReportHere(DiagnosticCodes::kBadInterpolation,
                                  "unexpected " + inner.Found(inner.Peek()) + " in this interpolation",
                                  "an interpolation holds one expression");
       if (inner.Is(K::kColon))
@@ -2399,7 +2413,7 @@ class TreeBuilder {
         rule->props.push_back(ParseUiArg());
       });
     } else {
-      ReportHere(DiagnosticCode::kUnexpectedToken, "expected `(` and the properties to set, found " + Found(Peek()),
+      ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `(` and the properties to set, found " + Found(Peek()),
                  "expected `(` here")
           .WithHelp("a set rule looks like `set button(fill: black)`");
     }
@@ -2422,7 +2436,7 @@ class TreeBuilder {
     if (Accept(K::kComma) && !Is(K::kRParen)) {
       node->message = ParseExpression();
       if (!node->message->Is<StringLit>() && !node->message->Is<StringTemplate>() && !node->message->Is<Error>()) {
-        Report(DiagnosticCode::kBadStaticAssert, node->message->span,
+        Report(DiagnosticCodes::kBadStaticAssert, node->message->span,
                "the message of a `static-assert` must be a string", "not a string");
       }
     }
@@ -2536,7 +2550,7 @@ class TreeBuilder {
         ReportInterpolationNotAllowed(name, "as a test name");
       decl->name = Unescape(source_.GetText(name.span));
     } else {
-      ReportHere(DiagnosticCode::kTestWithoutName, "`test` needs a name in quotes, found " + Found(Peek()),
+      ReportHere(DiagnosticCodes::kTestWithoutName, "`test` needs a name in quotes, found " + Found(Peek()),
                  "expected a string like \"my test\" here")
           .WithLabel(use_token.span, "in this `test`");
     }
@@ -2554,7 +2568,7 @@ class TreeBuilder {
     decl->name = ParseName("a function name");
     if (!IsKebabCase(decl->name.text)) {
       diagnostics_
-          .Style(DiagnosticCode::kFnNameNotKebabCase, decl->name.span,
+          .Style(DiagnosticCodes::kFnNameNotKebabCase, decl->name.span,
                  std::format("function name `{}` should be kebab-case", decl->name.text), "this function")
           .WithHelp(std::format("did you mean `{}`?", ToKebabCase(decl->name.text)));
     }
@@ -2563,7 +2577,7 @@ class TreeBuilder {
       const auto open = Next();
       ParseParams(decl->params, open.span, nullptr);
     } else {
-      ReportHere(DiagnosticCode::kFnWithoutParens, "a function needs a parameter list, found " + Found(Peek()),
+      ReportHere(DiagnosticCodes::kFnWithoutParens, "a function needs a parameter list, found " + Found(Peek()),
                  "expected `(` here")
           .WithLabel(fn_token.span, "in this function")
           .WithHelp("functions always have parentheses, even with no parameters: `fn " +
@@ -2576,7 +2590,7 @@ class TreeBuilder {
     }
 
     if (!decl->result) {
-      Warn(DiagnosticCode::kFnMissingResultType, decl->name.span,
+      Warn(DiagnosticCodes::kFnMissingResultType, decl->name.span,
            std::format("function `{}` is missing a return type", decl->name.text), "this function")
           .WithHelp(std::format("add a return type to the function (e.g. fn {}(): String)", decl->name.text));
     }
@@ -2623,7 +2637,7 @@ class TreeBuilder {
       FlagScope ret_type(in_fn_return_type_, true);
       decl->result = ParseTypeExpr();
     } else {
-      ReportHere(DiagnosticCode::kExternWithoutReturnType,
+      ReportHere(DiagnosticCodes::kExternWithoutReturnType,
                  "this extern function has no return type, found " + Found(Peek()),
                  "expected `:` and a return type here")
           .WithLabel(extern_token.span, "in this declaration")
@@ -2649,7 +2663,7 @@ class TreeBuilder {
       decl->header_span = header.span;
       decl->header = Unescape(source_.GetText(header.span));
     } else {
-      ReportHere(DiagnosticCode::kUseWithoutHeader, "`use` needs a header in quotes, found " + Found(Peek()),
+      ReportHere(DiagnosticCodes::kUseWithoutHeader, "`use` needs a header in quotes, found " + Found(Peek()),
                  "expected a string like \"math.h\" here")
           .WithLabel(use_token.span, "in this `use`");
     }
@@ -2662,6 +2676,26 @@ class TreeBuilder {
         ExpectedHere("a name for the alias");
         decl->alias = MissingName();
       }
+    }
+    decl->span = SpanFrom(begin);
+    return decl;
+  }
+
+  auto ParseMountDecl(std::vector<Node*> directives) -> Node* {
+    const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
+    auto* decl = MountDecl::New(Span(begin, begin));
+    decl->directives = std::move(directives);
+    const auto mount_token = Next();
+    if (Is(K::kIdent) || Is(K::kUpperIdent)) {
+      const auto alias = Next();
+      decl->alias = MakeName(alias.span, Text(alias.span));
+    } else {
+      ReportHere(DiagnosticCodes::kMountWithoutAlias,
+                 "`mount` needs the name of an imported module, found " + Found(Peek()),
+                 "expected the name given to a module with `use ... as`")
+          .WithLabel(mount_token.span, "in this `mount`")
+          .WithHelp("write `mount name`, where `use \"name.kui\"` or `use \"x.kui\" as name` came before it");
+      decl->alias = MissingName();
     }
     decl->span = SpanFrom(begin);
     return decl;
@@ -2681,6 +2715,8 @@ class TreeBuilder {
         return ParseExternDecl(std::move(directives));
       case K::kUse:
         return ParseUseDecl(std::move(directives));
+      case K::kMount:
+        return ParseMountDecl(std::move(directives));
       case K::kLet:
         return ParseBinding(std::move(directives));
       case K::kStaticAssert:
@@ -2699,13 +2735,13 @@ class TreeBuilder {
       // message can quote it, and so a later error inside it is still found.
       auto* expr = ParseExpression();
       if (!DiagnoseAssignToExpression(expr)) {
-        Report(DiagnosticCode::kTopLevelExpression, expr->span, "an expression can't stand on its own at the top level",
-               "not a declaration")
+        Report(DiagnosticCodes::kTopLevelExpression, expr->span,
+               "an expression can't stand on its own at the top level", "not a declaration")
             .WithHelp("give it a name with `let name = ...`, or put it in a function body");
       }
       return NewError(begin);
     }
-    ReportHere(DiagnosticCode::kExpectedItem, "expected a declaration, found " + Found(Peek()),
+    ReportHere(DiagnosticCodes::kExpectedItem, "expected a declaration, found " + Found(Peek()),
                "expected `fn`, `type`, `let`, `set`, `static-assert`, `use` or `extern`");
     return NewError(begin);
   }
@@ -2727,7 +2763,7 @@ class TreeBuilder {
     while (!AtEof()) {
       const auto before = index_;
       if (IsCloser(PeekKind())) {
-        ReportHere(DiagnosticCode::kUnexpectedToken, "unmatched " + Found(Peek()), "nothing to close")
+        ReportHere(DiagnosticCodes::kUnexpectedToken, "unmatched " + Found(Peek()), "nothing to close")
             .WithHelp("remove it, or add the opening delimiter it belongs to");
         Next();
         continue;
@@ -2743,7 +2779,38 @@ class TreeBuilder {
       if (index_ == before && !AtEof())
         Next();  // always make progress
     }
+    CheckDeclarationOrder(module);
     tree_.root_ = module;
+  }
+
+  // `use` lines come first, then `mount` lines, then everything else. A `mount`
+  // is part of the file's imports: it names a module a `use` brought in, and
+  // everything after it may rely on what it adds.
+  void CheckDeclarationOrder(const Module* module) {
+    const Node* first_other = nullptr;
+    const Node* first_mount = nullptr;
+    for (const auto* item : module->items) {
+      if (item->Is<UseDecl>()) {
+        if (first_mount) {
+          Report(DiagnosticCodes::kUseAfterMount, item->span, "`use` must come before any `mount`", "this `use`")
+              .WithLabel(first_mount->span, "this `mount` is above it")
+              .WithHelp("move the `use` up with the others, above the first `mount`");
+        } else if (first_other) {
+          // Not new: `use` after a declaration was always accepted.
+        }
+      } else if (item->Is<MountDecl>()) {
+        if (!first_mount)
+          first_mount = item;
+        if (first_other) {
+          Report(DiagnosticCodes::kMountNotAfterUse, item->span, "`mount` must come right after the `use` lines",
+                 "this `mount`")
+              .WithLabel(first_other->span, "a declaration comes before it")
+              .WithHelp("move the `mount` up, below the last `use` and above this declaration");
+        }
+      } else if (!item->Is<Error>() && !first_other) {
+        first_other = item;
+      }
+    }
   }
 
   // Widens every node to cover its children. Spans are set where each node is
@@ -2782,6 +2849,28 @@ class TreeBuilder {
     tree->comments_ = std::move(lexed.comments);
     TreeBuilder(*tree, options).Run();
     CoverChildren(const_cast<Module*>(tree->root_));
+
+    SuppressionRuleMap suppressions{};
+    ParseSuppressionRuleComments(tree->GetSource(), tree->GetComments(), suppressions);
+    if (!suppressions.empty()) {
+      tree->diagnostics_.RemoveIf([&](const Diagnostic& d) {
+        if (d.severity == Severity::kError)
+          return false;
+
+        const auto line = tree->GetSource().GetPosition(d.span.begin).line;
+        const auto it = suppressions.find(line);
+        if (it == suppressions.end())
+          return false;
+
+        for (const auto& rule : it->second) {
+          if (rule.Matches(d.code))
+            return true;
+        }
+
+        return false;
+      });
+    }
+
     tree->diagnostics_.SortBySpan();
     return tree;
   }

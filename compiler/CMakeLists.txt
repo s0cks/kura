@@ -1,5 +1,6 @@
 add_library(kura-compiler STATIC)
 add_subdirectory(frontend/syntax)
+add_subdirectory(frontend/module)
 add_subdirectory(frontend)
 add_subdirectory(backend)
 add_subdirectory(dom)

@@ -33,7 +33,7 @@ using C = uint64_t;
 // One check per diagnostic code: the right code, on the right text, and only one.
 struct CodeCase {
   const char* source;
-  DiagnosticCode code;
+  DiagnosticCodes code;
   const char* quoted;  // what the primary span should cover
 };
 
@@ -52,37 +52,42 @@ TEST_P(DiagnosticCodeTest, ReportsTheRightCodeOnTheRightText) {
 
 INSTANTIATE_TEST_SUITE_P(
     All, DiagnosticCodeTest,
-    testing::Values(CodeCase{"let a = $", DiagnosticCode::kUnexpectedCharacter, "$"},
-                    CodeCase{"fn view(): Node => #button(width: 1px, :late)", DiagnosticCode::kBadElementId, ":late"},
-                    CodeCase{"fn view(): Node => #button(:a, :b)", DiagnosticCode::kBadElementId, ":b"},
-                    CodeCase{"let a = \"x\n", DiagnosticCode::kUnterminatedString, "\""},
-                    CodeCase{"let a = \"\\q\"", DiagnosticCode::kInvalidEscape, "\\q"},
-                    CodeCase{"extern fn `x(): Int", DiagnosticCode::kUnterminatedRawIdent, "`"},
-                    CodeCase{"@ let a = 1", DiagnosticCode::kBadDirective, "@"},
-                    CodeCase{"let a = b -c", DiagnosticCode::kBinaryMinusSpacing, "-"},
-                    CodeCase{"let a = if x { 1 }", DiagnosticCode::kIfWithoutElse, "}"},
-                    CodeCase{"fn f: Int => 1", DiagnosticCode::kFnWithoutParens, ":"},
-                    CodeCase{"extern fn f(x: Int)", DiagnosticCode::kExternWithoutReturnType, ")"},
-                    CodeCase{"let fn = 1", DiagnosticCode::kKeywordAsName, "fn"},
-                    CodeCase{"let _ = 1", DiagnosticCode::kWildcardAsName, "_"},
-                    CodeCase{"1 + 2", DiagnosticCode::kTopLevelExpression, "1 + 2"},
-                    CodeCase{"let x = {}\nx.y = 1", DiagnosticCode::kAssignToProperty, "x.y ="},
-                    CodeCase{"let x = { a: 1, 2 }", DiagnosticCode::kBadRecordEntry, "2"},
-                    CodeCase{"let x = a |> f", DiagnosticCode::kPipeTargetNotCall, "f"},
-                    CodeCase{"let x = for _, n in xs n", DiagnosticCode::kForWithoutArrow, "n"},
-                    CodeCase{"use math", DiagnosticCode::kUseWithoutHeader, "math"},
-                    CodeCase{"=> 1", DiagnosticCode::kExpectedItem, "=>"},
-                    CodeCase{"let x = (1", DiagnosticCode::kMissingClosingDelimiter, "1"},
-                    CodeCase{"let x = else", DiagnosticCode::kDuplicateElse, "else"},
-                    CodeCase{"let x = match y { }", DiagnosticCode::kEmptyMatch, "match"},
-                    CodeCase{"let x = \"{}\"", DiagnosticCode::kBadInterpolation, "{}"},
-                    CodeCase{"let x = _", DiagnosticCode::kPlaceholderOutsideCall, "_"},
-                    CodeCase{"let x = 1 |> f(_) <| 2", DiagnosticCode::kMixedPipes, "<|"},
-                    CodeCase{"fn f() => #b(\"a\", x: 1)", DiagnosticCode::kPositionalNotLast, "x: 1"},
-                    CodeCase{"let x = { p | }", DiagnosticCode::kBadRecordUpdate, "{ p | }"},
-                    CodeCase{"let x = when y { 1 } else { 2 }", DiagnosticCode::kWhenWithElse, "else"},
-                    CodeCase{"let x = for a, b, c in xs => 1", DiagnosticCode::kBadForBinding, ","},
-                    CodeCase{"static-assert(true, 3)", DiagnosticCode::kBadStaticAssert, "3"}));
+    testing::Values(CodeCase{"let a = $", DiagnosticCodes::kUnexpectedCharacter, "$"},
+                    CodeCase{"fn view(): Node => #button(width: 1px, :late)", DiagnosticCodes::kBadElementId, ":late"},
+                    CodeCase{"fn view(): Node => #button(:a, :b)", DiagnosticCodes::kBadElementId, ":b"},
+                    CodeCase{"let a = \"x\n", DiagnosticCodes::kUnterminatedString, "\""},
+                    CodeCase{"let a = \"\\q\"", DiagnosticCodes::kInvalidEscape, "\\q"},
+                    CodeCase{"extern fn `x(): Int", DiagnosticCodes::kUnterminatedRawIdent, "`"},
+                    CodeCase{"@ let a = 1", DiagnosticCodes::kBadDirective, "@"},
+                    CodeCase{"let a = b -c", DiagnosticCodes::kBinaryMinusSpacing, "-"},
+                    CodeCase{"let a = if x { 1 }", DiagnosticCodes::kIfWithoutElse, "}"},
+                    CodeCase{"fn f: Int => 1", DiagnosticCodes::kFnWithoutParens, ":"},
+                    CodeCase{"extern fn f(x: Int)", DiagnosticCodes::kExternWithoutReturnType, ")"},
+                    CodeCase{"let fn = 1", DiagnosticCodes::kKeywordAsName, "fn"},
+                    CodeCase{"let _ = 1", DiagnosticCodes::kWildcardAsName, "_"},
+                    CodeCase{"1 + 2", DiagnosticCodes::kTopLevelExpression, "1 + 2"},
+                    CodeCase{"let x = {}\nx.y = 1", DiagnosticCodes::kAssignToProperty, "x.y ="},
+                    CodeCase{"let x = { a: 1, 2 }", DiagnosticCodes::kBadRecordEntry, "2"},
+                    CodeCase{"let x = a |> f", DiagnosticCodes::kPipeTargetNotCall, "f"},
+                    CodeCase{"let x = for _, n in xs n", DiagnosticCodes::kForWithoutArrow, "n"},
+                    CodeCase{"use math", DiagnosticCodes::kUseWithoutHeader, "math"},
+                    CodeCase{"=> 1", DiagnosticCodes::kExpectedItem, "=>"},
+                    CodeCase{"let x = (1", DiagnosticCodes::kMissingClosingDelimiter, "1"},
+                    CodeCase{"let x = else", DiagnosticCodes::kDuplicateElse, "else"},
+                    CodeCase{"let x = match y { }", DiagnosticCodes::kEmptyMatch, "match"},
+                    CodeCase{"let x = \"{}\"", DiagnosticCodes::kBadInterpolation, "{}"},
+                    CodeCase{"let x = _", DiagnosticCodes::kPlaceholderOutsideCall, "_"},
+                    CodeCase{"let x = 1 |> f(_) <| 2", DiagnosticCodes::kMixedPipes, "<|"},
+                    CodeCase{"fn f() => #b(\"a\", x: 1)", DiagnosticCodes::kPositionalNotLast, "x: 1"},
+                    CodeCase{"let x = { p | }", DiagnosticCodes::kBadRecordUpdate, "{ p | }"},
+                    CodeCase{"let x = when y { 1 } else { 2 }", DiagnosticCodes::kWhenWithElse, "else"},
+                    CodeCase{"let x = for a, b, c in xs => 1", DiagnosticCodes::kBadForBinding, ","},
+                    CodeCase{"static-assert(true, 3)", DiagnosticCodes::kBadStaticAssert, "3"},
+                    CodeCase{"mount\nfn f(): Int => 1", DiagnosticCodes::kMountWithoutAlias, "fn"},
+                    CodeCase{"use \"a.kui\" as a\nfn f(): Int => 1\nmount a", DiagnosticCodes::kMountNotAfterUse,
+                             "mount a"},
+                    CodeCase{"use \"a.kui\" as a\nmount a\nuse \"b.kui\" as b", DiagnosticCodes::kUseAfterMount,
+                             +"use \"b.kui\" as b"}));
 
 TEST(RecoveryTest, ABrokenDeclarationDoesNotHideTheNextOne) {
   const auto tree = Tree("let a =\nfn good() => 1\ntype T = A\n");
@@ -112,7 +117,7 @@ TEST(RecoveryTest, AnUnclosedParenDoesNotSwallowTheFollowingDeclarations) {
   const auto tree = Tree("fn f() => foo(1, 2\n\nfn g() => 1\n\ntype T = A\n");
   ASSERT_EQ(tree->GetDiagnostics().size(), 1U);
   const auto& d = tree->GetDiagnostics().at(0);
-  EXPECT_EQ(d.code, DiagnosticCode::kMissingClosingDelimiter);
+  EXPECT_EQ(d.code, DiagnosticCodes::kMissingClosingDelimiter);
   ASSERT_EQ(d.labels.size(), 1U);
   EXPECT_EQ(std::string(tree->GetText(d.labels[0].span)), "(");
   EXPECT_NE(FindFn(*tree, "g"), nullptr);
@@ -122,7 +127,7 @@ TEST(RecoveryTest, AnUnclosedParenDoesNotSwallowTheFollowingDeclarations) {
 TEST(RecoveryTest, AnUnclosedBraceDoesNotSwallowTheFollowingDeclarations) {
   const auto tree = Tree("fn f() => {\n  let a = 1\n\nfn g() => 2\nlet z = 3\n");
   ASSERT_EQ(tree->GetDiagnostics().size(), 1U);
-  EXPECT_EQ(tree->GetDiagnostics().at(0).code, DiagnosticCode::kMissingClosingDelimiter);
+  EXPECT_EQ(tree->GetDiagnostics().at(0).code, DiagnosticCodes::kMissingClosingDelimiter);
   EXPECT_NE(FindFn(*tree, "g"), nullptr);
   EXPECT_EQ(tree->GetRoot()->items.size(), 3U);
 }
@@ -151,7 +156,7 @@ TEST(RecoveryTest, ABrokenArgumentKeepsItsGoodSiblings) {
 
 TEST(RecoveryTest, AMissingEqualsStillParsesTheValue) {
   const auto tree = Tree("let a 1 + 2\nlet b = 3");
-  EXPECT_EQ(Codes(*tree), std::vector<uint64_t>{DiagnosticCode::kUnexpectedToken});
+  EXPECT_EQ(Codes(*tree), std::vector<uint64_t>{DiagnosticCodes::kUnexpectedToken});
   EXPECT_EQ(tree->GetRoot()->items.size(), 2U);
 }
 
@@ -229,8 +234,8 @@ TEST(DiagnosticRenderTest, TabsAndWideSpansLineUp) {
 }
 
 TEST(DiagnosticRenderTest, CodesHaveSummaries) {
-  EXPECT_EQ(ToString(DiagnosticCode::kUnexpectedToken), "K0001");
-  EXPECT_EQ(ToString(DiagnosticCode::kTooMuchNesting), "K0023");
-  EXPECT_FALSE(GetSummary(DiagnosticCode::kIfWithoutElse).empty());
+  EXPECT_EQ(ToString(DiagnosticCodes::kUnexpectedToken), "K0001");
+  EXPECT_EQ(ToString(DiagnosticCodes::kTooMuchNesting), "K0023");
+  EXPECT_FALSE(GetSummary(DiagnosticCodes::kIfWithoutElse).empty());
 }
 }  // namespace kura::syntax::test

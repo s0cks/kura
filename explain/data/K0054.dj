@@ -1,0 +1,29 @@
+---
+code: K0054
+title: Duplicate Mount
+severity: ERROR
+since: 0.1.0
+category: mount
+deprecated: False
+tags: [mount, module]
+description: "a module is mounted twice"
+---
+
+A module is mounted once: it becomes one field of `State` and one member of `Message`. To have two of the same UI, import the file under two names and mount both.
+
+## Example
+
+```kura
+use "counter.kui" as counter
+mount counter
+mount counter
+```
+
+## Solution
+
+```kura
+use "counter.kui" as left
+use "counter.kui" as right
+mount left
+mount right
+```

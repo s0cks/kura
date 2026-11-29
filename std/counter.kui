@@ -1,0 +1,24 @@
+type Message = Decrement  | Increment
+
+type State = {
+  value: Int,
+}
+
+fn init(): State => { value: 0 }
+
+fn update(msg: Message, state: State): State => match msg {
+  Decrement => { state | value -= 1 },
+  Increment => { state | value += 1 },
+}
+
+fn view(state: State): Node => #block(direction: "row") {
+    #button(on-click: Decrement) {
+      #text("-")
+    }
+    
+    #text("{state.value}")
+    
+    #button(on-click: Increment) {
+      #text("+")
+    }
+  }

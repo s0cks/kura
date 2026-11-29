@@ -6,6 +6,7 @@
 #include <iosfwd>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -56,7 +57,21 @@ namespace kura::syntax {
   V(AssertOutsideTest,        37, "'assert' outside 'test' block")                     \
   V(FnNameNotKebabCase,       38, "function name is not kebabe-case")                  \
   V(RecordNameNotPascalCase,  39, "record name is not PascalCase")                     \
-  V(FnMissingResultType,      40, "function is missing a return type")
+  V(FnMissingResultType,      40, "function is missing a return type")                 \
+  V(MountWithoutAlias,        41, "'mount' without a module name")                     \
+  V(MountNotAfterUse,         42, "'mount' after a declaration")                       \
+  V(UseAfterMount,            43, "'use' after a 'mount'")                             \
+  V(ModuleNotFound,           44, "imported module does not exist")                    \
+  V(ModuleCycle,              45, "modules import each other in a cycle")              \
+  V(DuplicateAlias,           46, "two imports with the same name")                    \
+  V(StdNotConfigured,         47, "standard library location is not set")              \
+  V(ModuleHasErrors,          48, "imported module has errors")                        \
+  V(MountUnknownAlias,        49, "'mount' of a name that is not imported")            \
+  V(MountNotModule,           50, "'mount' of a C header")                             \
+  V(MountMissingMember,       51, "mounted module is missing a part of the UI contract") \
+  V(MountCannotExpand,        52, "'mount' cannot be expanded into this file")         \
+  V(MountNeverShown,          53, "mounted view is never shown")                       \
+  V(DuplicateMount,           54, "module mounted twice")
 // clang-format on
 
 enum class Severity : uint8_t {
@@ -67,7 +82,7 @@ enum class Severity : uint8_t {
 };
 
 // clang-format off
-enum DiagnosticCode : uint64_t {
+enum DiagnosticCodes : uint64_t {
 #define DEFINE_CODE(Name, Number, Summary) k##Name = Number,
   FOR_EACH_SYNTAX_DIAGNOSTIC(DEFINE_CODE)
 #undef DEFINE_CODE
@@ -75,11 +90,14 @@ enum DiagnosticCode : uint64_t {
 };
 // clang-format on
 
+using DiagnosticCode = uint64_t;
+
 // "E0007"
 auto ToString(DiagnosticCode code) -> std::string;
 // The one line summary of a code, empty for an unknown one.
 auto GetSummary(DiagnosticCode code) -> std::string_view;
 auto ToString(Severity severity) -> std::string_view;
+auto ParseDiagnosticCode(const std::string_view rhs) -> std::optional<DiagnosticCode>;
 
 struct TextEdit {
   Span span;                // Byte range [begin, end) in SourceFile to replace
@@ -88,7 +106,7 @@ struct TextEdit {
 
 struct Diagnostic {
   Severity severity = Severity::kError;
-  uint64_t code = 0;
+  DiagnosticCode code = 0;
   std::string message;
   // The span the message is about. Editors underline this.
   Span span;
@@ -143,7 +161,7 @@ class DiagnosticList {
       -> Diagnostic& {
     Diagnostic d{};
     d.severity = Severity::kStyle;
-    d.code = static_cast<uint64_t>(code);
+    d.code = code;
     d.message = std::move(message);
     d.span = span;
     d.span_label = std::move(span_label);
@@ -154,7 +172,7 @@ class DiagnosticList {
       -> Diagnostic& {
     Diagnostic d{};
     d.severity = Severity::kWarning;
-    d.code = static_cast<uint64_t>(code);
+    d.code = code;
     d.message = std::move(message);
     d.span = span;
     d.span_label = std::move(span_label);
@@ -165,7 +183,7 @@ class DiagnosticList {
       -> Diagnostic& {
     Diagnostic d{};
     d.severity = Severity::kError;
-    d.code = static_cast<uint64_t>(code);
+    d.code = code;
     d.message = std::move(message);
     d.span = span;
     d.span_label = std::move(span_label);
@@ -211,7 +229,31 @@ class DiagnosticList {
   auto data() const -> const std::vector<Diagnostic>& {
     return diagnostics_;
   }
+
+  template <typename Predicate>
+  void RemoveIf(Predicate&& fn) {
+    diagnostics_.erase(std::remove_if(diagnostics_.begin(), diagnostics_.end(), std::forward<Predicate>(fn)),
+                       diagnostics_.end());
+  }
 };
+
+struct SuppressionRule {
+  bool all = false;
+  bool used = false;
+  std::vector<DiagnosticCode> codes{};
+
+  auto Matches(const DiagnosticCode rhs) const -> bool {
+    if (all)
+      return true;
+
+    return std::find(codes.begin(), codes.end(), rhs) != codes.end();
+  }
+};
+
+using SuppressionRuleMap = std::unordered_map<uint32_t, std::vector<SuppressionRule>>;
+
+void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Span>& comments,
+                                  SuppressionRuleMap& rules);
 
 struct RenderOptions {
   bool color = false;

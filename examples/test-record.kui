@@ -3,6 +3,18 @@ type State = {
   message: String,
 }
 
+fn ident({ count, message }: State): State =>
+  {
+    count: count,
+    message: message,
+  }
+
+test "test destructuring param" {
+  let r = ident({ count: 10, message: "Hello World" })
+  assert(r.count == 10)
+  assert(r.message == "Hello World")
+}
+
 test "test destructuring let" {
   let r: State = { count: 10, message: "Hello World" }
   let {count, message} = r

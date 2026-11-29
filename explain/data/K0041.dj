@@ -1,0 +1,28 @@
+---
+code: K0041
+title: Mount Without Alias
+severity: ERROR
+since: 0.1.0
+category: parse
+deprecated: False
+tags: [parse, syntax, mount]
+description: "`mount` needs the name of an imported module"
+---
+
+A `mount` declaration is followed by the name a module was given with `use`. A `mount` on its own, or followed by anything else, does not say which module to mount.
+
+## Example
+
+```kura
+use "inventory.kui" as inv
+mount
+```
+
+## Solution
+
+Name the module:
+
+```kura
+use "inventory.kui" as inv
+mount inv
+```

@@ -1,0 +1,34 @@
+---
+code: K0051
+title: Mount Missing Member
+severity: ERROR
+since: 0.1.0
+category: mount
+deprecated: False
+tags: [mount, module, mvu]
+description: "the mounted module doesn't follow the UI contract"
+---
+
+A module that can be mounted has the same parts as a program, in the same shape:
+
+```kura
+type State = ...
+type Message = ...
+fn init(): State => ...
+fn update(msg: Message, state: State): State => ...
+fn view(state: State): Node => ...
+```
+
+The error lists what the module is missing, or has in another shape.
+
+## Example
+
+```kura
+// inventory.kui
+type State = { count: Int }
+fn init(): State => { count: 0 }
+```
+
+## Solution
+
+Add the missing parts to the mounted module, or write the composition by hand instead of mounting it.

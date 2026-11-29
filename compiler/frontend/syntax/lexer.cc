@@ -77,7 +77,7 @@ class Lexer {
     result_.tokens.push_back(token);
   }
 
-  auto Error(const DiagnosticCode code, const Span& span, std::string message, std::string label = {}) -> Diagnostic& {
+  auto Error(const DiagnosticCodes code, const Span& span, std::string message, std::string label = {}) -> Diagnostic& {
     return diagnostics_.Error(code, span, std::move(message), std::move(label));
   }
 
@@ -161,7 +161,7 @@ class Lexer {
     const auto begin = pos_;
     pos_++;  // '@'
     if (!IsLower(Peek())) {
-      Error(DiagnosticCode::kBadDirective, Span(begin, pos_), "`@` must be followed by a directive name",
+      Error(DiagnosticCodes::kBadDirective, Span(begin, pos_), "`@` must be followed by a directive name",
             "expected a name like `pure` here");
       return Emit(Token::kInvalid, begin);
     }
@@ -188,7 +188,7 @@ class Lexer {
       if (AtEnd() || c == '\n' || c == '\r') {
         malformed = true;
         if (!nested_) {
-          Error(DiagnosticCode::kUnterminatedString, Span(begin, begin + 1), "this string is never closed",
+          Error(DiagnosticCodes::kUnterminatedString, Span(begin, begin + 1), "this string is never closed",
                 "string starts here")
               .WithHelp("add a closing `\"` before the end of the line; strings can't span lines");
         }
@@ -210,7 +210,7 @@ class Lexer {
           continue;
         }
         const auto len = (AtEnd() || Peek(1) == '\0' || next == '\n' || next == '\r') ? 1U : 2U;
-        Error(DiagnosticCode::kInvalidEscape, Span(pos_, pos_ + len), "unknown escape sequence", "not a valid escape")
+        Error(DiagnosticCodes::kInvalidEscape, Span(pos_, pos_ + len), "unknown escape sequence", "not a valid escape")
             .WithHelp("the escapes are `\\n`, `\\t`, `\\\"`, `\\\\`, `\\{` and `\\}`");
         pos_ += len;
         continue;
@@ -228,7 +228,7 @@ class Lexer {
       const auto c = Peek();
       if (AtEnd() || c == '\n' || c == '\r') {
         malformed = true;
-        Error(DiagnosticCode::kBadInterpolation, Span(open, open + 1), "this `{` in a string is never closed",
+        Error(DiagnosticCodes::kBadInterpolation, Span(open, open + 1), "this `{` in a string is never closed",
               "interpolation starts here")
             .WithHelp("close it with `}`; to write a literal brace in a string, use `\\{`");
         return false;
@@ -241,7 +241,7 @@ class Lexer {
         const auto closed = ScanStringBody(nested, malformed);
         nested_ = outer;
         if (!closed) {
-          Error(DiagnosticCode::kBadInterpolation, Span(open, open + 1), "this `{` in a string is never closed",
+          Error(DiagnosticCodes::kBadInterpolation, Span(open, open + 1), "this `{` in a string is never closed",
                 "interpolation starts here")
               .WithHelp("close it with `}`; to write a literal brace in a string, use `\\{`");
           return false;
@@ -277,10 +277,10 @@ class Lexer {
       // an empty ``
       pos_++;
       malformed = true;
-      Error(DiagnosticCode::kUnterminatedRawIdent, Span(begin, pos_), "a name in backticks can't be empty");
+      Error(DiagnosticCodes::kUnterminatedRawIdent, Span(begin, pos_), "a name in backticks can't be empty");
     } else {
       malformed = true;
-      Error(DiagnosticCode::kUnterminatedRawIdent, Span(begin, begin + 1), "this backtick name is never closed",
+      Error(DiagnosticCodes::kUnterminatedRawIdent, Span(begin, begin + 1), "this backtick name is never closed",
             "starts here")
           .WithHelp("add a closing backtick before the end of the line");
     }
@@ -392,7 +392,7 @@ class Lexer {
     }
     // `&` alone, or something that isn't Kura at all
     pos_ += CharLength();
-    Error(DiagnosticCode::kUnexpectedCharacter, Span(begin, pos_),
+    Error(DiagnosticCodes::kUnexpectedCharacter, Span(begin, pos_),
           "`" + std::string(source_.GetText(Span(begin, pos_))) + "` is not part of Kura's syntax",
           "unexpected character");
     Emit(Token::kInvalid, begin);

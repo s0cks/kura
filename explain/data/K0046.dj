@@ -1,0 +1,28 @@
+---
+code: K0046
+title: Duplicate Alias
+severity: ERROR
+since: 0.1.0
+category: module
+deprecated: False
+tags: [module, use, import, alias]
+description: "two imports have the same name"
+---
+
+Every import is known by a name: the one after `as`, or the file's base name. Two imports with one name would make `name.thing` ambiguous. A common cause is two files with the same name in different folders.
+
+## Example
+
+```kura
+use "a/hud.kui"
+use "b/hud.kui"
+```
+
+## Solution
+
+Give one of them its own name:
+
+```kura
+use "a/hud.kui" as health-hud
+use "b/hud.kui" as map-hud
+```
