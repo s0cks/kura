@@ -1,0 +1,37 @@
+// vim: set filetype=cpp :
+#ifndef KURA_BUILD_INFO_H
+#define KURA_BUILD_INFO_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif  // __cplusplus
+
+// clang-format off
+#define KURA_VERSION_STR             "@PROJECT_VERSION@"
+#define KURA_GIT_REV_STR             "@KURA_GIT_REV@"
+#define KURA_GIT_BRANCH_STR          "@KURA_GIT_BRANCH@"
+#define KURA_SCHEMA_HASH_STR         "@KURA_SCHEMA_SHORT_HASH@"
+#define KURA_BUILD_TIMESTAMP_STR     "@KURA_BUILD_TIMESTAMP@"
+#define KURA_CXX_COMPILER_STR        "@KURA_CXX_COMPILER@"
+#define KURA_TARGET_SYSTEM_STR       "@KURA_TARGET_SYSTEM@"
+#define KURA_BUILD_TYPE_STR          "@KURA_BUILD_TYPE@"
+#define KURA_LLVM_VERSION_STR        "@KURA_LLVM_VERSION@"
+#define KURA_LLVM_ASSERTIONS_ENABLED @KURA_LLVM_ASSERTIONS@
+// clang-format on
+
+const char* kura_build_version(void);
+const char* kura_build_git_rev(void);
+const char* kura_build_git_branch(void);
+const char* kura_build_schema_hash(void);
+const char* kura_build_timestamp(void);
+const char* kura_build_cxx_compiler(void);
+const char* kura_build_target_system(void);
+const char* kura_build_type(void);
+const char* kura_build_llvm_version(void);
+int kura_build_llvm_assertions(void);
+
+#ifdef __cplusplus
+};
+#endif  // __cplusplus
+
+#endif  // KURA_BUILD_INFO_H

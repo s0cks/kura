@@ -10,7 +10,7 @@ Compiler, runner, and test harness for the Kura UI DSL
 ## Synopsis
 
 ```text
-kurac [--help] [--version] {bench,build,check,explain,fmt,lint,run,test}
+kurac [--help] [--version] {bench,build,check,explain,fmt,info,lint,run,test,version}
 ```
 
 ### Global Options
@@ -29,9 +29,11 @@ kurac [--help] [--version] {bench,build,check,explain,fmt,lint,run,test}
 | [`check`](#check) | Parse, type-check, and analyze a Kura file without codegen |
 | [`explain`](#explain) | Explain an error |
 | [`fmt`](#fmt) | Format a file |
+| [`info`](#info) | Print the runtime info |
 | [`lint`](#lint) | Lint a file |
 | [`run`](#run) | JIT-compile and execute a Kura function |
 | [`test`](#test) | Compile and run all `test` blocks in a file |
+| [`version`](#version) | Print the version |
 
 ---
 
@@ -186,6 +188,22 @@ kurac fmt [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--def
 
 ---
 
+## `info`
+
+Print the runtime info
+
+```text
+kurac info [--help] [--version] [[--format VAR]]
+```
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-f`, `--format` | `<val>` *(0..1)* | `"pretty"` |  |
+
+---
+
 ## `lint`
 
 Lint a file
@@ -278,3 +296,13 @@ kurac test [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--de
 | `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
 | `-f`, `--filter` | `<val>` *(0..1)* | `""` | Only run tests matching substring |
 | `--fail-fast` | — | — | Abort each test on its first failing assertion |
+
+---
+
+## `version`
+
+Print the version
+
+```text
+kurac version [--help] [--version]
+```

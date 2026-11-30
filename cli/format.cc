@@ -21,7 +21,7 @@ auto ParseFormat(const std::string_view rhs) noexcept -> std::optional<Format> {
   if (EqualsIgnoreCase(rhs, "pretty")) [[likely]]
     return Format::kPretty;
   if (EqualsIgnoreCase(rhs, "colored"))
-    return Format::kJson;
+    return Format::kColored;
   if (EqualsIgnoreCase(rhs, "plain"))
     return Format::kPlain;
   if (EqualsIgnoreCase(rhs, "json"))

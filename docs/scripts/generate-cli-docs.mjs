@@ -12,10 +12,7 @@ const KURA_BIN =
   process.env.KURA_BIN ||
   resolve(__dirname, "../../build-release/bin/kurac");
 
-const OUT_FILE = resolve(
-  __dirname,
-  "../src/content/docs/reference/cli-reference.mdx",
-);
+const OUT_FILE = resolve(__dirname, "../src/content/docs/reference/cli.mdx");
 
 function runHelp(args = []) {
   return execFileSync(KURA_BIN, [...args, "--help"], {

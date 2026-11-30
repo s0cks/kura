@@ -4,12 +4,23 @@ find_package(argparse CONFIG REQUIRED)
 pkg_check_modules(EDITORCONFIG QUIET IMPORTED_TARGET editorconfig)
 
 add_executable(kurac
-  main.cc)
+  main.cc
+  cmd_bench.cc
+  cmd_build.cc
+  cmd_check.cc
+  cmd_explain.cc
+  cmd_format.cc
+  cmd_info.cc
+  cmd_lint.cc
+  cmd_run.cc
+  cmd_test.cc
+  cmd_version.cc)
 target_include_directories(kurac
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(kurac
   PUBLIC kura-compiler
          kura-explain
+         kura-build-info
          argparse::argparse
          jansson::jansson)
 
