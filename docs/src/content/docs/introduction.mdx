@@ -5,9 +5,7 @@ description: What Kura is, what it is not, and how it fits into a real-time appl
 
 import { Aside } from '@astrojs/starlight/components';
 
-Kura is a purely functional language for describing user interfaces, with explicit,
-compiler-driven reactivity. It compiles UI descriptions into native code that a host
-application (a game engine, a custom renderer) calls every frame.
+Kura is a purely functional domain-specific language (DSL) for describing user interfaces, with explicit, compiler-driven reactivity. It compiles UI descriptions into native machine code that a host application (such as a game engine or custom renderer) invokes every frame.
 
 <Aside type="caution" title="Work in progress">
 Kura is pre-release. See [Project Status](/kura/status/) for what works today.
@@ -15,31 +13,28 @@ Kura is pre-release. See [Project Status](/kura/status/) for what works today.
 
 ## Goals
 
-Kura aims to be:
+Kura is designed to be:
 
-- **practical** for real-time engines
-- **lightweight** enough for native engines
-- **expressive** like Typst
-- **composable** like Haskell
-- **safe** like Elm
+* **Practical** for real-time game engines
+* **Lightweight** enough for native C/C++ runtimes
+* **Expressive** like Typst
+* **Composable** like Haskell
+* **Safe** like Elm
 
-## What Kura is
+## What Kura Is—and Is Not
 
-A language for UI composition. You describe *what* the UI looks like for a given piece of
-state, and the compiler works out *how* to lay it out, when it needs to change, and which
-render calls to emit.
+Kura is a declarative language for **UI layout and composition**. You describe *what* the interface looks like for a given state, and the compiler determines *how* to lay it out, when geometry needs recalculation, and which flat draw calls to emit.
 
-## What Kura is not
+Kura is **not**:
 
-- A general-purpose systems language
-- A scripting language for game logic
-- An ECS framework
-- A browser runtime
+* A general-purpose systems programming language
+* A scripting language for gameplay logic
+* An Entity Component System (ECS) framework
+* A browser or DOM runtime
 
-Kura sits next to your game logic. Your engine owns the window, the GPU and the game state;
-Kura owns the UI.
+Kura sits alongside your engine code rather than replacing it: **your host owns the window, GPU, and game state; Kura owns the UI.**
 
-## How it works
+## How It Works
 
 ```kura
 type State = { count: Int }
@@ -49,37 +44,35 @@ fn init(): State => { count: 0 }
 
 fn update(msg: Message, state: State): State =>
   match msg {
-    Click => { count: state.count + 1 },
+    Click => { state | count += 1 },
   }
 
 fn view(state: State): Content =>
   #button(on-click: Click) {
     #text("Clicked")
-    #text(state.count)
+    #text("{state.count}")
   }
 ```
 
-1. You write one or more `.kui` files, each describing a single UI or UI element (a HUD health
-   bar, a minimap, an inventory bar).
-2. `kurac` compiles them to an object file or library, plus a C header.
-3. Your host links the result, creates the UI, sends it [Messages](/kura/guides/mvu/) (clicks,
-   ticks, anything your game wants), and asks it to update and render each frame.
+1. **Author UIs:** Write `.kui` files describing standalone screens or individual HUD widgets (a health bar, minimap, or hotbar).
+2. **Compile to native code:** Use `kura` to lower your `.kui` modules into a native object file (`.o`) and a C FFI header (`.h`).
+3. **Drive from your host:** Link the compiled artifact into your engine, instantiate a session, dispatch [Messages](/kura/guides/mvu/) (clicks, keystrokes, ticks, or game events), and render each frame.
 
-Because the compiler does most of the work, the runtime stays small. `view` doesn't build a
-tree of objects at run time: it compiles down to a linear sequence of render calls.
+Because layout resolution and reactivity analysis happen ahead of time, the runtime stays minimal. `view` never allocates a retained tree of UI objects at runtime—it compiles down to a linear sequence of layout and draw calls.
 
 ## Influences
 
-| Influence | Contribution                                     |
-| --------: | :----------------------------------------------- |
-|       Elm | Predictable UI state model                       |
-|   Haskell | Functional composition and purity                |
-|     Typst | Expressive declarative syntax                    |
-|     React | Declarative UI structure and diffing concepts    |
-|     ImGui | Immediate, low-overhead UI interaction patterns  |
+| Influence | Contribution |
+| :--- | :--- |
+| **Elm** | Predictable Model-View-Update (MVU) state architecture |
+| **Haskell** | Functional composition, purity, and algebraic data types |
+| **Typst** | Expressive, low-ceremony declarative markup syntax |
+| **React** | Declarative UI structure and targeted state-driven updates |
+| **ImGui** | Low-overhead, immediate-feeling interaction patterns |
 
-## Next steps
+## Next Steps
 
-- [Getting Started](/kura/getting-started/): compile your first UI
-- [The MVU Model](/kura/guides/mvu/): how state, messages and views fit together
-- [Language Reference](/kura/reference/primitives/)
+* [Building](/kura/building/): compile `kura` from source with CMake and LLVM
+* [Getting Started](/kura/getting-started/): write, compile, and inspect your first Kura UI
+* [The MVU Model](/kura/guides/mvu/): learn how state, messages, and views fit together
+* [Syntax Reference](/kura/reference/syntax/): explore Kura's lexical rules, expressions, and operators
