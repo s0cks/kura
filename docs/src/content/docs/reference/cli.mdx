@@ -1,0 +1,280 @@
+---
+title: CLI Reference
+description: Command-line interface reference for the kura compiler, runner, and toolchain.
+---
+
+{/* GENERATED FILE — Do not edit manually. Run `pnpm run generate:cli` to update. */}
+
+Compiler, runner, and test harness for the Kura UI DSL
+
+## Synopsis
+
+```text
+kurac [--help] [--version] {bench,build,check,explain,fmt,lint,run,test}
+```
+
+### Global Options
+
+| Flag | Description |
+| :--- | :--- |
+| `-h`, `--help` | shows help message and exits |
+| `-v`, `--version` | prints version information and exits |
+
+### Commands
+
+| Command | Summary |
+| :--- | :--- |
+| [`bench`](#bench) | Compile and run all `bench` blocks in a file |
+| [`build`](#build) | Compile a Kura module to LLVM IR, object file, or C header |
+| [`check`](#check) | Parse, type-check, and analyze a Kura file without codegen |
+| [`explain`](#explain) | Explain an error |
+| [`fmt`](#fmt) | Format a file |
+| [`lint`](#lint) | Lint a file |
+| [`run`](#run) | JIT-compile and execute a Kura function |
+| [`test`](#test) | Compile and run all `test` blocks in a file |
+
+---
+
+## `bench`
+
+Compile and run all `bench` blocks in a file
+
+```text
+kurac bench [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--filter VAR] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `-f`, `--filter` | `<val>` *(0..1)* | `""` | Only run benchmarks matching substring |
+
+---
+
+## `build`
+
+Compile a Kura module to LLVM IR, object file, or C header
+
+```text
+kurac build [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--emit-llvm] [--emit-obj VAR] [--emit-header VAR] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `--emit-llvm` | — | — | Print generated LLVM IR to stdout |
+| `--emit-obj` | `<val>` *(0..1)* | `""` | Emit native object file (.o) |
+| `--emit-header` | `<val>` *(0..1)* | `""` | Emit C FFI header (.h) |
+
+---
+
+## `check`
+
+Parse, type-check, and analyze a Kura file without codegen
+
+```text
+kurac check [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--dump-ir] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `--dump-ir` | — | — | Print Kura SSA IR after analysis passes |
+
+---
+
+## `explain`
+
+Explain an error
+
+```text
+kurac explain [--help] [--version] [[--editorconfig]|[--no-editorconfig]] [[--pager]|[--no-pager]] [--format VAR] [--list] [--last] error_code
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `error_code` | [nargs=0..1] |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--editorconfig` | — | — | use .editorconfig (default) |
+| `--no-editorconfig` | — | — | disable editorconfig support |
+| `-p`, `--pager` | — | — | use pager for output (default) |
+| `--no-pager` | — | — | disable pager for output |
+| `-f`, `--format` | `<val>` *(0..1)* | `"pretty"` |  |
+| `--list` | — | — |  |
+| `--last` | — | — |  |
+
+---
+
+## `fmt`
+
+Format a file
+
+```text
+kurac fmt [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [[--editorconfig]|[--no-editorconfig]] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `--editorconfig` | — | — | use .editorconfig (default) |
+| `--no-editorconfig` | — | — | disable editorconfig support |
+
+---
+
+## `lint`
+
+Lint a file
+
+```text
+kurac lint [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [[--editorconfig]|[--no-editorconfig]] [[--format VAR]] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `--editorconfig` | — | — | use .editorconfig (default) |
+| `--no-editorconfig` | — | — | disable editorconfig support |
+| `-f`, `--format` | `<val>` *(0..1)* | `"pretty"` |  |
+
+---
+
+## `run`
+
+JIT-compile and execute a Kura function
+
+```text
+kurac run [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--dump-draw] file function [args]...
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+| `function` | Entrypoint function to invoke |
+| `args` | Arguments passed to the function [nargs: 0 or more] |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `--dump-draw` | — | — | Print headless renderer draw commands |
+
+---
+
+## `test`
+
+Compile and run all `test` blocks in a file
+
+```text
+kurac test [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--filter VAR] [--fail-fast] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `-f`, `--filter` | `<val>` *(0..1)* | `""` | Only run tests matching substring |
+| `--fail-fast` | — | — | Abort each test on its first failing assertion |

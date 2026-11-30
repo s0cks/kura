@@ -278,14 +278,22 @@ struct SuppressionRange {
 using SuppressionRangeList = std::vector<SuppressionRange>;
 
 struct SuppressionSet {
+  SuppressionRuleList file{};
   std::unordered_map<uint32_t, SuppressionRuleList> lines{};
   SuppressionRangeList ranges{};
 
   auto IsEmpty() const -> bool {
-    return lines.empty() && ranges.empty();
+    return file.empty() && lines.empty() && ranges.empty();
   }
 
   auto IsSuppressed(const uint32_t line, const DiagnosticCode code) -> bool {
+    for (auto& rule : file) {
+      if (rule.Matches(code)) {
+        rule.used = true;
+        return true;
+      }
+    }
+
     if (const auto it = lines.find(line); it != lines.end()) {
       for (auto& rule : it->second) {
         if (rule.Matches(code)) {

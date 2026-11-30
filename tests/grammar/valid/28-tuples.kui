@@ -1,0 +1,94 @@
+// Tuples: types, literals, spreads, patterns, destructuring.
+
+type Pair = (Int, String)
+type One = (Int,)
+type Nested = ((Int, Int), Seq<(Float, Float)>)
+type Either = Int | (Int, Int)
+type Handler = (Int, Int) => (Int, Int)
+type Thunk = () => Int
+type Callbacks = { on-change: (Int) => Int, size: (Int, Int) }
+
+fn pair(): (Int, String) => (1, "one")
+
+fn one(): (Int,) => (1,)
+
+fn grouped(): Int => (1 + 2) * 3
+
+fn spread(a: (Int, Int)): (Int, Int, Int) => (...a, 0)
+
+fn only-spread(a: (Int, Int)): (Int, Int) => (...a,)
+
+fn mixed(): (Int, String, Seq<Int>, { a: Int }) => (1, "two", [3], { a: 4 })
+
+// a function type as a result needs its own parentheses
+fn make(): ((Int) => Int) => (x) => x + 1
+
+fn all(): Seq<((Int) => Int)> => []
+
+fn first((head, ...tail): (Int, Int, Int)): Int => head
+
+fn last((...init, tail): (Int, Int, Int)): Int => tail
+
+fn ends((a, ..., z): (Int, Int, Int, Int)): Int => a + z
+
+fn dist((x1, y1): (Float, Float), { x: x2, y: y2 }: { x: Float, y: Float }): Float => (x1 - x2) + (y1 - y2)
+
+fn nested(((a, b), c): ((Int, Int), Int)): Int => a + b + c
+
+fn rest-named((a, ...others): (Int, Int, Int)): (Int, Int) => others
+
+extern "swap" fn swap-pair((a, b): (Int, Int)): (Int, Int)
+
+fn taking(): Int => {
+  let (a, b) = (1, 2)
+  let (head, ...tail) = (1, 2, 3)
+  let (x, y): (Int, Int) = (3, 4)
+  let ((p, q), r) = ((1, 2), 3)
+  let (s) = (5,)
+  let () = nothing()
+  a + b + x + y + p + q + r
+}
+
+fn matching(p: (Int, Int)): Int =>
+  match p {
+    (0, y) => y,
+    (x, 0) => x,
+    (x, y) if x > y => x,
+    (x, ...rest) => x,
+    _ => 0
+  }
+
+fn match-on-a-tuple(a: Int, b: Int): Int =>
+  match (a, b) {
+    (1, _) => 1,
+    (_, 1) => 2,
+    _ => 3
+  }
+
+fn payload(o: Optional<(Int, Int)>): Int =>
+  match o {
+    Some((a, b)) => a + b,
+    _ => 0
+  }
+
+fn in-records(r: { pos: (Int, Int) }): Int =>
+  match r {
+    { pos: (x, y), ...rest } => x + y
+  }
+
+fn conditions(p: (Int, Int)): Int => {
+  let a = if p is (0, _) { 1 } else { 2 }
+  let b = when p is (x, ...rest) { x }
+  a
+}
+
+fn loops(pairs: Seq<(Int, Int)>): Seq<Int> => [ a + b for _, (a, b) in pairs ]
+
+fn folded(pairs: Seq<(Int, Int)>): Int => for _, (a, b) in pairs fold total = 0 => total + a + b
+
+fn lambdas(): Int => {
+  let f = ((a, b), c) => a + b + c
+  let g = ({ x, y }) => x + y
+  let h = (a, (b, c)) => a + b + c
+  f((1, 2), 3) + g({ x: 1, y: 2 }) + h(1, (2, 3))
+}

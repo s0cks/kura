@@ -1,19 +1,18 @@
 ---
 title: Control Flow
+description: Conditional expressions, pattern matching, collection comprehensions, folds, and pipelines in Kura.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 import Example from "../../../components/Example.astro";
 
-Kura is a functional-first language. 
+Kura is a functional-first language. Control flow constructs are **expressions** that evaluate to a value rather than statements that mutate state.
 
-Control flow is treated as a series of expressions that evaluate to a value, rather than statements that mutate state. 
+## `if` Expressions
 
-## If
+`if` evaluates a boolean condition and returns the value of the taken branch. Because `if` is an expression, both branches must evaluate to compatible types:
 
-If statements in Kura behave like your standard `if` in other languages:
-
-<Example level="3" heading="Example #1">
+<Example level="3" heading="if / else">
 
 ```kura
 fn get-text(count: Int): String =>
@@ -26,9 +25,9 @@ fn get-text(count: Int): String =>
 
 </Example>
 
-You can also do if/else-if:
+Branches can be chained with `else if`:
 
-<Example level="3" heading="Example #2">
+<Example level="3" heading="else if chains">
 
 ```kura
 fn get-text(count: Int): String =>
@@ -43,49 +42,41 @@ fn get-text(count: Int): String =>
 
 </Example>
 
-## When
+## `when` Expressions
 
-`when` expressions in Kura are shorthand for an `if` expression.
-If the condition specified isn't met, the result is `None`.
+`when` is a single-branch conditional shorthand that evaluates to `Optional<T>`. When the condition is `true`, it returns the body value; when `false`, it evaluates to `None`:
 
-<Example heading="Example #1" level="3">
+<Example level="3" heading="Condition met">
 
 ```kura
-let n: Int = 11
+let n = 11
 let node: Content = when n > 10 {
   #text("Hello World")
 }
+// Evaluates to #text("Hello World")
 ```
-
-Since `n` is greater than 10, the condition is met and `node` is `#text("Hello World")`.
 
 </Example>
 
-<Example level="3" heading="Example #2">
+<Example level="3" heading="Condition not met">
 
 ```kura
-let n: Int = 11
+let n = 11
 let node: Content = when n > 20 {
   #text("Hello World")
 }
+// Evaluates to None (renders nothing in a UI tree)
 ```
-
-Since `n` is less than 20, the condition is not met and `node` becomes `None` -
-or an empty `#fragment`.
 
 </Example>
 
-## Pattern Matching
+## Pattern Matching (`match`)
 
-Pattern matching via the `match` keyword is Kura's primary mechanism for conditional branching and data destructuring.
+`match` is Kura's primary mechanism for conditional branching and structural destructuring. Every `match` expression must be **exhaustive**—the compiler rejects any `match` that leaves a possible runtime value unhandled.
 
-A `match` block must be exhaustive; the compiler will reject code if a potential runtime value is not explicitly handled.
+### Destructuring Variants and Records
 
-### Structural Destructuring
-
-Matches can inspect regular primitives, structural records, and algebraic variants.
-
-When matching a variant with a payload, the internal properties are extracted and bound to local immutable identifiers.
+Match arms can inspect primitives, record fields, and algebraic variants, binding extracted payloads to local immutable identifiers:
 
 ```kura
 type Position = { x: Int, y: Int }
@@ -99,67 +90,50 @@ fn update(message: Message, count: Int): Int =>
   }
 ```
 
-### Deeply Nested Matching
+### Nested Patterns and Wildcards
 
-Branch arms can access deeply nested data configurations, such as navigating monadic containers like `Optional<T>`.
-
-This allows complex extraction logic to be written cleanly without cascading nested conditional checks.
+Patterns can match arbitrarily nested structures—such as variants inside `Optional<T>`—without cascading conditionals. Use `_` as a wildcard to match any shape without binding a name:
 
 ```kura
 type Optional<T> = Some(T) | None
 
 fn nested(m: Optional<Message>): Int =>
   match m {
-    Some(Click(p)) => 1, // Matches if container has a value AND that value is a Click
+    Some(Click(p)) => 1, // Matches Some wrapping a Click variant
     Some(other)    => 2, // Matches any other wrapped Message variant
     None           => 3, // Matches the absence of a value
   }
-```
 
-You can use `_` for a catch-all wildcard that will match any pattern shape, but not bind the value to a usable identifier:
-
-```kura
-fn nested(m: Optional<Message>): Int =>
+fn only-clicks(m: Optional<Message>): Int =>
   match m {
-    Some(Click(p))    => 2, // Matches any other wrapped Message variant
-    None              => 3, // Matches the absence of a value
-    _                 => 0 // Matches anything else
+    Some(Click(p)) => 1, // Matches Some wrapping a Click variant
+    _              => 0, // Matches None or any other Message variant
   }
 ```
 
-## Collection Expressions
+## Collection Expressions (`for`)
 
-Kura eliminates traditional imperative loops (`while`, `for(i=0;...)`) in favor of unified collection expressions.
+Kura replaces imperative loops (`while`, C-style `for`) with declarative collection expressions over sequences (`Seq<T>`).
 
-Loops operate on sequences (`Seq<T>`) and feature inline condition filtering and folding primitives.
+### Loop Bindings
 
-### Comprehensions with Guards
-
-Loops use an item extractor followed by an optional `if` condition guard.
-
-Elements that evaluate to `false` in the guard block are omitted from processing.
+Loop variable bindings follow Go conventions: one binding receives the **index**, two bindings receive the **index and element**, and `_` ignores a position:
 
 ```kura
-fn sum(items: Seq<Number>): Number =>
-  for _, item in items if item > 0 fold total = 0 => total + item
+for i in items => i               // index only
+for i, item in items => i * item  // index and element
+for _, item in items => item      // element only
 ```
 
-### Loop bindings
-
-The bindings of a loop follow Go. With one name, the name is the **index**; with two, they are the index
-and the element; `_` skips one:
+Elements can also be destructured inline:
 
 ```kura
-for i in items => i               // the indexes
-for i, item in items => i * item  // the index and the element
-for _, item in items => item      // only the elements
+for _, { x, y } in points => x + y
 ```
 
-The element may be destructured: `for _, { x, y } in points => x + y`.
+### Sequence Comprehensions
 
-### Comprehensions
-
-Between square brackets, a loop without `fold` reads as a Seq comprehension, with the body in front:
+Wrapping a `for` expression in square brackets (`[ ... ]`) constructs a new `Seq<T>`, with the output expression placed before `for` and an optional `if` guard at the end:
 
 ```kura
 let plus-one = [ x + 1 for _, x in items ]
@@ -168,27 +142,20 @@ let big = [ x for _, x in items if x > 10 ]
 
 ### Fold Reductions
 
-To aggregate state across a sequence, attach a `fold` block to the loop expression:
+Attach a `fold` clause to accumulate a single result across a sequence, optionally filtering elements with an `if` guard:
 
 ```kura
-fn sum(items: Seq<Number>): Number =>
+fn sum-positive(items: Seq<Number>): Number =>
   for _, item in items if item > 0 fold total = 0 => total + item
-
 ```
 
-The `fold` keyword instantiates a temporary accumulator identifier (`total` in the example above) bound to a starting seed value (`0`).
-
-For every item that passes the `if` constraint, the reducer expression evaluates.
-The return value becomes the new value of the accumulator for the subsequent element.
-
-Once the sequence stream completes, the loop expression terminates and returns the final value of the accumulator directly.
+* `fold total = 0` declares the accumulator (`total`) and its initial seed value (`0`).
+* For each element passing the `if` guard, the body expression (`total + item`) evaluates to the accumulator's next value.
+* When the sequence finishes, the `for` expression evaluates directly to the final accumulator value.
 
 ## Static Assertions
 
-`static-assert` checks a compile-time condition during compilation and fails the build with the provided message if the condition
-evaluates to `false`.
-
-<Example level="3">
+`static-assert` evaluates a condition at compile time and aborts compilation if the condition is `false`:
 
 ```kura
 let x = 10
@@ -196,14 +163,6 @@ static-assert(x is Int)
 static-assert(x == 10, "Expected x to be equal to 10")
 ```
 
-</Example>
-
----
-
 <Aside>
-
-`static-assert` has the signature `static-assert(cond, message?)`.
-
-The failure `message` is optional.
-
+`static-assert(cond, message?)` accepts an optional failure message string as its second argument.
 </Aside>

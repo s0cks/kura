@@ -1,23 +1,21 @@
 ---
 title: The MVU Model
-description: How init, update and view fit together, and the rules the compiler enforces.
+description: How init, update, and view fit together, and the rules the compiler enforces.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Every Kura UI follows the Model-View-Update (MVU) architecture, the same shape as Elm.
+Every Kura UI follows the Model-View-Update (MVU) architecture. Application state flows in a single direction through three pure entry points:
 
-| Function | Signature (shape)                   | Purpose                                      |
-| -------- | ----------------------------------- | -------------------------------------------- |
-| `init`   | `fn init(): Model`                  | Produce the starting state                   |
-| `update` | `fn update(msg: Message, model: Model): Model` | Produce the next state from a Message |
-| `view`   | `fn view(model: Model): Node`       | Describe the UI for a given state            |
+| Function | Signature | Purpose |
+| :--- | :--- | :--- |
+| `init` | `fn init(): Model` | Produce the initial state. |
+| `update` | `fn update(msg: Message, model: Model): Model` | Transition to the next state from a `Message`. |
+| `view` | `fn view(model: Model): Content` | Describe the UI tree for a given state. |
 
-## Model and Message are plain data
+## Plain Data Models
 
-`Model` and `Message` are PODs: [records](/kura/reference/primitives/#records), or
-[variants](/kura/reference/primitives/#algebraic-types) of records. They can't hold
-functions. Their shapes are fixed by the types in your function definitions.
+`Model` and `Message` must be plain-old data (POD): [records](/kura/reference/primitives/#records) or [variants](/kura/reference/primitives/#algebraic-types) of records. They cannot store functions, and their shapes are fixed by your function signatures.
 
 ```kura
 type Position = { x: Int, y: Int }
@@ -25,39 +23,26 @@ type Message = Click(Position) | Tick
 type Model = { clicks: Int }
 ```
 
-## Which functions are required?
+### Required Entry Points
 
-- Only `view` is required. A static UI needs no state and no reactivity.
-- `init` and `update` are not allowed without a `view`.
-- `init` may exist without `update`.
-- If there's no `init`, the host can build the state itself (for example, an inventory
-  constructed in C++) and pass it to `view`.
+* **Only `view` is required.** A static UI needs neither state nor reactivity.
+* **`init` and `update` require `view`.** Defining `init` or `update` without `view` is a compile-time error.
+* **`init` is optional when `update` is present.** If omitted, the host constructs the initial state externally (for example, an inventory struct in C++) and passes it directly into `view`.
 
-## `view` is pure
+## Purity and Compile-Time Lowering
 
-`view` can only reach pure functions. It can't call impure C functions, and it can't
-change state. `init` and `update` may call C, as long as they end by producing the model.
-See [Effects](/kura/reference/c-interop/#effects).
+`view` is strictly pure. It can only call other pure functions—it cannot invoke impure C functions or mutate state. In contrast, `init` and `update` may call impure C functions as long as they return a valid `Model` (see [Effects](/kura/reference/c-interop/#effects)).
 
-`view` must return a `Node` in the source. After compilation, though, `view` returns
-nothing: the render instructions are emitted in place. The UI tree is a compile-time
-concept and doesn't exist at run time.
+Although `view` returns `Content` in source code, the UI tree is a compile-time abstraction. After compilation, `view` returns `void` and emits flat layout and rendering instructions directly in place.
 
-## Messages go both ways
+## Bidirectional Message Flow
 
-Messages travel in both directions, and both go through the same path:
+Messages travel in both directions through a single unified pipeline:
 
-- **host => UI.** Your application builds a Message and sends it. That is how ticks and
-  anything else the host knows about reach `update`.
-- **UI => host.** An element can say what a click on it means: `#button(on-click: Increment)`.
-  When the host reports a click, the runtime finds the element it landed on and sends that
-  Message, as if the host had sent it.
+* **Host → UI:** Your host application constructs a `Message` and dispatches it to the session (such as frame ticks or external game state changes).
+* **UI → Host:** Interactive elements bind messages to events, such as `#button(on-click: Increment)`. When the host reports a click at `(x, y)`, the runtime hit-tests the layout and dispatches the target element's `Message` identically to a host-sent message.
 
-A Message, from either side, is given to `update` first. After `update` has made the next
-state, the Message goes to the host's own **message listeners**, in the order they were added.
-A listener is secondary to `update`: it hears the Message after the state has changed, and sees
-both the state before and the state after. That is how a host reacts to what the UI did (a
-button that means "Quit", say) without the UI knowing about the host.
+Every `Message` is passed to `update` first. Once `update` produces the next state, the runtime notifies the host's registered **message listeners** in registration order. Listeners observe the `Message` alongside both the previous and updated states, allowing the host to react to UI actions (such as a "Quit" button) without coupling the UI to host internals.
 
 ```kura
 type Message = Increment | Decrement | Reset | Set(Int)
@@ -70,66 +55,67 @@ fn init(): State => { value: 1 }
 
 fn update(msg: Message, state: State): State =>
   match msg {
-    Increment => { value: state.value + 1 }
-    Decrement => { value: state.value - 1 }
-    Reset => { value: 0 }
-    Set(n) => { value: n }
-    _ => state
+    Increment => { state | value += 1 },
+    Decrement => { state | value -= 1 },
+    Reset => { state | value = 0 },
+    Set(n) => { state | value = n },
+    _ => state,
   }
 ```
 
-In C++, the host uses a `Session`:
+### Host Integration (`kura::Session`)
+
+In C++, the host drives the lifecycle through a `kura::Session`:
 
 ```cpp
 auto program = kura::Program::Load("counter.kui", {}, &error);
-auto session = kura::Session::Create(program.get(), &error);  // runs `init`
+auto session = kura::Session::Create(program.get(), &error); // runs `init`
 
-// A listener hears every Message, from either side, after `update`.
+// Listeners observe every Message (from either side) after `update` runs.
 session->AddListener([](const kura::Session::Event& event) {
   std::println("{} => {}", kura::rt::Format(event.message), kura::rt::Format(event.state));
 });
 
-// host => UI
+// Host -> UI
 session->Send(kura::rt::MakeVariant("Reset"), &error);
 const kura::rt::KuraValue five{kura::rt::kTagInt, 5};
 session->Send(kura::rt::MakeVariant("Set", &five), &error);
 
-// draw a frame, then UI => host: the click lands on a button, and its Message is sent
+// Render a frame, then route input (UI -> Host)
 kura_rt_set_viewport(width, height);
 session->Render(&error);
 bool handled = false;
 session->Click(mouse_x, mouse_y, &handled, &error);
 ```
 
-A few rules:
+### Delivery Guarantees
 
-- Messages are delivered one at a time, in the order they were sent. A Message sent from inside a
-  listener waits until the one being delivered is done.
-- `Send` returns false, and the state and listeners are left alone, if `update` couldn't run
-  (for instance, the Message isn't one of the program's).
-- With no `update`, there is no state to change, and a Message goes straight to the listeners.
-- A click goes to the topmost element under it that has an `on-click`. A click on nothing is not an
-  error (`handled` is false).
-- A click on an `#input` also gives it the keyboard. The host then sends what is typed with
-  `TextInput(utf8, &handled, &error)` and the editing keys with `KeyDown(key, mods, &handled, &error)`
-  (`rt::input::Key`: backspace, delete, the arrows, home, end, select-all and escape). A change is the Message that
-  the input's `on-input` names, with the new text in it, sent like any other. `handled` says whether the keyboard
-  was an input's. Copy and cut are the host's: it reads `SelectedText()`, and a paste is `TextInput` of the
-  clipboard. A host that draws only when something changes also draws while `InputBlinking()`.
-- A `Session` belongs to one thread: `Render` and `Click` go on the thread that draws.
+* **Sequential FIFO ordering:** Messages are processed one at a time in dispatch order. A message sent from inside a listener is queued until the current delivery completes.
+* **Invalid message handling:** `Send` returns `false`—leaving state and listeners untouched—if `update` cannot accept the message (for example, an unrecognized variant).
+* **Stateless passthrough:** If a program omits `update`, incoming messages bypass state transition and go straight to registered listeners.
+* **Hit-testing:** `Click` dispatches to the topmost element under the cursor with an `on-click` handler. Clicking empty space is not an error (`handled` is set to `false`).
+* **Thread affinity:** A `Session` is single-threaded; `Render` and input methods (`Click`, `TextInput`, `KeyDown`) must be called from the rendering thread.
 
-There are no subscriptions, and your own Messages are yours: the runtime never invents one for you.
+### Built-in Event Payloads
 
-The fixed exception is the set of built-in **event payloads** that elements can carry
-(`on-click`, `on-input`, `on-scroll`). They are predefined so the runtime and the host
-agree on how user input gets back into your UI as Messages. `on-click`, on blocks and buttons,
-`on-scroll` and `on-input`, on inputs, are routed.
+Kura does not have user-defined subscriptions; the runtime never synthesizes custom messages on your behalf. The only predefined event hooks are built-in element attributes that bridge host input into your `Message` type:
 
-## Built-in messages
+* `on-click` (supported on `#block` and `#button`)
+* `on-input` (supported on `#input`)
+* `on-scroll` (supported on scrollable containers)
 
-Some things a UI needs to know come from the world around it, not from anything in the UI. The host
-tells it with **built-in messages**: Messages and types that every program has without declaring
-them, until a standard library exists to hold them.
+### Text Input & Keyboard Routing
+
+Clicking an `#input` element focuses it for keyboard input. While focused, the host forwards keystrokes via `TextInput(utf8, &handled, &error)` and control keys via `KeyDown(key, mods, &handled, &error)` (`rt::input::Key`: backspace, delete, arrow keys, home, end, select-all, and escape).
+
+* Each edit emits the message bound to the input's `on-input` attribute with the updated string payload.
+* `handled` reports whether an `#input` consumed the keyboard event.
+* Clipboard operations remain host-managed: read `SelectedText()` for copy/cut, and forward clipboard text into `TextInput` for paste.
+* Hosts that render on-demand should continue redrawing while `InputBlinking()` returns `true`.
+
+## Built-in System Messages
+
+To let UIs respond to window and focus changes without imperative "get viewport" queries, every Kura program automatically has access to `Size` and `SystemMessage`:
 
 ```kura
 type Size = { width: Float, height: Float }
@@ -137,65 +123,57 @@ type Size = { width: Float, height: Float }
 type SystemMessage = Resized(Size) | Focused(Bool)
 ```
 
-| Message         | Sent when                                                                  |
-| --------------- | -------------------------------------------------------------------------- |
-| `Resized(Size)` | The viewport changed size, in the pixels the UI is drawn in.               |
-| `Focused(Bool)` | The UI gained (`true`) or lost (`false`) the host's input focus.           |
+| Message | Sent when |
+| :--- | :--- |
+| `Resized(Size)` | The host viewport dimensions changed (in logical pixels). |
+| `Focused(Bool)` | The UI gained (`true`) or lost (`false`) host input focus. |
 
-That is how your UI reacts to a resize without a "get viewport size" API. A program gets the ones it
-asks for by listing them in its Message type, by name or all at once with `SystemMessage`:
+Opt into built-in messages by including individual variants—or the entire `SystemMessage` union—in your program's `Message` type:
 
 ```kura
-type Message = Increment | Resized(Size)        // by name
-type Message = Increment | SystemMessage        // all of them
+type Message = Increment | Resized(Size) // opt in individually
+type Message = Increment | SystemMessage // opt in to all system messages
 
 type State = { value: Int, width: Float, height: Float }
 
 fn update(msg: Message, state: State): State =>
   match msg {
-    Increment => { value: state.value + 1, width: state.width, height: state.height }
-    Resized(size) => { value: state.value, width: size.width, height: size.height }
-    _ => state
+    Increment => { state | value += 1 },
+    Resized(size) => { state | width = size.width, height = size.height },
+    _ => state,
   }
 
-fn view(state: State): Node => {
-  // wide windows lay out in a row, narrow ones in a column
+fn view(state: State): Content =>
+  // Switch layout direction responsively based on viewport width
   #block(direction: if state.width > 700.0 { "row" } else { "column" }, width: 1fr, height: 1fr) {
     #text("Hello")
   }
-}
 ```
 
-The host sends them like any other Message, or with the Session's `Resized` and `Focused`:
+Dispatch them from C++ using either `Send` or the dedicated helpers on `kura::Session`:
 
 ```cpp
-kura_rt_set_viewport(width, height);     // what the view draws into
-session->Resized(width, height, &error); // and how it finds out
+kura_rt_set_viewport(width, height);     // update render target bounds
+session->Resized(width, height, &error); // notify the UI
 session->Focused(true, &error);
 ```
 
-A few rules:
+### System Message Rules
 
-- A built-in message goes through `update` first and then to the listeners, like every Message. One
-  that isn't in the program's Message type is not an error: `update` can't take it and never sees it,
-  and the listeners still hear it.
-- Tell the UI its size before it first draws, and again whenever it changes. The GL demo does, and
-  resizing its window re-lays-out `examples/counter.kui`.
-- A program can't declare a type named `Size` or `SystemMessage`, and can't give `Resized` or `Focused`
-  another payload: the host builds these values, and a program that expected something else would read
-  them wrongly. Any other name, `Tick` included, is yours.
+* **Unmatched messages are ignored:** System messages follow the same `update` → listener pipeline as user messages. If your `Message` type does not include `Resized` or `Focused`, `update` simply ignores them while listeners still observe them.
+* **Initialize viewport size early:** Always call `Resized` before the first `Render` call and whenever the host window changes size so responsive layouts compute accurate bounds.
+* **Reserved names:** Programs cannot declare custom types named `Size` or `SystemMessage`, nor redefine `Resized` or `Focused` with different payloads. All other message names (such as `Tick`) are user-defined.
 
-## Reactivity
+## Compile-Time Reactivity
 
-You never write change-tracking code. The compiler works out which parts of the UI depend
-on which parts of the Model, and emits the invalidation and layout work at the end of
-`update`. When `update` changes something that affects geometry, the UI reflows; otherwise
-the work is skipped.
+You never write manual dirty flags or change-tracking boilerplate. During compilation, `kura` performs static dependency analysis to map which UI expressions depend on which fields of `Model`, emitting targeted invalidation checks at the end of `update`:
 
-Layout state lives in a compiler-generated hidden state that is only reachable from the
-runtime and generated code. It is not part of your Model.
+* When a state transition modifies a field affecting layout geometry, the runtime triggers a layout reflow.
+* When a state transition affects only visual properties (such as colors or text content) or leaves bound fields unchanged, layout recalculation is skipped entirely.
 
-<Aside type="caution" title="Per-instance identity">
-Nodes are identified by position for now. There's no key syntax for `for` loops and no
-per-instance state in v1.
+Layout geometry is stored in a compiler-managed hidden state accessible only to generated code and the runtime—it never pollutes your `Model`.
+
+
+<Aside>
+UI nodes are currently identified by structural position. Keyed `for` loops and per-instance state are not supported in v1.
 </Aside>

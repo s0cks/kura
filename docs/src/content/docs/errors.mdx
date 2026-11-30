@@ -1,0 +1,39 @@
+---
+title: Error Reference
+description: Complete index of Kura compiler diagnostics and error codes.
+---
+
+import { getCollection } from 'astro:content';
+import ErrorCode from '../../components/ErrorCode.astro';
+
+export const errorEntries = (
+  await getCollection('errors', ({ data }) => !data.draft)
+).sort(
+  (a, b) =>
+    (a.data.order ?? 0) - (b.data.order ?? 0) ||
+    (a.data.code ?? a.id).localeCompare(b.data.code ?? b.id, undefined, {
+      numeric: true,
+    })
+);
+
+Every compiler diagnostic has a dedicated explanation page below and
+can also be inspected from the terminal with `kura explain <code>` (e.g. `kura explain K0001`).
+
+<table>
+  <thead>
+    <tr>
+      <th>Code</th>
+      <th>Name</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    {errorEntries.map((entry) => (
+      <tr>
+        <td><ErrorCode code={entry.data.code ?? entry.id} /></td>
+        <td>{entry.data.title}</td>
+        <td>{entry.data.description}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

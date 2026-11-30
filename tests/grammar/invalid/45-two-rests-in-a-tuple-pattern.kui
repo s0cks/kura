@@ -1,0 +1,4 @@
+fn f(p: (Int, Int, Int)): Int => {
+  let (a, ...b, ...c) = p
+  a
+}

@@ -4,6 +4,62 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
+/* Dark Mode (Default) */
+.sl-markdown-content pre.shiki,
+pre.shiki {
+  color: var(--shiki-dark) !important;
+  background-color: var(--color-flexoki-bg2) !important;
+  border: 1px solid var(--color-flexoki-ui);
+  border-radius: 0.375rem;
+}
+
+.sl-markdown-content pre.shiki code,
+pre.shiki code {
+  background-color: transparent !important;
+  color: inherit !important;
+  border: none !important;
+  padding: 0 !important;
+}
+
+.sl-markdown-content pre.shiki span,
+pre.shiki span,
+code.shiki,
+code.shiki span,
+code span[style*="--shiki-dark"] {
+  color: var(--shiki-dark) !important;
+  font-style: var(--shiki-dark-font-style, normal);
+}
+
+/* Inline `code.shiki` badge styling */
+:not(pre) > code.shiki {
+  background-color: var(--color-flexoki-bg2) !important;
+  border: 1px solid var(--color-flexoki-ui);
+  border-radius: 0.25rem;
+  padding: 0.125em 0.375em;
+}
+
+/* Light Mode */
+:root[data-theme="light"] .sl-markdown-content pre.shiki,
+:root[data-theme="light"] pre.shiki {
+  color: var(--shiki-light) !important;
+  background-color: var(--color-flexoki-base50) !important;
+  border: 1px solid var(--color-flexoki-base150);
+}
+
+:root[data-theme="light"] .sl-markdown-content pre.shiki span,
+:root[data-theme="light"] pre.shiki span,
+:root[data-theme="light"] code.shiki,
+:root[data-theme="light"] code.shiki span,
+:root[data-theme="light"] code span[style*="--shiki-light"] {
+  color: var(--shiki-light) !important;
+  font-style: var(--shiki-light-font-style, normal);
+}
+
+:root[data-theme="light"] :not(pre) > code.shiki {
+  background-color: var(--color-flexoki-base50) !important;
+  border-color: var(--color-flexoki-base150);
+}
+
 @theme {
   --color-flexoki-black: #100f0f;
   --color-flexoki-base950: #1c1b1a;
@@ -82,18 +138,27 @@
 }
 
 [data-theme="light"] {
-  --sl-color-accent: #205ea6;
-  --sl-color-accent-high: #5e409d;
-  --sl-color-accent-low: #e6e4d9;
+  --sl-color-white: var(--color-flexoki-black);
+  --sl-color-gray-1: var(--color-flexoki-base850);
+  --sl-color-gray-2: var(--color-flexoki-base600);
+  --sl-color-gray-3: var(--color-flexoki-base500);
+  --sl-color-gray-4: var(--color-flexoki-base300);
+  --sl-color-gray-5: var(--color-flexoki-base150);
+  --sl-color-gray-6: var(--color-flexoki-base50);
+  --sl-color-black: var(--color-flexoki-paper);
 
-  --sl-color-bg: #fffcf0;
-  --sl-color-bg-nav: #f2f0e5;
-  --sl-color-bg-sidebar: #fffcf0;
-  --sl-color-bg-inline-code: #e6e4d9;
+  --sl-color-accent: var(--color-flexoki-bl2);
+  --sl-color-accent-high: var(--color-flexoki-pu2);
+  --sl-color-accent-low: var(--color-flexoki-base100);
 
-  --sl-color-text: #100f0f;
-  --sl-color-text-muted: #6f6e69;
-  --sl-color-hairline: #e6e4d9;
+  --sl-color-bg: var(--color-flexoki-paper);
+  --sl-color-bg-nav: var(--color-flexoki-base50);
+  --sl-color-bg-sidebar: var(--color-flexoki-paper);
+  --sl-color-bg-inline-code: var(--color-flexoki-base100);
+
+  --sl-color-text: var(--color-flexoki-black);
+  --sl-color-text-muted: var(--color-flexoki-base600);
+  --sl-color-hairline: var(--color-flexoki-base100);
 }
 
 .starlight-aside {
@@ -106,4 +171,55 @@
       --sl-color-asides-text-accent: var(--color-flexoki-cy);
     }
   }
+}
+
+.pagination-links {
+  display: flex !important;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1.5rem;
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--sl-color-hairline);
+}
+
+.pagination-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--sl-color-text-accent) !important;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.pagination-links a:hover {
+  text-decoration: underline;
+}
+
+/* Hide the redundant "Previous" / "Next" small label so only the arrow + title show */
+.pagination-links a > span {
+  font-size: 0;
+}
+
+.pagination-links .link-title {
+  font-size: var(--sl-text-base) !important;
+  font-weight: 500;
+  color: var(--sl-color-text-accent) !important;
+}
+
+.pagination-links svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--sl-color-text-accent);
+  flex-shrink: 0;
+}
+
+/* Push "next" link to the right when there is no "prev" link */
+.pagination-links a[rel='next']:only-child {
+  margin-left: auto;
 }

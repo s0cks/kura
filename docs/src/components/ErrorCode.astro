@@ -1,0 +1,16 @@
+---
+interface Props {
+  code: string;
+  link?: string;
+}
+
+const {
+  code,
+  link,
+} = Astro.props;
+
+function createLink(): string {
+  return `/kura/explain/${code.toUpperCase()}/`
+}
+---
+<a href={link ?? createLink() }>{code.toUpperCase()}</a>

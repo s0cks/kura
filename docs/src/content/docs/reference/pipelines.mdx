@@ -1,125 +1,111 @@
 ---
 title: Pipelines
+description: Forward and reverse pipeline operators (|>, <|), function composition (>>, <<), and placeholder arguments in Kura.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-## The Pipeline Operator
+Kura provides pipeline and composition operators to express multi-step data transformations without deeply nested function calls or temporary variables.
 
-To prevent deeply nested function applications, Kura provides the forward pipeline operator (`|>`).
+| Operator | Name | Evaluation |
+| :--- | :--- | :--- |
+| `x \|> f()` | Forward pipe | Evaluates immediately: passes `x` as the first argument to `f`. |
+| `f <\| x` | Reverse application | Evaluates immediately: applies `f` to `x` (`f(x)`). |
+| `f >> g` | Forward composition | Returns a new function `x => g(f(x))`. |
+| `f << g` | Reverse composition | Returns a new function `x => f(g(x))`. |
+| `_` | Placeholder | Targets non-first argument positions or inline stage expressions. |
 
-The pipeline operator feeds the evaluated result of its left-hand expression as the **first parameter** of the function
-invocation on its right-hand side.
+## Forward Pipe (`|>`)
+
+The forward pipe operator (`|>`) evaluates its left-hand expression and passes the result as the **first argument** to the function call on the right:
 
 ```kura
-fn piped(p: Position): Message => 
+fn piped(p: Position): Message =>
   p |> Click()
 
-// The expression above compiles exactly down to:
+// Lowers directly to:
 // Click(p)
 ```
 
-<Aside type="note" title="Parenthesis">
-  Parenthesis are required when using the pipeline operator even if they are empty.
+<Aside type="note" title="Parentheses Required">
+Pipeline stages require trailing parentheses even when the function takes no additional arguments (`x |> f()`).
 </Aside>
 
-Pipelines are particularly useful for sequencing long series of data modifications
-or layout scaling transformations without managing temporary variable states.
+Multi-stage pipelines chain cleanly from top to bottom:
 
 ```kura
-let processed = raw_coords
-  |> scale_dimensions()
-  |> center_bounds()
+let processed =
+  raw-coords
+  |> scale-dimensions()
+  |> center-bounds()
   |> Click()
 ```
 
-## Pipeline Composition
+## Function Composition (`>>` and `<<`)
 
-Kura provides both forward and backward (reverse) pipeline composition.
+Unlike `|>`, which evaluates immediately, `>>` and `<<` are **compositional operators**—they combine functions into a new function without invoking them.
 
-Unlike the pipeline operator `|>`, the operators `>>` and `<<` are purely
-compositional - they construct a new function and do not trigger immediate evaluation.
-
-### Forward Pipeline Composition
-
-Using the forward-pipeline operator `>>` you can link functions together from left-to-right:
+The examples below use these helpers:
 
 ```kura
 fn add(a: Int, b: Int): Int => a + b
-fn sub(a: Int, b: Int): Int => a - b
 fn mul(a: Int, b: Int): Int => a * b
 fn div(a: Int, b: Int): Int => a / b
+```
 
+### Forward Composition (`>>`)
+
+`f >> g` chains functions from **left to right** (`g(f(x))`):
+
+```kura
 let pipe = add(10) >> mul(2)
 let x = 10 |> pipe() // => 40
 
-// Compiles down to:
+// Resolves to:
 // mul(add(10, 10), 2) -> mul(20, 2) -> 40
 ```
 
-### Reverse Pipeline Composition
+### Reverse Composition (`<<`)
 
-Using the reverse-pipeline operator `<<`, you can link functions together from right-to-left:
+`f << g` chains functions from **right to left** (`f(g(x))`), matching mathematical function composition:
 
 ```kura
-fn add(a: Int, b: Int): Int => a + b
-fn sub(a: Int, b: Int): Int => a - b
-fn mul(a: Int, b: Int): Int => a * b
-fn div(a: Int, b: Int): Int => a / b
-
 let pipe = add(10) << mul(2)
 let x = 10 |> pipe() // => 30
 
-// Compiles down to:
+// Resolves to:
 // add(10, mul(2, 10)) -> add(10, 20) -> 30
 ```
 
-## Pipeline Placeholders
+## Placeholder Arguments (`_`)
 
-When a function requires the piped value at a position other than the first argument,
-use the placeholder (`_`) to explicitly mark the target slot.
+By default, piped and composed values fill the **first** open parameter slot. Use the placeholder `_` to route the value into a different argument position:
 
 ```kura
-fn add(a: Int, b: Int): Int => a + b
-fn sub(a: Int, b: Int): Int => a - b
-fn mul(a: Int, b: Int): Int => a * b
-fn div(a: Int, b: Int): Int => a / b
-
-let y = 10 |> mul(_, 20) // => 200
-// Can also be expressed as:
-let y = 10 |> mul(20) // => 200
-
+let y = 10 |> mul(_, 20) // => 200 (equivalent to `10 |> mul(20)`)
 let x = 10 |> div(20, _) // => 2
-```
-
-```kura
-fn add(a: Int, b: Int): Int => a + b
-fn sub(a: Int, b: Int): Int => a - b
-fn mul(a: Int, b: Int): Int => a * b
-fn div(a: Int, b: Int): Int => a / b
 
 let pipe = add(1) >> div(100, _)
-let x = pipe(1) // => 50
-
-// Resolves the composition down to:
-// div(100, add(1, 1)) -> div(100, 2) -> 50
+let z = pipe(1)          // => 50: div(100, add(1, 1))
 ```
 
-## Placeholders anywhere in a stage
+### Expression Placeholders in Stages
 
-The placeholder doesn't have to be a whole argument. Everywhere a `_` appears in the stage, the piped value goes
-there, and it is computed once:
+Inside a `|>` stage, `_` does not have to stand alone as a full argument—it can appear anywhere inside an expression, including multiple times. The piped value is evaluated once and substituted at each `_`:
 
 ```kura
-let x = 10 |> _ + 1        // 11
-let y = 4 |> mul(_, _)     // 16
+let x = 10 |> _ + 1        // => 11
+let y = 4 |> mul(_, _)     // => 16
 ```
 
-Outside a pipeline, a `_` is only allowed as a whole argument of a call (`div(100, _)`), where it leaves that
-argument open.
+*(Note: Outside of a `|>` stage, `_` is only valid as a complete call argument—such as `div(100, _)`—to partially apply a function.)*
 
-## Reverse Application
+## Reverse Application (`<|`)
 
-`f <| x` applies the function on its left to the value on its right. It is read from the right, so
-`f <| g <| x` is `f(g(x))`. The two directions can't be mixed in one chain without parentheses:
-`(x |> f()) |> g()`.
+`<|` applies the function on its left to the value on its right. It associates right-to-left, so `f <| g <| x` is equivalent to `f(g(x))`:
+
+```kura
+let message = Click <| center-bounds <| scale-dimensions(raw-coords)
+```
+
+Forward (`|>`) and reverse (`<|`) application cannot be mixed in the same unparenthesized chain; wrap sub-chains in parentheses when combining directions (for example, `f <| (x |> g())`).

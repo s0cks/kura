@@ -1,0 +1,6 @@
+fn f(p: (Int, Int)): Int =>
+  match p {
+    (0, y) => y
+    (x, z) => x
+    _ => 0
+  }

@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import fs from "node:fs";
 import mermaid from "astro-mermaid";
 import starlightImageZoom from "starlight-image-zoom";
+import { vitePluginDjot } from "./src/plugins/vite-plugin-djot";
 
 import react from "@astrojs/react";
 
@@ -18,6 +19,13 @@ function nodeSlug(name, label = undefined) {
   };
 }
 
+const flexokiLight = JSON.parse(
+  fs.readFileSync("./src/flexoki-light.json", "utf-8"),
+);
+const flexokiDark = JSON.parse(
+  fs.readFileSync("./src/flexoki-dark.json", "utf-8"),
+);
+
 // https://astro.build/config
 export default defineConfig({
   site: "https://s0cks.github.io",
@@ -31,6 +39,7 @@ export default defineConfig({
       title: "Kura",
       customCss: ["./src/styles/global.css"],
       expressiveCode: {
+        themes: [flexokiDark, flexokiLight],
         shiki: {
           langs: [kura],
         },
@@ -48,6 +57,7 @@ export default defineConfig({
           label: "Getting Started",
           items: [
             { label: "Introduction", slug: "introduction" },
+            { label: "Building", slug: "building" },
             { label: "Getting Started", slug: "getting-started" },
             { label: "Status", slug: "status" },
           ],
@@ -65,6 +75,16 @@ export default defineConfig({
           items: [
             { label: "Syntax", slug: "reference/syntax" },
             {
+              label: "Types",
+              collapsed: true,
+              items: [
+                { label: "Overview", slug: "reference/types" },
+                { label: "Functions", slug: "reference/types/functions" },
+                { label: "Records", slug: "reference/types/records" },
+                { label: "Strings", slug: "reference/types/strings" },
+              ],
+            },
+            {
               label: "Primitives",
               collapsed: true,
               items: [
@@ -73,17 +93,17 @@ export default defineConfig({
                 { label: "Direction", slug: "reference/types/direction" },
                 { label: "Justify", slug: "reference/types/justify" },
                 { label: "Px", slug: "reference/types/px" },
-                { label: "Vec", slug: "reference/types/vec" },
                 { label: "Rect", slug: "reference/types/rect" },
+                { label: "Vec", slug: "reference/types/vec" },
               ],
             },
-            { label: "Types", slug: "reference/types" },
             { label: "Control Flow", slug: "reference/control-flow" },
             { label: "Pipelines", slug: "reference/pipelines" },
             { label: "Modules", slug: "reference/modules" },
             { label: "Directives", slug: "reference/directives" },
             { label: "Tests", slug: "reference/tests" },
-            { label: "C-Interop", slug: "reference/c-interop" },
+            { label: "Benchmarks", slug: "reference/benchmarks" },
+            { label: "C Interop", slug: "reference/c-interop" },
             {
               label: "UI Primitives",
               collapsed: true,
@@ -97,9 +117,13 @@ export default defineConfig({
                 nodeSlug("list"),
                 nodeSlug("button"),
                 nodeSlug("input"),
+                nodeSlug("progress"),
                 nodeSlug("scroll"),
+                nodeSlug("surface"),
               ],
             },
+            { label: "CLI", slug: "reference/cli" },
+            { label: "Compiler Errors", slug: "errors" },
           ],
         },
         {
@@ -110,7 +134,23 @@ export default defineConfig({
     }),
     react(),
   ],
+  markdown: {
+    shikiConfig: {
+      themes: {
+        light: flexokiLight,
+        dark: flexokiDark,
+      },
+      defaultColor: false,
+      langs: [kura],
+    },
+  },
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      vitePluginDjot({
+        theme: "catppuccin-mocha",
+        langs: ["cpp", "typescript", "bash", "lua"],
+      }),
+    ],
   },
 });

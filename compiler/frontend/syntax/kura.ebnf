@@ -2,9 +2,11 @@
    Kura -- master grammar (v1)
 
    Tracks:   github.com/s0cks/kura, branch main
-   As of:    186db30  "feat: add unit testing syntax"  (2026-11-22)
+   As of:    aa2b344  "test: add some record tests"  (2026-11-27)
    Derived:  compiler/frontend/syntax/GRAMMAR.md, token.h, and the parser.cc /
-             expr_builder.cc changes in 186db30.
+             expr_builder.cc changes up to aa2b344: unit tests (186db30), `???`,
+             tuples (types, expressions, patterns, `...` in both), destructuring
+             in `let`, `match`, parameters and lambda parameters.
 
    The hand-written parser is the source of truth. If this file and the parser
    (or tests/syntax, tests/grammar) ever disagree, the parser wins -- fix this file.
@@ -102,15 +104,22 @@ item          = { directive } ( typeDecl | fnDecl | testDecl | externDecl | useD
               | staticAssert ;                          (* ...or on static-assert *)
                 (* the top level has no bare expressions *)
 
-binding       = 'let' ( name | recordPattern ) [ ':' type ] '=' expression
+binding       = 'let' ( name | recordPattern | tuplePattern ) [ ':' type ] '=' expression
               | name '=' expression ;                   (* redefinition *)
-                (* destructuring: let { message, status: code, ...rest } = r *)
+                (* destructuring takes the place of the name:
+                       let { message, status: code, ...rest } = r
+                       let (x, y) = point
+                       let (head, ...tail) = items
+                   the type, if given, is of the whole value: let (a, b): (Int, Int) = p *)
 
 typeDecl      = 'type' Name [ '<' Name { ',' Name } '>' ] '=' type ;
 
 fnDecl        = 'fn' name '(' [ params ] ')' [ ':' type ] '=>' ( { setRule } expression | '???' );
                 (* parentheses are required; `set` rules before the body need no braces;
-                   a `let` in a body needs braces:  => { let a = 1 ... } *)
+                   a `let` in a body needs braces:  => { let a = 1 ... }
+                   `???` as the whole body is a TODO: it parses, and panics when run.
+                   In the RETURN type a `(...)` is never a function type, because the `=>`
+                   after it is the function's own: see parenType, and section 7. *)
 
 externDecl    = 'extern' [ string ] 'fn' cName '(' [ externParams ] ')' ':' type
                 [ '=>' expression ] ;
@@ -127,7 +136,14 @@ setRule       = 'set' name '(' [ uiArgs ] ')' ;         (* set button(fill: blac
 staticAssert  = 'static-assert' '(' expression [ ',' string ] [ ',' ] ')' ;
 
 params        = param { ',' param } [ ',' ] ;
-param         = name ':' type ;
+param         = ( name | tuplePattern | recordPattern ) ':' type ;
+                (* a parameter can be taken apart where it is declared; the type is still
+                   required, and is of the whole parameter:
+                       fn dist((x1, y1): (Float, Float), { x: x2, y: y2 }: Vec2): Float => ...
+                       fn first((head, ...tail): (Int, Int, Int)): Int => head
+                   the record pattern has no type name here (`Point { x }: Point` is an error);
+                   the names the pattern makes are what the body sees. extern functions take
+                   the same params. *)
 externParams  = params [ ',' '...' ] [ ',' ]
               | '...' ;
 cName         = name | Name | raw-name ;
@@ -190,7 +206,22 @@ typeMember    = Name '(' type ')'                        (* variant with a paylo
               | ( name | Name ) '.' cName [ typeArgs ]   (* from a `use`d header, or `c.int` *)
               | 'None'
               | '{' [ field { ',' field } [ ',' ] ] '}'  (* record type *)
-              | '(' [ type { ',' type } [ ',' ] ] ')' '=>' type ;   (* function type *)
+              | parenType ;
+
+parenType     = '(' [ type { ',' type } [ ',' ] ] ')' '=>' type      (* function type: (Int, Int) => Int, () => Int *)
+              | '(' type ',' [ type { ',' type } [ ',' ] ] ')'       (* tuple type: (Int, String), (Int,) *)
+              | '(' type ')' ;                                       (* grouping: just that type *)
+                (* what follows the `)` decides: `=>` makes a function type; otherwise two or
+                   more types, or one with a trailing comma, make a tuple; a single type
+                   without a comma is only parenthesized. `()` on its own is an error (use
+                   `None`). Tuples nest: ((Int, Int), String). Union members can be tuples:
+                   Int | (Int, Int).
+                   In a function's RETURN type none of the above is a function type, anywhere
+                   outside another pair of parentheses (inside `<...>` and `{...}` too): the
+                   `=>` after the `)` is the function's own. To return a function type, wrap it:
+                       fn make(): ((Int) => Int) => (x) => x
+                       fn all(): Seq<((Int) => Int)> => []
+                   (this holds for extern return types as well) *)
 
 field         = name [ '?' ] ':' type ;
 typeArgs      = '<' type { ',' type } '>' ;
@@ -259,9 +290,22 @@ primary       = number | string | 'true' | 'false' | 'None' | unit | color
               | ifExpr | whenExpr | matchExpr | forExpr
               | lambda
               | '(' expression ')'
+              | tuple
               | uiElement ;
 
-lambda        = '(' [ name { ',' name } [ ',' ] ] ')' '=>' expression ;
+tuple         = '(' tupleElem ',' [ tupleElem { ',' tupleElem } [ ',' ] ] ')' ;
+tupleElem     = expression
+              | '...' expression ;                       (* spread: (...a, 0) is a's elements, then 0 *)
+                (* two or more elements, or one followed by a comma: (1, 2), (1,).
+                   `(x)` is `x` in parentheses, not a tuple. `()` is an error (use `None`), and
+                   so is a spread with nothing else: (...a) -- write (...a,) for a tuple that is
+                   a's elements. Elements may be any expression, so tuples nest and can hold
+                   records, Seqs and lambdas. There is no `t.0`: take a tuple apart with a
+                   tuple pattern. *)
+
+lambda        = '(' [ lambdaParam { ',' lambdaParam } [ ',' ] ] ')' '=>' expression ;
+lambdaParam   = name | tuplePattern | recordPattern ;    (* ((a, b), c) => a + b + c *)
+                (* lambda parameters take no types *)
 seq           = '[' [ expression { ',' expression } [ ',' ] ] ']' ;
 comprehension = '[' expression 'for' forHead ']' ;       (* no `fold` *)
 
@@ -291,7 +335,8 @@ condition     = expression ;                             (* see the `is` rule in
      for i in xs        single name = the INDEX
      for i, x in xs     index and element
      for _, x in xs     element only          for i, _ in xs   index only
-   The element may be a pattern: for _, { x, y } in points. Three names is an error. *)
+   The element may be any pattern: for _, { x, y } in points,  for _, (a, b) in pairs.
+   The index is a name or `_`, never a pattern. Three names is an error. *)
 
 (* `{` starts
      - a RECORD        when followed by `}`, `...` or `name :`
@@ -305,11 +350,24 @@ condition     = expression ;                             (* see the `is` rule in
    ============================================================================ *)
 
 pattern       = '_' | name | 'None'
-              | variantPattern | recordPattern | rangePattern | literal ;
-variantPattern= Name [ '(' pattern ')' ] ;
+              | variantPattern | recordPattern | tuplePattern | rangePattern | literal ;
+variantPattern= Name [ '(' pattern ')' ] ;               (* the payload may be a tuple: Some((a, b)) *)
 recordPattern = [ Name ] '{' [ fieldPattern { ',' fieldPattern } [ ',' ] ] '}' ;
 fieldPattern  = name [ ':' pattern ]                     (* bare name binds its own name *)
               | '...' [ name ] ;                         (* rest of the fields; last *)
+tuplePattern  = '(' [ tupleElemPat { ',' tupleElemPat } [ ',' ] ] ')' ;
+tupleElemPat  = pattern
+              | '...' [ name ] ;                         (* the elements that no other position takes *)
+                (* positional: (x, y) binds the first two elements; (0, y) matches a first
+                   element of 0.
+                   `...` stands for however many elements are left, wherever it is:
+                       (head, ...tail)     (...init, last)     (first, ..., last)
+                   `...name` binds them as a tuple, a bare `...` just skips them. At most one
+                   `...` per pattern: a second is an error. The rest's name is a plain name
+                   (`..._` is not accepted: use a bare `...`).
+                   Unlike in types and expressions, `(p)` is a tuple pattern of one element, not
+                   grouping, and `()` is the empty tuple pattern: neither is an error.
+                   Nested: ((a, b), c), { pos: (x, y), ...rest }. *)
 literal       = [ '-' ] ( number | unit | color ) | string | 'true' | 'false' ;
                 (* strings with an interpolation aren't patterns *)
 rangePattern  = rangeEnd ( '..' | '..=' ) [ rangeEnd ]
@@ -352,6 +410,29 @@ uiChild       = uiElement | binding | setRule
                    a record pattern there: `if (x is Point { x, y }) { ... }`.
    `_`             outside a pipe stage must be a whole argument of a call.
    pipes           `|>` and `<|` cannot be mixed without parentheses.
+   `(` after an    ALWAYS starts the arguments of a call, even as the first token of a line (unlike
+   operand         `[` and `..`, which begin something new there). A line that starts with a
+                   parenthesis therefore continues the expression above it:
+                       let t = f
+                       (1, 2)                is   let t = f(1, 2)
+                   This is what to watch with tuples: a match arm whose pattern starts with `(`
+                   needs a `,` after the arm before it, whatever that arm's body is (a name, a
+                   string, a block); without it the parser reads the pattern as the body's
+                   arguments and stops at the `=>`:
+                       match p {
+                         (0, y) => y,           <- the comma is required
+                         (x, ...rest) => x,
+                         _ => 0
+                       }
+                   Arms that start with `{` or a name or a literal don't need it.
+   parentheses     `(x)` is grouping (in types and in expressions); `(x,)` and `(x, y)` are tuples
+                   (in types and in expressions); `()` is an error in both, but in a pattern `()`
+                   and `(p)` are the empty and the one-element tuple pattern. The `(...)`
+                   starts a lambda only when the matching `)` is followed by `=>`, so
+                   `(a, b) => a` is a lambda and `(a, b)` is a tuple.
+   spread          `...` in a tuple expression is only allowed with a comma somewhere: (...a, b) and
+                   (...a,) are tuples, (...a) is an error. A tuple pattern may have one `...`.
+   return type     in a function's result type `(...)` is never a function type (see parenType).
    element args    positional arguments come last: #text(fill: red, "hi").
    record update   lists at least one field.
    block contents  only let bindings, set rules, static-asserts and ONE final expression
@@ -376,5 +457,8 @@ uiChild       = uiElement | binding | setRule
    Parsed but not yet built into Expr IR (ExprBuilder reports "valid v1 syntax but the
    Expr IR has no node for it yet"): ranges outside patterns, slices, `...rest` and type
    names in a destructuring `let`, `...rest` in a record pattern, spacer children.
+   Tuples (types, literals, patterns) have Expr nodes; whether every form above (spreads in
+   a tuple literal, `...` in a tuple pattern, destructuring parameters) is built is decided by
+   ExprBuilder, not by this file: check tests/backend before relying on it.
 *)
 

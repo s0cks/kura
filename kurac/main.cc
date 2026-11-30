@@ -391,6 +391,7 @@ auto main(int argc, char** argv) -> int {
         .color = color_mode,
         .tab_width = 2,
         .base_indent = 1,
+        .nerd_icons = opts.format == cli::Format::kPretty,
     };
 
 #ifdef KURA_HAS_EDITORCONFIG
@@ -428,6 +429,7 @@ auto main(int argc, char** argv) -> int {
       explain::RenderOptions buf_opts = render_opts;
       if (buf_opts.color == rang::control::Auto) {
         buf_opts.color = explain::stdout_is_tty() ? rang::control::Force : rang::control::Off;
+        buf_opts.nerd_icons = opts.format == cli::Format::kPretty;
       }
 
       std::ostringstream combined_out{};
@@ -522,6 +524,7 @@ auto main(int argc, char** argv) -> int {
       explain::RenderOptions buf_opts = render_opts;
       if (buf_opts.color == rang::control::Auto) {
         buf_opts.color = explain::stdout_is_tty() ? rang::control::Force : rang::control::Off;
+        buf_opts.nerd_icons = opts.format == cli::Format::kPretty;
       }
 
       std::ostringstream buf{};

@@ -9,6 +9,7 @@
 namespace kura::cli {
 #define FOR_EACH_CLI_FORMAT(V) \
   V(Plain)                     \
+  V(Colored)                   \
   V(Pretty)                    \
   V(Json)                      \
   V(Jsonl)

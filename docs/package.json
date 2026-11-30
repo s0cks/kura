@@ -7,21 +7,25 @@
     "start": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "generate:cli": "node ./scripts/generate-cli-docs.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.2",
     "@astrojs/starlight": "^0.42.7",
     "@astrojs/starlight-tailwind": "^5.0.0",
+    "@djot/djot": "^0.3.2",
     "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "astro": "^7.4.7",
     "astro-mermaid": "^2.2.0",
+    "gray-matter": "^4.0.3",
     "mermaid": "^12.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.5",
+    "shiki": "^4.6.0",
     "starlight-image-zoom": "^0.16.2",
     "tailwindcss": "^4.3.3"
   }

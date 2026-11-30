@@ -51,16 +51,16 @@ an interpolation is parsed as one expression, on its own (see [Strings](#strings
 source       = item*
 item         = directive* ( typeDecl | fnDecl | externDecl | useDecl | binding )
              | setRule | staticAssert                           no directives on these two
-binding      = 'let' ( name | recordPattern ) ( ':' type )? '=' expression
+binding      = 'let' ( name | recordPattern | tuplePattern ) ( ':' type )? '=' expression
              | name '=' expression                              redefinition
 typeDecl     = 'type' Name ( '<' Name ( ',' Name )* '>' )? '=' type
-fnDecl       = 'fn' name '(' params? ')' ( ':' type )? '=>' setRule* expression
+fnDecl       = 'fn' name '(' params? ')' ( ':' type )? '=>' ( setRule* expression | '???' )
 externDecl   = 'extern' string? 'fn' cName '(' externParams? ')' ':' type ( '=>' expression )?
 useDecl      = 'use' string ( 'as' ( name | Name ) )?
 setRule      = 'set' name '(' uiArgs? ')'                       `set button(fill: black)`
 staticAssert = 'static-assert' '(' expression ( ',' string )? ','? ')'
 params       = param ( ',' param )* ','?
-param        = name ':' type
+param        = ( name | tuplePattern | recordPattern ) ':' type
 externParams = params ( ',' '...' )? ','? | '...'
 cName        = name | Name | raw-name
 directive    = '@name' ( '(' uiArgs? ')' )?
@@ -71,7 +71,25 @@ need no braces; a `let` in a body needs one (`=> { let a = 1 ... }`). The messag
 string, written plainly or with interpolation. A string with an interpolation can't be the header of a `use`
 or the symbol of an `extern`.
 
-A destructuring `let` has no `name`: `let { message, status: code, ...rest } = r`.
+A destructuring `let` has a pattern where the `name` would be:
+
+```text
+let { message, status: code, ...rest } = r
+let (x, y) = point
+let (head, ...tail) = items
+```
+
+A parameter can be taken apart the same way where it is declared. The type is still required, and is of the
+whole parameter; the names of the pattern are what the body sees. A record pattern here has no type name
+(`Point { x }: Point` is an error). `extern` functions take the same parameters.
+
+```text
+fn dist((x1, y1): (Float, Float), { x: x2, y: y2 }: Vec2): Float => ...
+fn first((head, ...tail): (Int, Int, Int)): Int => head
+```
+
+`???` as the whole body of a function is a TODO: it parses, and the function panics with "function `f` is not
+implemented" when it is called.
 
 ## Types
 
@@ -82,10 +100,22 @@ typeMember   = Name '(' type ')'                       variant with a payload
              | ( name | Name ) '.' cName typeArgs?      from a `use`d header, or `c.int` and friends
              | 'None'
              | '{' ( field ( ',' field )* ','? )? '}'   record type
-             | '(' ( type ( ',' type )* ','? )? ')' '=>' type
+             | parenType
+parenType    = '(' ( type ( ',' type )* ','? )? ')' '=>' type   function type: `(Int, Int) => Int`, `() => Int`
+             | '(' type ',' ( type ( ',' type )* ','? )? ')'     tuple type: `(Int, String)`, `(Int,)`
+             | '(' type ')'                                      grouping: just that type
 field        = name '?'? ':' type
 typeArgs     = '<' type ( ',' type )* '>'
 ```
+
+What follows the `)` decides. A `=>` makes a function type. Otherwise two or more types, or one with a trailing
+comma, make a **tuple type**, and a single type without a comma is only parenthesized. `()` on its own is an
+error (use `None`). Tuples nest, `((Int, Int), String)`, and can be members of a union, `Int | (Int, Int)`.
+
+In a function's **return type** a `(...)` is never a function type, anywhere outside another pair of
+parentheses (inside `<...>` and `{...}` as well), because the `=>` after it is the function's own. To return a
+function type, wrap it: `fn make(): ((Int) => Int) => (x) => x`, `fn all(): Seq<((Int) => Int)> => []`. The same
+holds for the return type of an `extern` function.
 
 ## Expressions
 
@@ -159,14 +189,22 @@ primary      = number | string | 'true' | 'false' | 'None' | unit | color
              | seq | comprehension
              | record | recordUpdate | block
              | ifExpr | whenExpr | matchExpr | forExpr
-             | '(' ( name ( ',' name )* ','? )? ')' '=>' expression      lambda
+             | '(' ( lambdaParam ( ',' lambdaParam )* ','? )? ')' '=>' expression      lambda
              | '(' expression ')'
+             | tuple
              | uiElement
 seq          = '[' ( expression ( ',' expression )* ','? )? ']'
 comprehension = '[' expression 'for' forHead ']'                no `fold`
+tuple        = '(' tupleElem ',' ( tupleElem ( ',' tupleElem )* ','? )? ')'
+tupleElem    = expression | '...' expression                    a spread: `(...a, 0)` is a's elements, then 0
+lambdaParam  = name | tuplePattern | recordPattern              `((a, b), c) => a + b + c`; lambda parameters take no types
 ```
 
-`(` starts a **lambda** when the matching `)` is followed by `=>` (except in a guard, see below).
+`(` starts a **lambda** when the matching `)` is followed by `=>` (except in a guard, see below). Otherwise it
+starts a **tuple** when there are two or more elements or one followed by a comma, `(1, 2)`, `(1,)`, and
+is grouping when it is one expression, `(x)`. `()` is an error (use `None`), and so is a spread with nothing
+else, `(...a)`: write `(...a,)` for a tuple that is a's elements. A tuple holds any expressions, so tuples nest
+and can hold records, Seqs and lambdas. There is no `t.0`: a tuple is taken apart with a tuple pattern.
 
 `{` starts
 
@@ -207,25 +245,36 @@ The bindings of `for` follow Go:
 * `for i, x in xs`: the index and the element,
 * `for _, x in xs`: only the element, `for i, _ in xs`: only the index.
 
-The element may be a pattern: `for _, { x, y } in points`. Three names are an error.
+The element may be any pattern: `for _, { x, y } in points`, `for _, (a, b) in pairs`. The index is a name or
+`_`, never a pattern. Three names are an error.
 
 ### Patterns
 
 ```text
 pattern      = '_' | name | 'None' | variantPattern
-             | recordPattern | rangePattern | literal
-variantPattern = Name ( '(' pattern ')' )?
+             | recordPattern | tuplePattern | rangePattern | literal
+variantPattern = Name ( '(' pattern ')' )?                       the payload may be a tuple: `Some((a, b))`
 recordPattern  = Name? '{' ( fieldPattern ( ',' fieldPattern )* ','? )? '}'
 fieldPattern   = name ( ':' pattern )?                           without the `:`, the field binds its own name
                | '...' name?                                    the rest of the fields; last
+tuplePattern   = '(' ( tupleElemPat ( ',' tupleElemPat )* ','? )? ')'
+tupleElemPat   = pattern
+               | '...' name?                                    the elements no other position takes
 literal        = '-'? ( number | unit | color ) | string | 'true' | 'false'
 rangePattern   = rangeEnd ( '..' | '..=' ) rangeEnd?
                | ( '..' | '..=' ) rangeEnd
 rangeEnd       = '-'? ( number | unit | color )
 ```
 
-`match` arms, `is` and the element of a `for` take any pattern; a destructuring `let` takes a record pattern,
-whose fields nest any pattern. Strings with an interpolation aren't patterns. `Name {` starts a record pattern, except in the condition of an `if`, a
+`match` arms, `is`, the element of a `for`, parameters and a destructuring `let` take any pattern that can be
+written there; a destructuring `let` or parameter takes a record or tuple pattern, whose parts nest any pattern.
+
+A tuple pattern is positional: `(x, y)` binds the first two elements, `(0, y)` matches a first element of `0`.
+`...` stands for however many elements are left, wherever it is: `(head, ...tail)`, `(...init, last)`,
+`(first, ..., last)`. `...name` binds them as a tuple, a bare `...` skips them, and a pattern has at most
+one. The name of a rest is a plain name (`..._` is not accepted; use a bare `...`). Unlike in types and
+expressions, `(p)` is a tuple pattern of one element, not grouping, and `()` is the empty tuple pattern. They nest:
+`((a, b), c)`, `{ pos: (x, y), ...rest }`. Strings with an interpolation aren't patterns. `Name {` starts a record pattern, except in the condition of an `if`, a
 `when` or a `match`, where that `{` is the block, so `if x is Point { 1 } else { 2 }` tests `x is Point`;
 parenthesize to use a record pattern there: `if (x is Point { x, y }) { ... }`.
 
@@ -267,6 +316,10 @@ These are decided by the parser from the tokens around them.
 | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | `x-1` is a subtraction, so it needs spaces: the diagnostic says "did you mean `x - 1`?"                                                           | the lexer ends a name before a hyphen followed only by digits |
 | a `[` or a `..` at the start of a line begins something new                                                                                       | postfix `[`, infix `..`                                       |
+| a `(` after an operand always starts a call, **even at the start of a line**: `let t = f` then `(1, 2)` on the next line is `let t = f(1, 2)`      | postfix `(args)`                                              |
+| so a match arm whose pattern starts with `(` needs a `,` after the arm before it, whatever that arm's body is; without it the `=>` is an error      | tuple patterns in `match`                                     |
+| `(x)` is grouping and `(x,)` a tuple, in types and in expressions; `()` is an error there, but in a pattern `()` and `(p)` are tuple patterns        | tuples                                                        |
+| in a function's return type, `(...)` is never a function type; wrap it in more parentheses                                                         | `fn f(): ((Int) => Int) => ...`                               |
 | `(...)` followed by `=>` is a lambda, except in a guard (`pattern if guard =>`, `for ... if guard =>`), where the `=>` belongs to the arm or loop | lambdas                                                       |
 | in the condition of `if`, `when` and `match`, `Name {` ends the pattern                                                                           | `is`                                                          |
 | `_` outside a pipe stage must be a whole argument of a call                                                                                       | placeholders                                                  |

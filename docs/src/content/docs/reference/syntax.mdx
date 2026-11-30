@@ -1,51 +1,44 @@
 ---
 title: Syntax
-description: Lexical conventions, bindings, functions and expressions.
+description: Lexical conventions, bindings, functions, expressions, and operators in Kura.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
 ## Comments
+
+Kura supports single-line comments starting with `//`:
 
 ```kura
 // line comments start with two slashes
 ```
 
-## Identifiers
+## Identifiers and Naming
 
-Identifiers and record properties use **kebab-case**:
-
-```kura
-fn get-text(item-count: Int): String => ...
-```
-
-A hyphen continues a name only when the part after it isn't just digits: `pos-2d-to-3d` is one name,
-but `x-1` is `x` minus `1`, and the compiler asks for spaces (`x - 1`).
-
-Type names (`Message`, `Seq`, `Optional`) are capitalized. `None` is always spelled with a
-capital N.
-
-Names that come from C are used exactly as C spells them (`gl_clear`, `SDL_Init`). Kebab-case is
-only a Kura style convention.
+* **Variables, functions, and record fields** use `kebab-case`:
+  ```kura
+  fn get-text(item-count: Int): String => ...
+  ```
+* **Hyphens vs. subtraction:** A hyphen continues an identifier only when the segment after it contains non-digit characters. `pos-2d-to-3d` is a single identifier, whereas `x-1` is ambiguous and must be written with spaces (`x - 1`).
+* **Types and `None`:** Type names (`Message`, `Seq`, `Optional`) are `PascalCase`. `None` is always capitalized.
+* **C identifiers:** Symbols imported from C keep their exact C spelling (for example, `gl_clear`, `SDL_Init`).
 
 ## Bindings
 
-`let` binds a name to a value:
+`let` binds a name to an immutable value. Names can be shadowed/rebound, but values themselves cannot be mutated in place:
 
 ```kura
 let width = 10px
 let accent: Color = blue
+
+let user = { name: "Person 1" }
+let user = { name: "Person 2" }   // valid: rebinds `user` to a new record
+user.name = "Person 2"            // error: values are immutable
 ```
 
-Values are **immutable**. You can rebind a name, but you can't mutate a value:
+## Functions and Lambdas
 
-```kura
-let x = { name: "Person 1" }
-x = { name: "Person 2" }   // valid: a new value for x
-x.name = "Person 2"        // not valid: values can't be mutated
-```
-
-## Functions
-
-A function is introduced by `fn`. Parentheses are always required, even with no parameters:
+Functions are introduced with `fn`. Parentheses are always required, even when a function takes no parameters:
 
 ```kura
 fn add(x: Int, y: Int): Int => x + y
@@ -53,8 +46,7 @@ fn add(x: Int, y: Int): Int => x + y
 fn answer(): Int => 42
 ```
 
-The body is a single expression after `=>`. Use a block to sequence `let` bindings. The last
-expression is the block's value:
+A function body is a single expression following `=>`. Use a `{ ... }` block to sequence `let` bindings—the final expression in the block is its return value:
 
 ```kura
 fn total(): Int => {
@@ -64,133 +56,145 @@ fn total(): Int => {
 }
 ```
 
-Functions are first-class. See [Primitives](/kura/reference/primitives/#functions).
-
-### Lambdas
+Functions are first-class values (see [Functions](/kura/reference/types/functions/)). Anonymous functions (lambdas) use `(params) => expr`:
 
 ```kura
 fn add-one(x: Int): Int =>
   apply((a, b) => a + b, x, 1)
 ```
 
-## Braces: record or block?
+## Braces: Record or Block?
 
-`{}` is a **record** when it appears as a value, and a **block** everywhere else
-(function bodies, `if` branches, element children).
+Curly braces `{}` are disambiguated by syntactic position: they parse as a **record** in value position and as a **block** everywhere else (function bodies, `if` branches, and element children).
 
 ```kura
 fn pos(): Position => { x: 1, y: 2 }   // record
 fn sum(): Int => { let a = 1  a + 2 }  // block
 ```
 
-`{ x }` is a block that returns `x`. With a colon, `{ x: }` is a record with one **pun**: it means
-`{ x: x }`. Element arguments pun the same way: `#button(width:)` is `#button(width: width)`. Positional
-arguments come last.
+### Field Punning and Element IDs
 
-```kura
-let width = 300px
-#block(width:)            // the same as #block(width: width)
-```
-
-An element can be given an **id**, a name for it, written first in its arguments with a colon:
-`#button(:my-button, fill: red)`. An element has one id, and an id names one element in a view.
+* **Record and argument punning:** `{ x }` is a block evaluating to `x`, whereas `{ x: }` is a single-field record shorthand for `{ x: x }`. Element arguments pun the same way (`#block(width:)` means `#block(width: width)`), with positional arguments placed last:
+  ```kura
+  let width = 300px
+  #block(width:)            // equivalent to #block(width: width)
+  ```
+* **Element IDs:** Prefix an element's first argument with `:` to assign a unique view-scoped identifier:
+  ```kura
+  #button(:my-button, fill: red)
+  ```
 
 ## Records
 
-Records are covered in [Primitives](/kura/reference/primitives/#records). A few
-composition forms:
+Kura supports immutable record composition and functional updates (see [Records](/kura/reference/types/records/)):
 
 ```kura
-let p2 = { ...p1, y: 20 }            // spread: later fields win
-let p3 = p1 + { z: 30 }              // combine two records
+// Composition
+let p2 = { ...p1, y: 20 }            // spread: later fields override earlier ones
+let p3 = p1 + { z: 30 }              // merge: combines fields from two records
+
+// Functional updates (copies only changed paths)
+let p4 = { p1 | x: 5 }               // sets x to 5
+let p5 = { p1 | x += 1, y -= 2 }     // updates x and y relative to p1
+let m2 = { model | player.hp -= 1 }  // updates nested record fields
 ```
 
-A record can be copied with some fields changed. Only the listed fields change, and a path reaches into
-nested records:
+## Sequences and Ranges
 
-```kura
-let p4 = { p1 | x: 5 }               // x is 5
-let p5 = { p1 | x += 1, y -= 2 }     // x: p1.x + 1, y: p1.y - 2
-let m2 = { model | player.hp -= 1 }  // a nested field
-```
+### Sequences
 
-Spread (`...`) is written inside a record literal. `+` between records produces a new record
-with the fields of both.
-
-## Sequences
+Sequences are ordered, zero-indexed collections:
 
 ```kura
 let items = [ 1, 2, 3 ]
-let all = items + [ 4, 5 ]    // a new Seq: [ 1, 2, 3, 4, 5 ]
-let first = items[0]
-let init = items[0..-1]       // a slice: [ 1, 2 ]
+let all = items + [ 4, 5 ]    // concatenates into [ 1, 2, 3, 4, 5 ]
+let first = items[0]          // indexing: 1
+let init = items[0..-1]       // slicing: [ 1, 2 ]
 ```
 
-## Ranges
+### Ranges
 
-`a..b` leaves out `b`, `a..=b` includes it, and either end can be left open: `3..`, `..5`.
-They are used for slices and in patterns (`0..10 => ...`).
+Ranges are used for sequence slicing and `match` patterns:
 
-## Strings
+| Syntax | Meaning | Example |
+| :--- | :--- | :--- |
+| `a..b` | Half-open range (excludes `b`) | `0..10` |
+| `a..=b` | Inclusive range (includes `b`) | `0..=10` |
+| `a..` / `..b` | Open-ended range | `3..`, `..5` |
 
-A `{` in a string interpolates one expression; `\{` and `\}` are literal braces. The escapes are `\n`, `\t`,
-`\"`, `\\`, `\{` and `\}`. A string is on one line: write `\n` for a line break.
+## Strings and Interpolation
+
+Strings are single-line literals enclosed in double quotes (`"`). Unescaped `{...}` interpolates any Kura expression (including nested interpolated strings):
 
 ```kura
 #text("{pos.x}, {pos.y}")
 #text("{count} items, {label}")
 ```
 
-The value is put in the string as it is written in a program: a string as it is, `7` as `7`, `1.5` as `1.5`, a
-`Float` with no fraction as `2.0`, `true` as `true`, `10px` as `10px`, and a variant by its name. An interpolation
-can hold any expression, including a string with interpolations of its own. Format specifiers, like `{x:.2}`,
-are reserved.
+* **Formatting rules:** Strings render directly without quotes; integers render as `7`; floats render with a decimal point (`1.5`, `2.0`); booleans render as `true`/`false`; units keep their suffix (`10px`); variants render by constructor name. Format specifiers such as `{x:.2}` are reserved.
+* **Escape sequences:** `\n`, `\t`, `\"`, `\\`, `\{`, and `\}`.
 
-## Optional values
+## Optional Values
 
-`a ?? b` is `b` when `a` is `None`. `a?.b` is `None` when `a` is, and otherwise `a.b`; the same goes for
-calls and indexes, `f?.(x)` and `xs?.[0]`.
+Kura provides null-coalescing and optional chaining operators for `Optional<T>` values:
+
+| Operator | Behavior |
+| :--- | :--- |
+| `a ?? b` | Evaluates to `b` when `a` is `None`, otherwise unwraps `a`. |
+| `a?.b` | Evaluates to `None` when `a` is `None`, otherwise accesses `a.b`. |
+| `f?.(x)` | Calls `f(x)` if `f` is not `None`, otherwise evaluates to `None`. |
+| `xs?.[i]` | Indexes `xs[i]` if `xs` is not `None`, otherwise evaluates to `None`. |
 
 ```kura
 let x = entity?.pos?.x ?? 0.0
 ```
 
-## Casts and assertions
+## Pattern Testing, Casts, and Static Assertions
 
-A type's name converts: `Float(x)`. A conversion that loses information traps.
-`static-assert(cond, "message")` checks a condition while compiling.
+### The `is` Operator
 
-## `is`
+`value is pattern` tests a value against any `match` pattern and returns a `Bool`. Inside an `if` condition, wrap record patterns in parentheses:
 
-`value is pattern` tests the shape of a value with the same patterns as `match`:
-`x is Float`, `m is Click(_)`. In the condition of an `if`, put a record pattern in parentheses:
-`if (p is Point { x, y }) { ... }`.
+```kura
+let is-float = x is Float
+let is-click = msg is Click(_)
+
+if (p is Point { x, y }) {
+  // x and y are bound in this branch
+}
+```
+
+### Conversions and Compile-Time Assertions
+
+* **Type conversions:** Call a type name as a constructor (`Float(x)`). Conversions that lose precision or overflow trap at runtime.
+* **Static assertions:** `static-assert(cond, "message")` verifies invariants at compile time and aborts compilation with `"message"` if `cond` evaluates to `false`.
 
 ## Operators
 
-| Operator                              | Meaning               |
-| ------------------------------------- | --------------------- |
-| `+` `-` `*` `/` `%`                   | Arithmetic            |
-| `??`                                  | Default for `None`    |
-| `..` `..=`                            | Ranges                |
-| `>>` `<<` `<\|`                       | Composition and application |
-| `==` `!=` `<` `<=` `>` `>=`           | Comparison            |
-| `&&` `\|\|` `!`                       | Boolean logic         |
-| `\|>`                                 | [Pipe](/kura/reference/control-flow/) |
+| Operator | Category |
+| :--- | :--- |
+| `+`, `-`, `*`, `/`, `%` | Arithmetic (and record/sequence concatenation with `+`) |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | Comparison |
+| `&&`, `\|\|`, `!` | Logical AND, OR, NOT |
+| `??` | `None` coalescing |
+| `..`, `..=` | Half-open and inclusive ranges |
+| `\|>` | [Pipe](/kura/reference/pipelines/) |
+| `>>`, `<<`, `<\|` | [Function composition and reverse application](/kura/reference/pipelines/) |
 
 ## Literals
 
-| Literal           | Type                 |
-| ----------------- | -------------------- |
-| `10`              | `Int`                |
-| `10.5`            | `Float`              |
-| `true`, `false`   | `Bool`               |
-| `"text"`          | `String`             |
-| `10px`            | `Px`                 |
-| `50%`             | `Pct`                |
-| `1fr`             | `Fr`                 |
-| `blue`, `red`, … | `Color`              |
-| `None`            | `None`               |
+| Literal | Type | Notes |
+| :--- | :--- | :--- |
+| `10` | `Int` | Signed integer |
+| `10.5` | `Float` | Floating-point number |
+| `true`, `false` | `Bool` | Boolean |
+| `"text"` | `String` | Single-line UTF-8 string |
+| `10px` | `Px` | Logical pixels ([`Px`](/kura/reference/types/px/)) |
+| `50%` | `Pct` | Percentage layout unit |
+| `1fr` | `Fr` | Fractional flexible track unit |
+| `blue`, `red`, … | `Color` | Built-in color constants ([`Color`](/kura/reference/types/color/)) |
+| `None` | `None` | Empty optional / empty [`Content`](/kura/guides/mvu/) |
 
-The named colors are `black`, `white`, `red`, `green`, `blue`, `yellow`, `cyan`, `magenta`,
-`gray`, `orange`, `purple` and `transparent`.
+### Built-in Named Colors
+
+`black`, `white`, `red`, `green`, `blue`, `yellow`, `cyan`, `magenta`, `gray`, `orange`, `purple`, and `transparent`.

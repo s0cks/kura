@@ -15,6 +15,7 @@ The `@` character introduces a directive, so it must be immediately followed by 
 
 This error occurs when `@` is followed by whitespace, punctuation, a number, or the end of the file:
 
+{.bad}
 ```kura
 @ state {
   count: Int = 0
@@ -23,6 +24,7 @@ This error occurs when `@` is followed by whitespace, punctuation, a number, or 
 
 It also occurs if `@` is used on its own without a name:
 
+{.bad}
 ```kura
 @
 view {
@@ -34,6 +36,7 @@ view {
 
 Remove any whitespace between `@` and the directive name, and ensure the name is a valid identifier:
 
+{.good}
 ```kura
 @state {
   count: Int = 0
@@ -42,6 +45,9 @@ Remove any whitespace between `@` and the directive name, and ensure the name is
 
 If you intended to include a literal `@` character inside text content, place it inside a string literal instead:
 
+{.good}
 ```kura
-Text("contact@example.com")
+#text("contact@example.com")
 ```
+
+---

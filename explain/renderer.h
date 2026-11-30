@@ -56,6 +56,8 @@ struct RenderOptions {
   size_t max_width = detect_terminal_width();
   size_t tab_width = 2;
   size_t base_indent = 1;
+  bool use_tabs = false;
+  bool nerd_icons = false;
 };
 
 class TerminalRenderer {
@@ -133,6 +135,14 @@ class TerminalRenderer {
     CodeBlock,
   };
 
+  enum class CodeBlockKind {
+    kDefaultCodeBlock,
+    kGoodCodeBlock,
+    kBadCodeBlock,
+  };
+
+  CodeBlockKind pending_code_kind_ = CodeBlockKind::kDefaultCodeBlock;
+  CodeBlockKind code_kind_ = CodeBlockKind::kDefaultCodeBlock;
   json_t* saved_diag_ = nullptr;
   bool in_source_div_ = false;
   bool rendered_source_ = false;
@@ -150,12 +160,42 @@ class TerminalRenderer {
   bool in_span_ = false;
   bool in_code_block_ = false;
   bool at_line_start_ = true;
+  bool code_first_line_ = false;
   size_t col_ = 0;
 
   ActiveStyle active_style_ = ActiveStyle::None;
   std::string link_url_;
   std::ostringstream word_buf_;
   size_t word_visible_len_ = 0;
+
+  static constexpr std::string_view trim_ws(std::string_view sv) {
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r'))
+      sv.remove_prefix(1);
+    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r'))
+      sv.remove_suffix(1);
+    return sv;
+  }
+
+  static inline auto ParseCodeBlockKind(const std::string_view rhs) -> CodeBlockKind {
+    if (rhs.find("bad") != std::string_view::npos)
+      return CodeBlockKind::kBadCodeBlock;
+    else if (rhs.find("good") != std::string_view::npos)
+      return CodeBlockKind::kGoodCodeBlock;
+    return CodeBlockKind::kDefaultCodeBlock;
+  }
+
+  inline void write_indent(const int num = 1) {
+    if (opts_.use_tabs) {
+      for (auto i = 0; i < num; i++)
+        out_ << '\t';
+    } else {
+      write_spaces(opts_.tab_width * num);
+    }
+  }
+
+  void write_code_indent() {
+    return write_indent();
+  }
 
   void write_line_break() {
     flush_word(false);
@@ -264,7 +304,7 @@ class TerminalRenderer {
           out_ << rang::fgB::gray << word << rang::fg::reset;
         } else if (is_kura_keyword(word)) {
           out_ << rang::fg::magenta << word << rang::fg::reset;
-        } else if (std::isupper(static_cast<unsigned char>(word[i]))) {
+        } else if (std::isupper(static_cast<unsigned char>(word[0]))) {
           // PascalCase type or variant (e.g. `MyMessage`, `String`)
           out_ << rang::fg::cyan << word << rang::fg::reset;
         } else {
@@ -340,8 +380,10 @@ class TerminalRenderer {
 
   void render_note(std::string_view title = "note") {
     write_spaces(opts_.base_indent + opts_.tab_width);
-    out_ << rang::style::bold << rang::fg::cyan << "│ " << title << ':' << rang::style::reset << rang::fg::reset
-         << '\n';
+    out_ << rang::style::bold << rang::fg::cyan << "│ ";
+    if (opts_.nerd_icons)
+      out_ << " ";
+    out_ << title << ':' << rang::style::reset << rang::fg::reset << '\n';
     at_line_start_ = true;
     col_ = 0;
   }
@@ -539,11 +581,10 @@ class TerminalRenderer {
   size_t current_indent_cols() const {
     size_t cols = opts_.base_indent;
     if (in_div_) {
-      // "│ " + 1 tab_width
       cols += opts_.tab_width + 2;
     }
     if (in_code_block_) {
-      cols += opts_.tab_width * 2;
+      cols += opts_.tab_width + (code_kind_ != CodeBlockKind::kDefaultCodeBlock ? 4 : opts_.tab_width);
     } else if (in_item_) {
       cols += opts_.tab_width * 2;
     }
@@ -555,26 +596,50 @@ class TerminalRenderer {
     size_t prefix_cols = opts_.base_indent;
 
     if (in_note_) {
-      write_spaces(opts_.tab_width);
+      write_indent(1);
       out_ << rang::style::bold << rang::fg::cyan << "│" << rang::style::reset << rang::fg::reset << ' ';
       prefix_cols += opts_.tab_width + 2;
     } else if (in_div_) {
-      write_spaces(opts_.tab_width);
+      write_indent(1);
       out_ << rang::style::bold << rang::fg::gray << "│" << rang::style::reset << rang::fg::reset << ' ';
       prefix_cols += opts_.tab_width + 2;
     }
 
     if (in_code_block_) {
-      write_spaces(opts_.tab_width * 2);
-      prefix_cols += opts_.tab_width * 2;
-    } else if (in_item_) {
-      if (is_first_item_line) {
-        write_spaces(opts_.tab_width);
-        out_ << rang::fg::cyan << "•" << rang::fg::reset << ' ';
+      if (code_kind_ == CodeBlockKind::kBadCodeBlock) {
+        write_indent(1);
+        out_ << rang::style::bold << rang::fg::red;
+        if (code_first_line_) {
+          if (opts_.nerd_icons) {
+            out_ << " │";
+          } else {
+            out_ << "- │";
+          }
+        } else {
+          out_ << "  │";
+        }
+        out_ << rang::style::reset << rang::fg::reset << ' ';
+        code_first_line_ = false;
+        prefix_cols += opts_.tab_width + 4;
+      } else if (code_kind_ == CodeBlockKind::kGoodCodeBlock) {
+        write_indent(1);
+        out_ << rang::style::bold << rang::fg::green;
+        if (code_first_line_) {
+          if (opts_.nerd_icons) {
+            out_ << " │";
+          } else {
+            out_ << "+ │";
+          }
+        } else {
+          out_ << "  │";
+        }
+        out_ << rang::style::reset << rang::fg::reset << ' ';
+        code_first_line_ = false;
+        prefix_cols += opts_.tab_width + 4;
       } else {
-        write_spaces(opts_.tab_width + 2);
+        write_indent(2);
+        prefix_cols += opts_.tab_width * 2;
       }
-      prefix_cols += opts_.tab_width + 2;
     }
 
     col_ = prefix_cols;
@@ -686,8 +751,10 @@ class TerminalRenderer {
         in_div_ = true;
         if (ev->arg_len > 0) {
           write_spaces(opts_.base_indent + opts_.tab_width);
-          out_ << rang::style::bold << rang::fg::gray << "│ " << div_cls << ':' << rang::style::reset << rang::fg::reset
-               << '\n';
+          out_ << rang::style::bold << rang::fg::gray << "│ ";
+          if (opts_.nerd_icons && div_cls == "tip")
+            out_ << " ";
+          out_ << div_cls << ':' << rang::style::reset << rang::fg::reset << '\n';
         }
         at_line_start_ = true;
         break;
@@ -699,13 +766,23 @@ class TerminalRenderer {
         in_item_ = true;
         write_line_prefix(true);
         break;
-      case kDjotCodeBlock:
-        code_lang_.assign(ev->arg, ev->arg_len);
+      case kDjotCodeBlock: {
+        std::string_view arg = trim_ws({ev->arg, ev->arg_len});
+        if (auto pos = arg.find_first_of(" \t{"); pos != std::string_view::npos) {
+          code_lang_ = std::string(trim_ws(arg.substr(0, pos)));
+          auto inline_kind = ParseCodeBlockKind(arg.substr(pos));
+          code_kind_ = (inline_kind != CodeBlockKind::kDefaultCodeBlock) ? inline_kind : pending_code_kind_;
+        } else {
+          code_lang_ = std::string(arg);
+          code_kind_ = pending_code_kind_;
+        }
+        pending_code_kind_ = CodeBlockKind::kDefaultCodeBlock;
         code_line_.clear();
         in_code_block_ = true;
-        apply_style(ActiveStyle::CodeBlock);
         at_line_start_ = true;
+        code_first_line_ = true;
         break;
+      }
       default:
         break;
     }
@@ -722,6 +799,7 @@ class TerminalRenderer {
           write_line_prefix(false);  // keeps the `│` rail on blank lines between paragraphs!
         out_ << '\n';
         at_line_start_ = true;
+        pending_code_kind_ = CodeBlockKind::kDefaultCodeBlock;
         col_ = 0;
         break;
       case kDjotListItem:
@@ -786,7 +864,12 @@ class TerminalRenderer {
         at_line_start_ = true;
         break;
       case kDjotCodeBlock:
+        if (!code_line_.empty())
+          flush_code_line();
+
         in_code_block_ = false;
+        code_kind_ = CodeBlockKind::kDefaultCodeBlock;
+        active_style_ = ActiveStyle::None;
         reset_style();
         code_lang_.clear();
         out_ << '\n';
@@ -798,25 +881,33 @@ class TerminalRenderer {
     }
   }
 
+  void flush_code_line() {
+    write_line_prefix(false);
+    if (code_lang_ == "kura") {
+      write_highlighted_kura_line(code_line_);
+    } else {
+      emit_style(out_, ActiveStyle::CodeBlock);
+      out_ << code_line_;
+      emit_reset(out_);
+    }
+    out_ << '\n';
+    code_line_.clear();
+    at_line_start_ = true;
+  }
+
   void on_text(const char* text, size_t len) {
     if (in_code_block_) {
       for (size_t i = 0; i < len; ++i) {
-        if (text[i] == '\t') {
-          code_line_.append(opts_.tab_width, ' ');
-        } else if (text[i] == '\n') {
-          write_line_prefix(false);
-          if (code_lang_ == "kura") {
-            write_highlighted_kura_line(code_line_);
+        if (text[i] == '\r') {
+          continue;
+        } else if (text[i] == '\t') {
+          if (opts_.use_tabs) {
+            code_line_ += '\t';
           } else {
-            if (active_style_ != ActiveStyle::None) {
-              emit_style(out_, active_style_);
-            }
-            out_ << code_line_;
-            emit_reset(out_);
+            code_line_.append(opts_.tab_width, ' ');
           }
-          out_ << '\n';
-          code_line_.clear();
-          at_line_start_ = true;
+        } else if (text[i] == '\n') {
+          flush_code_line();
         } else {
           code_line_ += text[i];
         }
@@ -904,6 +995,8 @@ inline void render_with_pager(std::string_view rendered, RenderOptions opts = {}
 #if defined(_WIN32)
   std::string pager_cmd = pager_env ? pager_env : "more";
 #else
+  if (!std::getenv("LESSUTFCHARDEF"))
+    setenv("LESSUTFCHARDEF", "E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p", 0);
   std::string pager_cmd = pager_env ? pager_env : "less -FRX";
   if (pager_env && std::string_view(pager_env) == "less" && !std::getenv("LESS")) {
     pager_cmd = "less -FRX";
@@ -993,6 +1086,8 @@ static inline void list_error_codes(RenderOptions opts = {},
 #if defined(_WIN32)
   std::string pager_cmd = pager_env ? pager_env : "more";
 #else
+  if (!std::getenv("LESSUTFCHARDEF"))
+    setenv("LESSUTFCHARDEF", "E000-F8FF:p,F0000-FFFFD:p,100000-10FFFD:p", 0);
   std::string pager_cmd = pager_env ? pager_env : "less -FRX";
   if (pager_env && std::string_view(pager_env) == "less" && !std::getenv("LESS")) {
     pager_cmd = "less -FRX";

@@ -6,52 +6,34 @@ description: The status of the project
 import Chip from "../../components/Chip.astro";
 import styles from "./status.module.css";
 
-Kura is still a work in progress. Below is a table showing the progress:
+Kura is still a work in progress.
 
-<table className={styles.statusTable}>
-  <thead>
-    <tr>
-      <th>Feature</th>
-      <th>Status</th>
-      <th>Description</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Compiler</td>
-      <td><Chip kind="wip" /></td>
-      <td>
-        Most of the control-flow logic is compiling. <br/>
-        Working on getting the elements to compile down
-      </td>
-    </tr>
+## Compiler
 
-    <tr>
-      <td className={styles.renderer} rowspan="2">Renderer</td>
-      <td className={styles.backend}>Vulkan: <Chip kind="not-started" /> </td>
-      <td></td>
-    </tr>
-    <tr>
-      <td className={styles.backend}>
-        OpenGL: <Chip kind="not-started" />
-      </td>
-      <td></td>
-    </tr>
+<div class={styles["chip-box"]}>
+  <Chip kind="wip" />
+</div>
 
-    <tr>
-      <td>Runtime</td>
-      <td><Chip kind="not-started" /></td>
-      <td></td>
-    </tr>
-    <tr>
-      <td>LSP</td>
-      <td><Chip kind="not-started" /></td>
-      <td></td>
-    </tr>
-    <tr>
-      <td>Debugger</td>
-      <td><Chip kind="not-started" /></td>
-      <td></td>
-    </tr>
-  </tbody>
-</table>
+The compiler `kura build` is still a work-in-progress, but does compile v1 syntax and a handful of the target UI elements.
+
+## Runtime
+
+<Chip kind="wip" />
+
+## Renderer
+
+### GL
+
+<Chip kind="wip" />
+
+### Vulkan
+
+<Chip kind="not-started" />
+
+## LSP
+
+<Chip kind="wip" />
+
+## Debugger
+
+<Chip kind="wip" />

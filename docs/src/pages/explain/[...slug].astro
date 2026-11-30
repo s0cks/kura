@@ -1,0 +1,74 @@
+---
+import { getCollection, render } from 'astro:content';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+
+export async function getStaticPaths() {
+  const errors = await getCollection('errors', ({ data }) => !data.draft);
+
+  // Sort deterministically by error code (e.g., K0001 -> K0002 -> K0010)
+  errors.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+  return errors.map((entry, index) => ({
+    params: { slug: entry.id },
+    props: {
+      entry,
+      prev: index > 0 ? errors[index - 1] : null,
+      next: index < errors.length - 1 ? errors[index + 1] : null,
+    },
+  }));
+}
+
+const { entry, prev, next } = Astro.props;
+const { Content } = await render(entry);
+
+const formatTitle = (item: typeof entry) =>
+  item.data.title.startsWith(item.id)
+    ? item.data.title
+    : `${item.id}: ${item.data.title}`;
+---
+
+<StarlightPage
+  frontmatter={{
+    title: formatTitle(entry),
+    description: entry.data.description,
+    prev: false,
+    next: false,
+  }}
+>
+  <Content />
+
+<nav class="explain-footer" aria-label="Error pagination">
+  {prev ? (
+    <a href={`/kura/explain/${prev.id}`}>← {formatTitle(prev)}</a>
+  ) : <span />}
+
+  <a href="/kura/errors/">All errors</a>
+
+  {next ? (
+    <a href={`/kura/explain/${next.id}`}>{formatTitle(next)} →</a>
+  ) : <span />}
+</nav>
+
+</StarlightPage>
+
+<style>
+  .explain-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+
+  .explain-footer a {
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .explain-footer a:hover {
+    text-decoration: underline;
+  }
+</style>

@@ -1,6 +1,6 @@
 ---
 code: K0034
-title: #button is missing on-click
+title: button is missing on-click
 severity: WARNING
 since: 0.1.0
 category: parse

@@ -379,24 +379,58 @@ class DiagnosticRenderer {
   }
 };
 
+static auto PascalToKebabMatch(std::string_view pascal, std::string_view input) -> bool {
+  size_t i = 0;  // index in pascal
+  size_t j = 0;  // index in input
+
+  while (i < pascal.size() && j < input.size()) {
+    const auto p = static_cast<unsigned char>(pascal[i]);
+    const auto c = static_cast<unsigned char>(input[j]);
+
+    if (std::isupper(p)) {
+      if (i > 0) {
+        if (input[j] != '-')
+          return false;
+        ++j;
+        if (j >= input.size())
+          return false;
+      }
+      if (static_cast<char>(std::tolower(p)) != static_cast<char>(std::tolower(static_cast<unsigned char>(input[j]))))
+        return false;
+    } else {
+      if (static_cast<char>(p) != static_cast<char>(std::tolower(c)))
+        return false;
+    }
+    ++i;
+    ++j;
+  }
+
+  return i == pascal.size() && j == input.size();
+}
+
 auto ParseDiagnosticCode(const std::string_view rhs) -> std::optional<DiagnosticCode> {
+  // 1. Numeric form: "K0001" .. "K0056"
   if (rhs.size() == 5 && (rhs[0] == 'K' || rhs[0] == 'k')) {
     uint64_t val = 0;
     for (size_t i = 1; i < 5; ++i) {
       if (rhs[i] < '0' || rhs[i] > '9')
         return std::nullopt;
-
       val = val * 10 + (rhs[i] - '0');
     }
 
-    if (val > 0 && val < kTotalNumberOfParserDiagnosticCodes) {
+    if (val > 0 && val < kTotalNumberOfParserDiagnosticCodes)
       return static_cast<DiagnosticCode>(val);
-    }
 
     return std::nullopt;
   }
 
-  // TODO(@s0cks): parse by name
+  // 2. Kebab-case name form: e.g. "fn-name-not-kebab-case"
+#define MATCH_NAME(Name, Number, Summary) \
+  if (PascalToKebabMatch(#Name, rhs))     \
+    return DiagnosticCodes::k##Name;
+  FOR_EACH_SYNTAX_DIAGNOSTIC(MATCH_NAME)
+#undef MATCH_NAME
+
   return std::nullopt;
 }
 
@@ -463,7 +497,7 @@ void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Sp
 
     const uint32_t comment_line = source.GetPosition(span.begin).line;
 
-    enum class Kind { kLine, kNextLine, kBegin, kEnd };
+    enum class Kind { kFile, kLine, kNextLine, kBegin, kEnd };
     Kind kind;
     std::string_view rest{};
 
@@ -480,10 +514,11 @@ void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Sp
       return true;
     };
 
-    if (!match_prefix("kura-ignore-next-line", Kind::kNextLine) && !match_prefix("kura-ignore-begin", Kind::kBegin) &&
-        !match_prefix("kura-ignore-end", Kind::kEnd) && !match_prefix("kura-ignore", Kind::kLine) &&
-        !match_prefix("NOLINTNEXTLINE", Kind::kNextLine) && !match_prefix("NOLINTBEGIN", Kind::kBegin) &&
-        !match_prefix("NOLINTEND", Kind::kEnd) && !match_prefix("NOLINT", Kind::kLine)) {
+    if (!match_prefix("kura-ignore-file", Kind::kFile) && !match_prefix("kura-ignore-next-line", Kind::kNextLine) &&
+        !match_prefix("kura-ignore-begin", Kind::kBegin) && !match_prefix("kura-ignore-end", Kind::kEnd) &&
+        !match_prefix("kura-ignore", Kind::kLine) && !match_prefix("NOLINTNEXTLINE", Kind::kNextLine) &&
+        !match_prefix("NOLINTBEGIN", Kind::kBegin) && !match_prefix("NOLINTEND", Kind::kEnd) &&
+        !match_prefix("NOLINT", Kind::kLine)) {
       continue;
     }
 
@@ -492,6 +527,10 @@ void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Sp
       continue;
 
     switch (kind) {
+      case Kind::kFile:
+        suppressions.file.push_back(std::move(rule));
+        break;
+
       case Kind::kLine:
         suppressions.lines[comment_line].push_back(std::move(rule));
         break;
@@ -560,6 +599,10 @@ void SuppressionSet::ReportUnused(const SourceFile& source, DiagnosticList& diag
           .WithSuggestion(MakeDeleteCommentEdit(source, extra_span));
     }
   };
+
+  for (const auto& rule : file) {
+    warn_unused(rule);
+  }
 
   for (const auto& [line, rules] : lines) {
     for (const auto& rule : rules)

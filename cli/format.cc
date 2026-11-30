@@ -20,6 +20,8 @@ static constexpr auto EqualsIgnoreCase(std::string_view a, std::string_view b) n
 auto ParseFormat(const std::string_view rhs) noexcept -> std::optional<Format> {
   if (EqualsIgnoreCase(rhs, "pretty")) [[likely]]
     return Format::kPretty;
+  if (EqualsIgnoreCase(rhs, "colored"))
+    return Format::kJson;
   if (EqualsIgnoreCase(rhs, "plain"))
     return Format::kPlain;
   if (EqualsIgnoreCase(rhs, "json"))

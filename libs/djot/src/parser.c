@@ -3,6 +3,29 @@
 
 #include "djot.h"
 
+static inline bool djot_is_block_attr(const char* line, size_t len, const char** inner, size_t* inner_len) {
+  while (len > 0 && (*line == ' ' || *line == '\t')) {
+    line++;
+    len--;
+  }
+
+  while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t')) {
+    len--;
+  }
+
+  if (len >= 3 && line[0] == '{' && line[len - 1] == '}') {
+    if (memchr(line + 1, '{', len - 2) != NULL || memchr(line + 1, '}', len - 2) != NULL) {
+      return false;
+    }
+
+    *inner = line + 1;
+    *inner_len = len - 2;
+    return true;
+  }
+
+  return false;
+}
+
 static inline bool djot_is_thematic_break(const char* line, size_t len) {
   char marker = 0;
   size_t count = 0;
@@ -178,6 +201,10 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
   bool in_list = false;
   bool in_item = false;
 
+  const char* pending_attr = NULL;
+  size_t pending_attr_len = 0;
+  char code_arg_buf[256];
+
   size_t pos = 0;
   while (pos < doc_len) {
     const char* line = doc + pos;
@@ -188,6 +215,18 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
     if (len > 0 && line[len - 1] == '\r')
       len--;
 
+    // 0. Block Attribute Line: `{.bad}` or `{.good}` before a block
+    if (!in_code && !in_item && !in_list) {
+      const char* attr_inner = NULL;
+      size_t attr_inner_len = 0;
+      if (djot_is_block_attr(line, len, &attr_inner, &attr_inner_len)) {
+        djot_close_inline_blocks(h, &in_para, &in_item, &in_list, data);
+        pending_attr = attr_inner;
+        pending_attr_len = attr_inner_len;
+        continue;
+      }
+    }
+
     // 1. Fenced Code Block (```lang)
     if (len >= 3 && strncmp(line, "```", 3) == 0) {
       djot_close_inline_blocks(h, &in_para, &in_item, &in_list, data);
@@ -195,13 +234,28 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
         in_code = true;
         const char* lang = line + 3;
         size_t lang_len = len - 3;
-        while (lang_len > 0 && *lang == ' ') {
+        while (lang_len > 0 && (*lang == ' ' || *lang == '\t')) {
           lang++;
           lang_len--;
         }
+        while (lang_len > 0 && (lang[lang_len - 1] == ' ' || lang[lang_len - 1] == '\t')) {
+          lang_len--;
+        }
 
-        code_ev.arg = lang;
-        code_ev.arg_len = lang_len;
+        if (pending_attr && pending_attr_len > 0 && (lang_len + pending_attr_len + 3) < sizeof(code_arg_buf)) {
+          memcpy(code_arg_buf, lang, lang_len);
+          code_arg_buf[lang_len] = '{';
+          memcpy(code_arg_buf + lang_len + 1, pending_attr, pending_attr_len);
+          code_arg_buf[lang_len + 1 + pending_attr_len] = '}';
+          code_ev.arg = code_arg_buf;
+          code_ev.arg_len = lang_len + pending_attr_len + 2;
+        } else {
+          code_ev.arg = lang;
+          code_ev.arg_len = lang_len;
+        }
+        pending_attr = NULL;
+        pending_attr_len = 0;
+
         if (h->on_enter)
           h->on_enter(&code_ev, data);
       } else {
@@ -217,6 +271,25 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
       djot_emit_text(h, line, len, data);
       djot_emit_text(h, "\n", 1, data);
       continue;
+    }
+
+    // If a pending `{...}` line was NOT followed by a code block (e.g. blank line or text),
+    // flush it as a normal paragraph line so standalone `{...}` text isn't swallowed.
+    if (pending_attr != NULL) {
+      const char* raw_brace_line = pending_attr - 1;
+      size_t raw_brace_len = pending_attr_len + 2;
+      pending_attr = NULL;
+      pending_attr_len = 0;
+
+      in_para = true;
+      if (h->on_enter)
+        h->on_enter(&para_ev, data);
+      djot_parse_inline(h, raw_brace_line, raw_brace_len, data);
+
+      if (len == 0) {
+        djot_close_inline_blocks(h, &in_para, &in_item, &in_list, data);
+        continue;
+      }
     }
 
     // 2. Div Block (::: note / :::: callout)
