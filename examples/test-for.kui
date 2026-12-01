@@ -1,4 +1,4 @@
-fn row(label: String) =>
+fn row(label: String): Node =>
   set text(size: 24px)
   #block(direction: "row", justify: "center", padding: 4px, fill: white){
     #text(label)

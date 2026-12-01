@@ -2,10 +2,6 @@ type Position = {
   x: Number,
   y: Number,
   z?: Number,
-  test: Bool,
-  test2: Bool,
-  test3: Bool,
-  test4: Bool,
 }
 
 type Message = Click(Position) | Tick | Set(Number)

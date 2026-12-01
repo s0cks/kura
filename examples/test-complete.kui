@@ -74,7 +74,7 @@ fn nested(m: Optional<Message>): Number =>
   }
 
 @meta(tags: [ Player ])
-fn view(count: Int, test: Bool): Node => {
+fn view(count: Int): Node => {
   let text = if count > 1 { "Done" } else { "Hello World" }
   #block(direction: "column", gap: 16px){
     #block(direction: "row",

@@ -2034,6 +2034,8 @@ class TreeBuilder {
       element->span = SpanFrom(begin);
       return element;
     }
+
+    bool seen_positional = false;
     bool seen_on_click = false;
     std::optional<Span> lparen_span{};
     std::optional<Span> rparen_span{};
@@ -2063,7 +2065,6 @@ class TreeBuilder {
         rparen_span = Span(prev_end_ - 1, prev_end_);
 
       // positional arguments come last, like in Typst
-      auto seen_positional = false;
       for (const auto* prop : element->props) {
         const auto* arg = prop->As<Arg>();
         if (arg->name.text == "on-click") {
@@ -2088,7 +2089,24 @@ class TreeBuilder {
     }
     element->span = SpanFrom(begin);
 
-    if (element->tag.text == "button" && !seen_on_click) {
+    if (element->tag.text == "text" && !seen_positional) {
+      auto& diag = Warn(DiagnosticCodes::kEmptyTextNode, element->span, "#text is missing value", "add some text")
+                       .WithHelp("#text elements should have a value, e.g. #text(\"Hello World\")");
+      const bool has_any_arg = element->has_id || !element->props.empty();
+      if (!has_any_arg) {
+        diag.WithSuggestion({
+            TextEdit::Kind::kFix,
+            Span{rparen_span->begin, rparen_span->begin},
+            "\"My Text\"",
+        });
+      } else {
+        diag.WithSuggestion({
+            TextEdit::Kind::kFix,
+            Span{rparen_span->begin, rparen_span->begin},
+            ", \"My Text\"",
+        });
+      }
+    } else if (element->tag.text == "button" && !seen_on_click) {
       auto& diag =
           Warn(DiagnosticCodes::kButtonMissingOnClick, element->span, "#button is missing on-click",
                "add an on-click property")
@@ -2668,17 +2686,13 @@ class TreeBuilder {
       decl->result = ParseTypeExpr();
     }
 
-    if (!decl->result) {
-      Warn(DiagnosticCodes::kFnMissingResultType, decl->name.span,
-           std::format("function `{}` is missing a return type", decl->name.text), "this function")
-          .WithHelp(std::format("add a return type to the function (e.g. fn {}(): String)", decl->name.text));
-    }
-
+    bool is_todo = false;
     if (!Expect(K::kFatArrow)) {
       decl->body = NewMissing();
     } else {
       const auto todo_begin = Here();
       if (Accept(K::kTODO)) {
+        is_todo = true;
         decl->body = New<TodoExpr>(todo_begin);
       } else {
         // an unbraced body may start with `set` rules: `fn view() => set button(...) #block { ... }`
@@ -2687,6 +2701,13 @@ class TreeBuilder {
         decl->body = ParseExpression();
       }
     }
+
+    if (!decl->result && !is_todo) {
+      Warn(DiagnosticCodes::kFnMissingResultType, decl->name.span,
+           std::format("function `{}` is missing a return type", decl->name.text), "this function")
+          .WithHelp(std::format("add a return type to the function (e.g. fn {}(): String)", decl->name.text));
+    }
+
     decl->span = SpanFrom(begin);
     return decl;
   }

@@ -1,4 +1,0 @@
-fn init(): Node =>
-  #button(fill: 0) {
-    #text()
-  }
