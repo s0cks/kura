@@ -45,7 +45,7 @@ auto Parser::ParseModuleFromSource(const std::string& name, std::string text, Mo
     return Fail(ss);
   }
 
-  expr::ModuleBuilder builder(GetScope(), is_test);
+  expr::ModuleBuilder builder(GetScope(), is_test, is_bench);
   try {
     (*m) = builder(*tree);
   } catch (const expr::BuildError& err) {

@@ -1,0 +1,11 @@
+fn add(x: Int, y: Int): Int => x + y
+
+benchmark "add auto-loop" {
+  add(10, 10)
+}
+
+benchmark "add explicit-loop" (state: BenchmarkState) {
+  for _ in state.iterations => {
+    add(10, 10) |> keep()
+  }
+}

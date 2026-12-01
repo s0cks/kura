@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "benchmark.h"
 #include "color.h"
 #include "frontend/expr.h"
 #include "function.h"
@@ -17,6 +18,10 @@
 
 namespace kura::expr {
 using syntax::Node;
+
+static inline auto IsCastTargetName(std::string_view name) -> bool {
+  return name == "String" || name == "Int" || name == "Float" || name == "Bool";
+}
 
 // ╭────────╮
 // │ Errors │
@@ -169,6 +174,7 @@ auto ExprBuilder::BuildCall(Expr* target, ExprList args) -> Expr* {
 auto ModuleBuilder::Build(const syntax::SyntaxTree& tree) -> Module* {
   ExprBuilder builder(this, tree);
   builder.include_tests_ = include_tests_;
+  builder.include_benchmarks_ = include_benchmarks_;
   return builder();
 }
 
@@ -339,6 +345,72 @@ auto ExprBuilder::BuildModule() -> Module* {
     }
     func->SetBody(function_body);
     m->AddFunction(func);
+  }
+
+  if (include_benchmarks_) {
+    for (const auto* item : items) {
+      if (const auto* benchmark = item->As<syntax::BenchmarkDecl>()) {
+        uint32_t flags = 0;
+        for (const auto* dir_node : benchmark->directives) {
+          const auto* dir = dir_node->As<syntax::Directive>();
+          if (dir->name.text == "skip")
+            flags |= AllBenchmarkFlags::kSkipBenchmark;
+          else
+            Error(dir, "unknown benchmark directive @" + dir->name.text);
+        }
+
+        LocalsScope scope(GetOwner());
+        const auto fn = Function::New(std::format("%benchmark.{}", num_benchmarks_++));
+
+        const auto* param = benchmark->param ? benchmark->param->As<syntax::Param>() : nullptr;
+        if (param != nullptr && param->type != nullptr) {
+          const auto ty = BuildType(param->type);
+          const auto* named = ty->AsNamed();
+          if (!named || named->GetTypeName() != "BenchmarkState" || !named->GetArgs().empty())
+            Error(param->type, "benchmark parameter must have type `BenchmarkState`");
+        }
+
+        const std::string param_name = param != nullptr ? param->name.text : "%bench_state";
+        const auto state_local = CreateLocal(param ? param->span : benchmark->span, param_name);
+        fn->SetParameters({{state_local, new NamedTypeExpr("BenchmarkState")}});
+        fn->SetReturnType(new NamedTypeExpr("None"));
+
+        in_benchmark_ = true;
+        active_benchmark_state_ = state_local;
+        saw_benchmark_loop_ = false;
+
+        SeqExpr* body = BuildSeq(benchmark->body);
+        if (param == nullptr) {
+          const auto sink = BenchmarkKeepExpr::New(body);
+          body = SeqExpr::New(ExprList{
+              BenchmarkLoopExpr::New(LoadLocalExpr::New(state_local), nullptr, ToSeq(sink)),
+              Literal(None::Get()),
+          });
+        } else {
+          body = SeqExpr::New(ExprList{
+              body,
+              Literal(None::Get()),
+          });
+        }
+
+        if (!saw_benchmark_loop_ && param) {
+          Error(benchmark, "benchmark declares `" + param->name.text + "` but never iterates over `" +
+                               param->name.text + ".iterations`; add `for _ in " + param->name.text +
+                               ".iterations => ...` or omit the parameter to auto-loop");
+        }
+
+        fn->SetBody(body);
+        fn->SetDirectives(BuildDirectives(benchmark->directives));
+        m->AddFunction(fn);
+        m->benchmarks.push_back({
+            benchmark->name,
+            fn,
+            flags,
+        });
+        in_benchmark_ = false;
+        active_benchmark_state_ = nullptr;
+      }
+    }
   }
 
   if (include_tests_) {
@@ -746,6 +818,10 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
       const auto op = unary->op == syntax::Unary::kNeg ? UnaryOp::kMinus : UnaryOp::kBang;
       return UnaryExpr::New(op, Build(unary->operand));
     }
+    case Node::kCast: {
+      const auto* cast = node->As<syntax::Cast>();
+      return CastExpr::New(cast->target.text, Build(cast->value));
+    }
     case Node::kBinary:
       return BuildBinary(node->As<syntax::Binary>());
     case Node::kMember:
@@ -877,8 +953,11 @@ static auto HasPlaceholder(const syntax::Node* root) -> bool {
 auto ExprBuilder::BuildPipeBack(const syntax::PipeBack* back) -> Expr* {
   if (HasPlaceholder(back->function))
     return BuildPipedStage(back->argument, back->function, back->span);
-  if (const auto* variant = back->function->As<syntax::VariantRef>())
+  if (const auto* variant = back->function->As<syntax::VariantRef>()) {
+    if (IsCastTargetName(variant->name.text))
+      return CastExpr::New(variant->name.text, Build(back->argument));
     return VariantExpr::New(variant->name.text, Build(back->argument));
+  }
   const auto target = Build(back->function);
   return BuildCall(target, ExprList{Build(back->argument)});
 }
@@ -984,9 +1063,13 @@ auto ExprBuilder::BuildImplicitText(const syntax::Node* value) -> Expr* {
 }
 
 auto ExprBuilder::BuildPipe(const syntax::Pipe* pipe) -> Expr* {
-  if (pipe->stage != nullptr)
+  if (pipe->stage != nullptr) {
+    if (const auto* cast = pipe->stage->As<syntax::Cast>())
+      return CastExpr::New(cast->target.text, Build(pipe->lhs));
+
     return BuildStagedPipe(pipe);
-  // `x |> f(y)` is `f(x, y)`; the parser guarantees the right side is a call.
+  }
+
   return PipeInto(Build(pipe->lhs), pipe->callee, pipe->args);
 }
 
@@ -1012,6 +1095,14 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
     }
     const auto head_name =
         head->Is<syntax::VarRef>() ? head->As<syntax::VarRef>()->name.text : head->As<syntax::VariantRef>()->name.text;
+
+    if (members.empty() && (head_name == "keep" || head_name == "pause" || head_name == "resume")) {
+      ExprList args{lhs};
+      for (const auto arg : BuildArgs(pipe_args))
+        args.push_back(arg);
+      return BuildBenchmarkBuiltin(callee, head_name, std::move(args));
+    }
+
     size_t first = 0;
     if (use_aliases_.contains(head_name) && !members.empty()) {
       target = ResolveImport(callee, head_name, members.front()->member.GetValue());
@@ -1033,6 +1124,14 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
 
 auto ExprBuilder::BuildMember(const syntax::Member* ctx) -> Expr* {
   const auto member = ctx->member.GetValue();
+
+  if (in_benchmark_ && ctx->object->Is<syntax::VarRef>()) {
+    const auto local = GetScope()->GetLocalRecursive(ctx->object->As<syntax::VarRef>()->name.text);
+    if (local != nullptr && local == active_benchmark_state_ && member == "iterations")
+      Error(ctx, "`iterations` can only be used as the iterable of a `for` loop: `for i in " + TextOf(ctx->object) +
+                     ".iterations => ...`");
+  }
+
   // `alias.name` names something from a header, not a property
   if (ctx->object->Is<syntax::VarRef>() || ctx->object->Is<syntax::VariantRef>()) {
     const auto base = TextOf(ctx->object);
@@ -1085,15 +1184,22 @@ auto ExprBuilder::BuildPartial(const syntax::Call* call) -> Expr* {
 }
 
 auto ExprBuilder::ApplyStage(Expr* value, const syntax::Node* stage, const Span& where) -> Expr* {
-  // `add(_, 1)`: the value goes where the `_` is
   if (HasPlaceholder(stage))
     return BuildStageWith(value, stage, where);
-  // `add(1)`: the value goes in front of the arguments, as in a pipe
+
+  if (const auto* cast = stage->As<syntax::Cast>())
+    return CastExpr::New(cast->target.text, value);
+
   if (const auto* call = stage->As<syntax::Call>(); call != nullptr && !call->optional && IsStageCallee(call->callee))
     return PipeInto(value, call->callee, call->args);
-  // a function by itself: `double`, `Click`
-  if (const auto* variant = stage->As<syntax::VariantRef>())
+
+  if (const auto* variant = stage->As<syntax::VariantRef>()) {
+    if (IsCastTargetName(variant->name.text))
+      return CastExpr::New(variant->name.text, value);
+
     return VariantExpr::New(variant->name.text, value);
+  }
+
   return BuildCall(Build(stage), ExprList{value});
 }
 
@@ -1317,10 +1423,31 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
 
       return MathCallExpr::New(math_spec->first, args);
     }
+
+    if (name == "keep" || name == "pause" || name == "resume")
+      return BuildBenchmarkBuiltin(ctx, name, BuildArgs(ctx->args));
   }
 
   const auto target = Build(ctx->callee);
   return BuildCall(target, BuildArgs(ctx->args));
+}
+
+auto ExprBuilder::BuildBenchmarkBuiltin(const syntax::Node* where, const std::string& name, ExprList args) -> Expr* {
+  if (name == "keep") {
+    if (!in_benchmark_)
+      Error(where, "`keep` can only be used inside a `benchmark` block");
+    if (args.size() != 1)
+      Error(where, "'keep' takes exactly 1 argument, got " + std::to_string(args.size()));
+    return BenchmarkKeepExpr::New(args[0]);
+  }
+  if (name == "pause" || name == "resume") {
+    if (!in_benchmark_)
+      Error(where, "'" + name + "' can only be used inside a `benchmark` block");
+    if (args.size() != 1)
+      Error(where, "'" + name + "' takes exactly 1 argument (the BenchmarkState), got " + std::to_string(args.size()));
+    return BenchmarkTimerExpr::New(args[0], name == "pause");
+  }
+  return nullptr;
 }
 
 auto ExprBuilder::ResolveBuiltin(const Span& where, const std::string& name) -> Expr* {
@@ -2135,6 +2262,29 @@ auto ExprBuilder::BuildMatch(const syntax::MatchExpr* ctx) -> Expr* {
 }
 
 auto ExprBuilder::BuildFor(const syntax::ForExpr* ctx) -> Expr* {
+  if (const auto* member = ctx->iterable->As<syntax::Member>()) {
+    if (!member->optional && member->member.GetValue() == "iterations") {
+      if (const auto* var = member->object->As<syntax::VarRef>()) {
+        const auto local = GetScope()->GetLocalRecursive(var->name.text);
+        if (local != nullptr && local == active_benchmark_state_) {
+          if (ctx->has_fold)
+            Error(ctx, "`fold` cannot be used with `BenchmarkState.iterations`");
+          if (ctx->guard != nullptr)
+            Error(ctx, "`if` guard cannot be used with `BenchmarkState.iterations`");
+          if (ctx->second != nullptr)
+            Error(ctx, "`BenchmarkState.iterations` only yields the iteration index `i`");
+
+          LocalsScope loop_scope(GetOwner());
+          const auto& index_name = ctx->first.text;
+          LocalVariable* index_local = index_name != "_" ? CreateLocal(ctx->first.span, index_name) : nullptr;
+
+          saw_benchmark_loop_ = true;
+          return BenchmarkLoopExpr::New(LoadLocalExpr::New(active_benchmark_state_), index_local, BuildSeq(ctx->body));
+        }
+      }
+    }
+  }
+
   const auto iterable = Build(ctx->iterable);
   // The initial value is evaluated outside the loop: neither the loop variable
   // nor the accumulator is visible to it.

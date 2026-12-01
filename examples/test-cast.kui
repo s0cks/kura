@@ -1,5 +1,17 @@
-
+test "test cast float to string" {
+  let value = String(3.1415)
+  assert(value == "3.141500")
+}
 
 test "test int cast to str" {
-  assert(String(10) == "10")
+  let value = String(10)
+  assert(value == "10")
+}
+
+test "test cast string to int" {
+  assert(("10" |> Int()) == 10)
+}
+
+test "test cast string to float" {
+  assert(("3.1415" |> Float()) == 3.1415)
 }

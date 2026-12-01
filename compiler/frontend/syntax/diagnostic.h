@@ -73,7 +73,8 @@ namespace kura::syntax {
   V(MountNeverShown,          53, "mounted view is never shown")                         \
   V(DuplicateMount,           54, "module mounted twice")                                \
   V(UnclosedIgnoreBlock,      55, "unclosed `kura-ignore-begin` comment")                \
-  V(UnusedIgnoreComment,      56, "unused `kura-ignore` comment")
+  V(UnusedIgnoreComment,      56, "unused `kura-ignore` comment")                        \
+  V(BenchmarkWithoutName,     57, "benchmark does not have a name")
 // clang-format on
 
 enum class Severity : uint8_t {

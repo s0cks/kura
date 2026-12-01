@@ -24,6 +24,26 @@ VISIT_FN(TuplePattern) {
   return Stop();
 }
 
+VISIT_FN(Cast) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(BenchmarkTimer) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(BenchmarkLoop) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(BenchmarkKeep) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
 VISIT_FN(SliceTuple) {
   // TODO(@s0cks): implement
   return Stop();

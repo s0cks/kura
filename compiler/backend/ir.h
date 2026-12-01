@@ -96,7 +96,11 @@ namespace kura {
   V(Release)                    \
   V(NewColor)                   \
   V(CastColor)                  \
-  V(Assert)
+  V(Assert)                     \
+  V(BenchmarkKeep)              \
+  V(BenchmarkTimer)             \
+  V(BenchmarkStart)             \
+  V(BenchmarkStop)
 
 class Instruction;
 class EntryInstr;
@@ -1902,7 +1906,9 @@ class CastInstr : public TemplateDefinition<1> {
   TypeId to_;
 
  public:
-  CastInstr(TypeId from, TypeId to, Value* value) {
+  CastInstr(TypeId from, TypeId to, Value* value) :
+    from_(from),
+    to_(to) {
     SetValue(value);
   }
 
@@ -1997,6 +2003,90 @@ class SliceTupleInstr : public New {
  public:
   static inline auto New(Value* value, const uint64_t prefix, const uint64_t suffix) -> SliceTupleInstr* {
     return new SliceTupleInstr(value, prefix, suffix);
+  }
+};
+
+class BenchmarkKeepInstr : public TemplateInstruction<1> {
+ public:
+  explicit BenchmarkKeepInstr(Value* value) {
+    SetValue(value);
+  }
+  ~BenchmarkKeepInstr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_INSTRUCTION_TYPE(BenchmarkKeep);
+
+ public:
+  static inline auto New(Value* value) -> BenchmarkKeepInstr* {
+    return new BenchmarkKeepInstr(value);
+  }
+};
+
+class BenchmarkTimerInstr : public TemplateInstruction<1> {
+ private:
+  bool pause_;
+
+ public:
+  BenchmarkTimerInstr(Value* state, const bool pause) :
+    pause_(pause) {
+    SetState(state);
+  }
+  ~BenchmarkTimerInstr() override = default;
+
+  auto IsPause() const -> bool {
+    return pause_;
+  }
+
+  void SetPause(const bool rhs) {
+    pause_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(State, 0);
+  DECLARE_INSTRUCTION_TYPE(BenchmarkTimer);
+
+ public:
+  static inline auto New(Value* state, const bool pause) -> BenchmarkTimerInstr* {
+    return new BenchmarkTimerInstr(state, pause);
+  }
+
+  static inline auto NewPause(Value* state) -> BenchmarkTimerInstr* {
+    return New(state, true);
+  }
+
+  static inline auto NewUnpause(Value* state) -> BenchmarkTimerInstr* {
+    return New(state, false);
+  }
+};
+
+class BenchmarkStartInstr : public TemplateInstruction<1> {
+ public:
+  BenchmarkStartInstr(Value* state) {
+    SetState(state);
+  }
+  ~BenchmarkStartInstr() override = default;
+
+  HAS_NAMED_INPUT(State, 0);
+  DECLARE_INSTRUCTION_TYPE(BenchmarkStart);
+
+ public:
+  static inline auto New(Value* state) -> BenchmarkStartInstr* {
+    return new BenchmarkStartInstr(state);
+  }
+};
+
+class BenchmarkStopInstr : public TemplateInstruction<1> {
+ public:
+  explicit BenchmarkStopInstr(Value* state) {
+    SetState(state);
+  }
+  ~BenchmarkStopInstr() override = default;
+
+  HAS_NAMED_INPUT(State, 0);
+  DECLARE_INSTRUCTION_TYPE(BenchmarkStop);
+
+ public:
+  static inline auto New(Value* state) -> BenchmarkStopInstr* {
+    return new BenchmarkStopInstr(state);
   }
 };
 

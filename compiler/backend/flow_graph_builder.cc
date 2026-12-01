@@ -268,6 +268,10 @@ class FreeLocals : public expr::ExprVisitor {
     return true;
   }
 
+  auto VisitCast(expr::CastExpr* expr) -> VisitResult override {
+    return Walk(expr->GetValue());
+  }
+
   auto VisitSliceTuple(expr::SliceTupleExpr* expr) -> VisitResult override {
     return Walk(expr->GetValue());
   }
@@ -291,6 +295,18 @@ class FreeLocals : public expr::ExprVisitor {
     }
 
     return true;
+  }
+
+  auto VisitBenchmarkLoop(expr::BenchmarkLoopExpr* expr) -> VisitResult override {
+    return Walk(expr->GetBody()) && Walk(expr->GetState());
+  }
+
+  auto VisitBenchmarkTimer(expr::BenchmarkTimerExpr* expr) -> VisitResult override {
+    return Walk(expr->GetState());
+  }
+
+  auto VisitBenchmarkKeep(expr::BenchmarkKeepExpr* expr) -> VisitResult override {
+    return Walk(expr->GetValue());
   }
 
   auto VisitTuple(expr::TupleExpr* expr) -> VisitResult override {

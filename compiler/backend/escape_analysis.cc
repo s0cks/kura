@@ -167,6 +167,14 @@ class Analyzer {
       return Follow(result);
     if (user->AsBinaryOp() || user->AsUnaryOp())
       return nullptr;
+    if (const auto cast = user->AsCast()) {
+      const TypeId to = cast->GetToType();
+      if (to == BuiltinTypes::kStringType || to == BuiltinTypes::kBoolType || to == BuiltinTypes::kIntType ||
+          to == BuiltinTypes::kFloatType)
+        return nullptr;
+
+      return Follow(result);
+    }
     if (const auto l = user->AsLoadIndex())
       return is(l->GetInstance()) ? Follow(result) : nullptr;
     if (const auto l = user->AsLoadProperty())

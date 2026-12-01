@@ -268,44 +268,6 @@ inline auto Vec3::New(const float x, const float y, const float z) -> Vec3* {
 inline auto Rect::New(const float x, const float y, const float width, const float height) -> Rect* {
   return New(geom::Rect{x, y, width, height});
 }
-
-//
-//  private:
-// #define FOR_EACH_BUILTIN_COLOR(V) \
-//   V(Red)                          \
-//   V(Blue)                         \
-//   V(Green)                        \
-//   V(White)                        \
-//   V(Black)                        \
-//   V(Purple)                       \
-//   V(DarkPurple)                   \
-//   V(BrightPurple)                 \
-//   V(Gray)                         \
-//   V(LightGray)                    \
-//   V(DarkGray)                     \
-//   V(SlateGray)
-//
-// #define DECLARE_BUILTIN_COLOR(Name) static Color* k##Name;
-//
-//   FOR_EACH_BUILTIN_COLOR(DECLARE_BUILTIN_COLOR)
-// #undef DECLARE_BUILTIN_COLOR
-//
-//  public:
-//   static auto Parse(const std::string rhs) -> Color*;
-//
-//   static inline auto New(const uint8_t red, const uint8_t green, const uint8_t blue, const uint8_t alpha = 255)
-//       -> Color* {
-//     return new Color(red, blue, green, alpha);
-//   }
-//
-// #define DEFINE_COLOR_GETTER(Name)       \
-//   static inline auto Name() -> Color* { \
-//     return k##Name;                     \
-//   }
-//
-//   FOR_EACH_BUILTIN_COLOR(DEFINE_COLOR_GETTER)
-// #undef DEFINE_COLOR_GETTER
-// };
 }  // namespace kura
 
 #endif  // KURA_OBJECT_H

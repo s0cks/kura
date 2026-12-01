@@ -10,6 +10,10 @@
 #include "compiler/frontend/syntax/token.h"
 
 namespace kura::syntax {
+static inline auto IsCastTarget(const std::string_view rhs) -> bool {
+  return rhs == "String" || rhs == "Int" || rhs == "Float" || rhs == "Bool";
+}
+
 // Everything the front end knows about one source file. Owns the text, the
 // tokens, the comments, every AST node and every diagnostic, so a SyntaxTree
 // can be handed around (to the ExprBuilder, to the LSP, across CGo) as a unit.

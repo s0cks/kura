@@ -1,5 +1,7 @@
 #include "frontend/builtins.h"
 
+#include "frontend/type_expr.h"
+
 namespace kura {
 namespace {
 using namespace expr;
@@ -11,11 +13,15 @@ auto Named(const std::string& name) -> TypeExpr* {
 auto Build() -> std::vector<TypeDecl*> {
   const auto size = new TypeDecl(
       "Size", {}, new RecordTypeExpr({{"width", Named("Float"), false}, {"height", Named("Float"), false}}));
-  const auto messages =
-      new TypeDecl("SystemMessage", {},
-                   new UnionTypeExpr({new VariantTypeExpr("Resized", Named("Size")),
-                                      new VariantTypeExpr("Focused", Named("Bool"))}));
-  return {size, messages};
+  const auto messages = new TypeDecl("SystemMessage", {},
+                                     new UnionTypeExpr({new VariantTypeExpr("Resized", Named("Size")),
+                                                        new VariantTypeExpr("Focused", Named("Bool"))}));
+  const auto benchmarkState = new expr::TypeDecl("BenchmarkState", {},
+                                                 new expr::RecordTypeExpr({
+                                                     {"iterations", new expr::NamedTypeExpr("Int"), /*optional=*/false},
+                                                 }),
+                                                 {});
+  return {size, messages, benchmarkState};
 }
 }  // namespace
 

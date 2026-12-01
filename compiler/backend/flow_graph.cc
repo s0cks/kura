@@ -124,6 +124,19 @@ auto FlowGraph::FoldConstantStrings() -> bool {
       for (Instruction* instr = block->GetNext(); instr != nullptr;) {
         Instruction* next = instr->GetNext();
 
+        if (const auto cast = instr->AsCast(); cast && cast->GetToType() == BuiltinTypes::kStringType) {
+          Definition* operand = cast->GetValue()->GetDefinition();
+          if (const auto c = operand ? operand->AsConstant() : nullptr) {
+            if (auto str = StringifyConstantObject(c->GetValue())) {
+              auto* new_const = ConstantInstr::New(String::New(*str));
+              ReplaceAllUsesWith(cast, new_const);
+              Replace(cast, new_const);
+              changed = true;
+              any_changed = true;
+            }
+          }
+        }
+
         // 1. Fold UnaryOp(Stringify, Constant) -> Constant(String)
         if (const auto unary = instr->AsUnaryOp(); unary && unary->GetOp() == UnaryOp::kStringify) {
           Definition* operand = unary->GetInputAt(0)->GetDefinition();
@@ -137,6 +150,7 @@ auto FlowGraph::FoldConstantStrings() -> bool {
             }
           }
         }
+
         // 2. Fold BinaryOp(Add, ...) on Strings
         else if (const auto bin = instr->AsBinaryOp(); bin && bin->GetOp() == BinaryOp::kAdd) {
           Definition* lhs = bin->GetInputAt(0)->GetDefinition();

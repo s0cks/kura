@@ -24,6 +24,10 @@ class EffectVisitor : public expr::ExprVisitor {
 
   virtual void ReturnValue(Value* value) {}
 
+  inline void ReturnNone() {
+    return ReturnValue(NoneValue());
+  }
+
   auto CoerceToBool(Value* rhs) -> Value*;
   void ReturnDefinition(Definition* defn);
   auto Eval(expr::Expr* expr) -> Value*;
@@ -42,6 +46,10 @@ class EffectVisitor : public expr::ExprVisitor {
 
   inline auto NoneValue() -> Value* {
     return Bind(ConstantInstr::New(::kura::None::Get()));
+  }
+
+  inline void ReturnCast(const TypeId from, const TypeId to, Value* value) {
+    return ReturnDefinition(CastInstr::New(from, to, value));
   }
 
   auto LowerPattern(expr::PatternExpr* pattern, Value* subject, TargetEntryInstr* fail, bool* irrefutable) -> bool;

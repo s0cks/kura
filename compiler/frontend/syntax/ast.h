@@ -30,6 +30,7 @@ namespace kura::syntax {
   V(Field)               \
   V(TypeDecl)            \
   V(TestDecl)            \
+  V(BenchmarkDecl)       \
   V(FnDecl)              \
   V(ExternDecl)          \
   V(UseDecl)             \
@@ -81,6 +82,7 @@ namespace kura::syntax {
   V(WhenExpr)            \
   V(Index)               \
   V(PipeBack)            \
+  V(Cast)                \
   V(RecordUpdate)        \
   V(UpdateEntry)         \
   V(SetRule)             \
@@ -306,6 +308,19 @@ struct FnDecl : Node {
     detail::VisitAll(fn, params);
     detail::Visit(fn, result);
     detail::VisitAll(fn, set_rules);
+    detail::Visit(fn, body);
+  }
+};
+
+struct BenchmarkDecl : Node {
+  DEFINE_NODE(BenchmarkDecl);
+  std::vector<Node*> directives{};
+  std::string name{};
+  Node* param = nullptr;
+  Node* body = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, param);
     detail::Visit(fn, body);
   }
 };
@@ -828,6 +843,16 @@ struct Binary : Node {
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, lhs);
     detail::Visit(fn, rhs);
+  }
+};
+
+struct Cast : Node {
+  DEFINE_NODE(Cast);
+  Name target{};
+  Node* value = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, value);
   }
 };
 

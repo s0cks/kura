@@ -22,6 +22,7 @@ target_sources(kura-compiler
          runtime_input.cc
          runtime_test.cc
          runtime_tracy.cc
+         runtime_benchmark.cc
          runtime_view.cc
          runtime_layout.cc
          session.cc

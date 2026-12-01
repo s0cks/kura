@@ -465,4 +465,37 @@ auto SliceTupleInstr::ToString() const -> std::string {
   ss << ")";
   return ss.str();
 }
+
+auto BenchmarkKeepInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "BenchmarkKeep(";
+  ss << "value=" << Name(GetValue());
+  ss << ")";
+  return ss.str();
+}
+
+auto BenchmarkTimerInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "BenchmarkTimer(";
+  ss << "state=" << Name(GetState()) << ", ";
+  ss << "pause=" << IsPause();
+  ss << ")";
+  return ss.str();
+}
+
+auto BenchmarkStartInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "BenchmarkKeep(";
+  ss << "state=" << Name(GetState());
+  ss << ")";
+  return ss.str();
+}
+
+auto BenchmarkStopInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "BenchmarkStop(";
+  ss << "state=" << Name(GetState());
+  ss << ")";
+  return ss.str();
+}
 }  // namespace kura

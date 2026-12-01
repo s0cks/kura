@@ -6,9 +6,10 @@
 
 #include "frontend/c_decl.h"
 #include "frontend/expr.h"
-#include "function.h"
-#include "test_suite.h"
-#include "view.h"
+#include "runtime/benchmark.h"
+#include "runtime/function.h"
+#include "runtime/test_suite.h"
+#include "runtime/view.h"
 
 namespace kura {
 namespace expr {
@@ -22,6 +23,7 @@ struct Module {
   std::vector<expr::TypeDecl*> types{};
   std::vector<expr::UseDecl*> uses{};
   std::vector<TestCase> tests{};
+  std::vector<Benchmark> benchmarks{};
   // Top-level `let` / redefinition, in source order.
   std::vector<expr::StoreLocalExpr*> bindings{};
   View* view = nullptr;

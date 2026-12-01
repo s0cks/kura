@@ -526,6 +526,43 @@ class Generator {
                    Convert(b, tb, CompileType::Any())});
   }
 
+  LOWER_FN(BenchmarkKeep) {
+    Value* v = instr->GetValue();
+    CompileType* ty = Type(v);
+    llvm::Value* val = Val(v);
+    if (val == nullptr || val->getType()->isVoidTy() || RepOf(ty) == Rep::kNone)
+      return;
+
+    // Empty side-effecting inline assembly prevents LLVM DCE & GVN from
+    // eliminating the producer of `val`, with zero runtime overhead.
+    // For struct values (`{i64, i64}` tagged values), spill to a stack slot
+    // and pass the pointer so inline asm register constraints always succeed.
+    llvm::Value* operand = val;
+    if (val->getType()->isStructTy()) {
+      llvm::Value* slot = EntryAlloca(val->getType());
+      b_.CreateStore(val, slot);
+      operand = slot;
+    }
+    auto* fn_ty = llvm::FunctionType::get(void_ty_, {operand->getType()}, false);
+    auto* asm_fn = llvm::InlineAsm::get(fn_ty, "", "r,~{memory}", /*hasSideEffects=*/true);
+    b_.CreateCall(asm_fn, {operand});
+  }
+
+  LOWER_FN(BenchmarkStart) {
+    llvm::Value* state = ObjectPtr(Val(instr->GetState()), Type(instr->GetState()));
+    CallRt("kura_rt_bench_start", void_ty_, {state});
+  }
+
+  LOWER_FN(BenchmarkStop) {
+    llvm::Value* state = ObjectPtr(Val(instr->GetState()), Type(instr->GetState()));
+    CallRt("kura_rt_bench_stop", void_ty_, {state});
+  }
+
+  LOWER_FN(BenchmarkTimer) {
+    llvm::Value* state = ObjectPtr(Val(instr->GetState()), Type(instr->GetState()));
+    CallRt(instr->IsPause() ? "kura_rt_bench_pause" : "kura_rt_bench_resume", void_ty_, {state});
+  }
+
   LOWER_FN(SliceTuple) {
     CompileType* dst_ty = instr->GetCompileType();
     const uint64_t sub_count = dst_ty->GetMembers().size();
@@ -560,12 +597,102 @@ class Generator {
       if (src_ty->IsNone() || src_ty->IsNever())
         return Define(instr, b_.getInt1(false), CompileType::Bool());
 
+      if (src_ty->IsInt())
+        return Define(instr, b_.CreateICmpNE(val, b_.getInt64(0), "cast.i2b"), CompileType::Bool());
+
+      if (IsFloatLike(src_ty))
+        return Define(instr, b_.CreateFCmpONE(val, llvm::ConstantFP::get(f64_, 0.0), "cast.f2b"), CompileType::Bool());
+
       if (RepOf(src_ty) == Rep::kTagged) {
         llvm::Value* is_some = b_.CreateICmpNE(TagOfValue(val), b_.getInt64(rt::kTagNone), "cast.not_none");
         return Define(instr, is_some, CompileType::Bool());
       }
 
       return Define(instr, b_.getInt1(true), CompileType::Bool());
+    }
+
+    if (to == BuiltinTypes::kStringType) {
+      if (src_ty->IsString())
+        return Define(instr, val, CompileType::String());
+      if (src_ty->IsInt())
+        return Define(instr, CallRt("kura_rt_int_to_string", ptr_ty_, {val}), CompileType::String());
+      if (src_ty->IsFloat())
+        return Define(instr, CallRt("kura_rt_float_to_string", ptr_ty_, {val}), CompileType::String());
+
+      llvm::Value* tagged = Convert(val, src_ty, CompileType::Any());
+      llvm::Value* res_tagged =
+          CallRt("kura_rt_unop", value_ty_, {b_.getInt64(static_cast<uint64_t>(UnaryOp::kStringify)), tagged});
+      llvm::Value* str_ptr = Convert(res_tagged, CompileType::Any(), CompileType::String());
+      return Define(instr, str_ptr, CompileType::String());
+    }
+
+    if (to == BuiltinTypes::kFloatType) {
+      if (IsFloatLike(src_ty))
+        return Define(instr, val, CompileType::Float());
+      if (src_ty->IsInt())
+        return Define(instr, b_.CreateSIToFP(val, f64_, "cast.i2f"), CompileType::Float());
+      if (src_ty->IsBool())
+        return Define(instr, b_.CreateUIToFP(val, f64_, "cast.b2f"), CompileType::Float());
+      if (src_ty->IsString())
+        return Define(instr, CallRt("kura_rt_string_to_float", f64_, {val}), CompileType::Float());
+      if (RepOf(src_ty) == Rep::kTagged) {
+        llvm::Function* fn = b_.GetInsertBlock()->getParent();
+        auto* int_bb = llvm::BasicBlock::Create(ctx_, "cast.f64.from_int", fn);
+        auto* flt_bb = llvm::BasicBlock::Create(ctx_, "cast.f64.from_flt", fn);
+        auto* merge_bb = llvm::BasicBlock::Create(ctx_, "cast.f64.done", fn);
+
+        llvm::Value* is_int = b_.CreateICmpEQ(TagOfValue(val), b_.getInt64(rt::kTagInt));
+        b_.CreateCondBr(is_int, int_bb, flt_bb);
+
+        b_.SetInsertPoint(int_bb);
+        llvm::Value* from_i = b_.CreateSIToFP(BitsOfValue(val), f64_);
+        b_.CreateBr(merge_bb);
+
+        b_.SetInsertPoint(flt_bb);
+        llvm::Value* from_f = Convert(val, CompileType::Any(), CompileType::Float());
+        b_.CreateBr(merge_bb);
+
+        b_.SetInsertPoint(merge_bb);
+        llvm::PHINode* phi = b_.CreatePHI(f64_, 2);
+        phi->addIncoming(from_i, int_bb);
+        phi->addIncoming(from_f, flt_bb);
+        return Define(instr, phi, CompileType::Float());
+      }
+    }
+
+    if (to == BuiltinTypes::kIntType) {
+      if (src_ty->IsInt())
+        return Define(instr, val, CompileType::Int());
+      if (IsFloatLike(src_ty))
+        return Define(instr, b_.CreateFPToSI(val, i64_, "cast.f2i"), CompileType::Int());
+      if (src_ty->IsBool())
+        return Define(instr, b_.CreateZExt(val, i64_, "cast.b2i"), CompileType::Int());
+      if (src_ty->IsString())
+        return Define(instr, CallRt("kura_rt_string_to_int", i64_, {val}), CompileType::Int());
+      if (RepOf(src_ty) == Rep::kTagged) {
+        llvm::Function* fn = b_.GetInsertBlock()->getParent();
+        auto* flt_bb = llvm::BasicBlock::Create(ctx_, "cast.i64.from_flt", fn);
+        auto* int_bb = llvm::BasicBlock::Create(ctx_, "cast.i64.from_int", fn);
+        auto* merge_bb = llvm::BasicBlock::Create(ctx_, "cast.i64.done", fn);
+
+        llvm::Value* is_flt = b_.CreateICmpEQ(TagOfValue(val), b_.getInt64(rt::kTagFloat));
+        b_.CreateCondBr(is_flt, flt_bb, int_bb);
+
+        b_.SetInsertPoint(flt_bb);
+        llvm::Value* f_val = b_.CreateBitCast(BitsOfValue(val), f64_);
+        llvm::Value* from_f = b_.CreateFPToSI(f_val, i64_);
+        b_.CreateBr(merge_bb);
+
+        b_.SetInsertPoint(int_bb);
+        llvm::Value* from_i = Convert(val, CompileType::Any(), CompileType::Int());
+        b_.CreateBr(merge_bb);
+
+        b_.SetInsertPoint(merge_bb);
+        llvm::PHINode* phi = b_.CreatePHI(i64_, 2);
+        phi->addIncoming(from_f, flt_bb);
+        phi->addIncoming(from_i, int_bb);
+        return Define(instr, phi, CompileType::Int());
+      }
     }
 
     CompileType* dst_ty = instr->GetCompileType() ? instr->GetCompileType() : CompileType::Any();
@@ -2049,6 +2176,10 @@ class Generator {
     CHECK(Assert);
     CHECK(NewTuple);
     CHECK(SliceTuple);
+    CHECK(BenchmarkKeep);
+    CHECK(BenchmarkTimer);
+    CHECK(BenchmarkStart);
+    CHECK(BenchmarkStop);
 
 #undef CHECK
 
@@ -3071,6 +3202,51 @@ class Generator {
     b_.CreateRetVoid();
   }
 
+  void DefineRunBenchmarks(Module* kura_module) {
+    auto* i32_ty = llvm::Type::getInt32Ty(ctx_);
+    // fn kura_run_benchmarks(filter: const char*) -> i64 (or void)
+    auto* fn_ty = llvm::FunctionType::get(i64_, {ptr_ty_}, false);
+    const auto run =
+        llvm::Function::Create(fn_ty, llvm::GlobalValue::ExternalLinkage, "kura_run_benchmarks", module_.get());
+
+    llvm::Value* filter_arg = run->getArg(0);  // const char* filter (nullable)
+    b_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", run));
+
+    const auto& benchmarks = kura_module->benchmarks;
+    CallRt("kura_rt_bench_suite_begin", void_ty_, {b_.getInt64(benchmarks.size()), filter_arg});
+
+    for (size_t idx = 0; idx < benchmarks.size(); idx++) {
+      const auto& bench = benchmarks[idx];
+      llvm::Value* name_ptr = NameConstant(bench.name);
+
+      auto* run_bb = llvm::BasicBlock::Create(ctx_, "bench.run." + std::to_string(idx), run);
+      auto* next_bb = llvm::BasicBlock::Create(ctx_, "bench.next." + std::to_string(idx), run);
+
+      llvm::Value* matches = CallRt("kura_rt_test_matches", i1_, {name_ptr, filter_arg});
+      b_.CreateCondBr(matches, run_bb, next_bb);
+
+      b_.SetInsertPoint(run_bb);
+      CallRt("kura_rt_bench_begin", void_ty_, {name_ptr, llvm::ConstantInt::get(i32_ty, bench.flags)});
+
+      if ((bench.flags & AllBenchmarkFlags::kSkipBenchmark) == 0) {
+        const auto graph = graphs_->GetGraphFor(bench.fn);
+        if (graph && natives_.contains(graph)) {
+          // Passes the native benchmark fn `void (*)(RecordObj* state)` to the C runtime runner,
+          // which handles warmup, iteration auto-scaling, and sample collection.
+          CallRt("kura_rt_bench_invoke", void_ty_, {natives_[graph]});
+        }
+      }
+
+      CallRt("kura_rt_bench_end", void_ty_, {});
+      b_.CreateBr(next_bb);
+
+      b_.SetInsertPoint(next_bb);
+    }
+
+    llvm::Value* status = CallRt("kura_rt_bench_suite_end", i64_, {});
+    b_.CreateRet(status);
+  }
+
   void DefineRunTests(Module* kura_module) {
     auto* i32_ty = llvm::Type::getInt32Ty(ctx_);
     auto* fn_ty = llvm::FunctionType::get(i64_, {ptr_ty_, i1_}, false);
@@ -3149,6 +3325,7 @@ class Generator {
     }
     DefineInit();
     DefineRunTests(m);
+    DefineRunBenchmarks(m);
 
     if (error_.empty()) {
       std::string problems;

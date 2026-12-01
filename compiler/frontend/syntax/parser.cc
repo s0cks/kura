@@ -123,8 +123,8 @@ const auto kExpressionStart = K::Set({
 });
 
 // Where parsing of a top level item can safely start again.
-const auto kItemStart =
-    K::Set({K::kLet, K::kMount, K::kTest, K::kFn, K::kType, K::kUse, K::kExtern, K::kDirective, K::kStaticAssert});
+const auto kItemStart = K::Set({K::kLet, K::kMount, K::kTest, K::kBenchmark, K::kFn, K::kType, K::kUse, K::kExtern,
+                                K::kDirective, K::kStaticAssert});
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
 const auto kPatternStart =
@@ -1462,6 +1462,13 @@ class TreeBuilder {
                call != nullptr && !call->optional && (IsNameChain(call->callee) || call->callee->Is<Paren>())) {
       node->callee = call->callee;
       node->args = call->args;
+    } else if (auto* cast = stage->As<Cast>()) {
+      if (!cast->value->Is<Error>()) {
+        Report(DiagnosticCodes::kPipeTargetNotCall, stage->span, "the right side of `|>` already has an argument",
+               "remove this argument or use `_`")
+            .WithLabel(pipe.span, "this pipes the value on its left into the cast");
+      }
+      node->stage = cast;
     } else {
       if (!stage->Is<Error>()) {
         if (IsNameChain(stage)) {
@@ -2198,9 +2205,37 @@ class TreeBuilder {
         return ref;
       }
       case K::kUpperIdent: {
+        const auto name_text = Text(token.span);
+        if (IsCastTarget(name_text) && PeekKind(1) == K::kLParen) {
+          Next();                    // consume target type name (`String`, `Int`, `Float`, `Bool`)
+          const auto open = Next();  // consume `(`
+          auto* cast = New<Cast>(begin);
+          cast->target = MakeName(token.span, name_text);
+
+          FlagScope no_guard(in_guard_, false);
+          FlagScope no_condition(no_brace_pattern_, false);
+          if (Is(K::kRParen)) {
+            if (pipe_depth_ == 0) {
+              ReportHere(DiagnosticCodes::kUnexpectedToken, "`" + name_text + "()` requires 1 argument",
+                         "expected an expression here");
+            }
+            cast->value = NewMissing();
+          } else {
+            cast->value = ParseExpression();
+            if (Is(K::kComma)) {
+              ReportHere(DiagnosticCodes::kUnexpectedToken, "`" + name_text + "()` takes only 1 argument",
+                         "unexpected extra argument");
+              SkipUntil(K::Set({K::kRParen}));
+            }
+          }
+          ExpectClosing(K::kRParen, open.span);
+          cast->span = SpanFrom(begin);
+          return cast;
+        }
+
         Next();
         auto* ref = New<VariantRef>(begin);
-        ref->name = MakeName(token.span, Text(token.span));
+        ref->name = MakeName(token.span, name_text);
         return ref;
       }
       case K::kLBrack:
@@ -2543,6 +2578,46 @@ class TreeBuilder {
     }
   }
 
+  auto ParseBenchmarkDecl(std::vector<Node*> directives) -> Node* {
+    const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
+    auto* decl = BenchmarkDecl::New(Span(begin, begin));
+    decl->directives = std::move(directives);
+    const auto bench_token = Next();  // `bench`
+
+    if (Is(K::kString)) {
+      const auto name = Next();
+      if (HasInterpolation(source_.GetText(name.span)))
+        ReportInterpolationNotAllowed(name, "as a benchmark name");
+      decl->name = Unescape(source_.GetText(name.span));
+    } else {
+      ReportHere(DiagnosticCodes::kBenchmarkWithoutName, "`bench` needs a name in quotes, found " + Found(Peek()),
+                 "expected a string like \"my bench\" here")
+          .WithLabel(bench_token.span, "in this `bench`");
+    }
+
+    if (Is(K::kLParen)) {
+      const auto open = Next();
+      if (!Is(K::kRParen)) {
+        const auto p_begin = Here();
+        auto* param = Param::New(Span(p_begin, p_begin));
+        param->name = ParseName("a benchmark state parameter name");
+        if (Accept(K::kColon)) {
+          param->type = ParseTypeExpr();
+        } else {
+          // Optional convenience: default to BenchState if `: BenchState` is omitted
+          param->type = nullptr;
+        }
+        param->span = SpanFrom(p_begin);
+        decl->param = param;
+      }
+      ExpectClosing(K::kRParen, open.span);
+    }
+
+    decl->body = ParseBlock(/*allow_set_rules=*/false, /*allow_assert=*/false);
+    decl->span = SpanFrom(begin);
+    return decl;
+  }
+
   auto ParseTestDecl(std::vector<Node*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = TestDecl::New(Span(begin, begin));
@@ -2715,6 +2790,8 @@ class TreeBuilder {
         return ParseFnDecl(std::move(directives));
       case K::kTest:
         return ParseTestDecl(std::move(directives));
+      case K::kBenchmark:
+        return ParseBenchmarkDecl(std::move(directives));
       case K::kExtern:
         return ParseExternDecl(std::move(directives));
       case K::kUse:

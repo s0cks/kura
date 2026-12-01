@@ -22,6 +22,31 @@
 #include "property.h"
 
 namespace kura {
+static inline auto CompileTypeToTypeId(CompileType* rhs) -> TypeId {
+  switch (rhs->GetKind()) {
+#define DEFINE_CASE(Name)    \
+  case CompileType::k##Name: \
+    return BuiltinTypes::k##Name##Type;
+
+    DEFINE_CASE(Any);
+    DEFINE_CASE(String);
+    DEFINE_CASE(None);
+    DEFINE_CASE(Float);
+    DEFINE_CASE(Int);
+    DEFINE_CASE(Bool);
+    DEFINE_CASE(Number);
+    DEFINE_CASE(Tuple);
+    DEFINE_CASE(Seq);
+    DEFINE_CASE(Record);
+    DEFINE_CASE(Vec2);
+    DEFINE_CASE(Vec3);
+    DEFINE_CASE(Rect);
+#undef DEFINE_CASE
+    default:
+      return BuiltinTypes::kInvalidType;
+  }
+}
+
 namespace {
 using Params = std::unordered_map<std::string, CompileType*>;
 
@@ -303,7 +328,18 @@ class Analyzer {
     analyzed_.insert(function);
 
     if (sig.declared && function->GetName()->GetValue() != "view") {
-      if (!CompileType::IsAssignable(inferred, sig.declared)) {
+      if (CanImplicitlyCast(inferred, sig.declared)) {
+        for (const auto block : graph->GetReversePostorder()) {
+          for (Instruction* instr = block; instr != nullptr; instr = instr->GetNext()) {
+            if (const auto ret = instr->AsReturn(); ret && ret->HasValue()) {
+              const auto ret_ty = TypeOf(ret->GetValue());
+              if (CanImplicitlyCast(ret_ty, sig.declared)) {
+                InsertImplicitCastBefore(ret, ReturnInstr::kValuePos, ret_ty, sig.declared);
+              }
+            }
+          }
+        }
+      } else if (!CompileType::IsAssignable(inferred, sig.declared)) {
         Error("fn " + std::string(function->GetName()->GetData()) + ": returns " + inferred->ToString() +
               " but is declared to return " + sig.declared->ToString() + GeometryHint(inferred, sig.declared));
       } else if (Lanes(sig.declared) != 0) {
@@ -616,6 +652,16 @@ class Analyzer {
       if (a == b)
         return a;
 
+      if (a->IsInt() && b->IsFloat()) {
+        CoerceIfNeeded(at, BinaryOpInstr::kLeftPos, a, b);
+        return b;
+      }
+
+      if (a->IsFloat() && b->IsInt()) {
+        CoerceIfNeeded(at, BinaryOpInstr::kRightPos, b, a);
+        return a;
+      }
+
       if (a->IsNumber() || b->IsNumber())
         return CompileType::Number();
 
@@ -803,6 +849,34 @@ class Analyzer {
 
   auto PropertyName(Property* property) -> std::string {
     return std::string(property->GetPropertyName()->GetData());
+  }
+
+  static auto CanImplicitlyCast(CompileType* from, CompileType* to) -> bool {
+    if (!from || !to || from == to || from->IsNever())
+      return false;
+
+    if (from->IsInt() && to->IsFloat())
+      return true;
+
+    return false;
+  }
+
+  void CoerceIfNeeded(Instruction* user, uint64_t input_idx, CompileType* from, CompileType* to) {
+    if (!stack_.empty() && stack_.back()->report && CanImplicitlyCast(from, to)) {
+      InsertImplicitCastBefore(user, input_idx, from, to);
+    }
+  }
+
+  void InsertImplicitCastBefore(Instruction* user, uint64_t input_idx, CompileType* from, CompileType* to) {
+    Value* orig = user->GetInputAt(input_idx);
+    auto* cast = CastInstr::New(CompileTypeToTypeId(from), CompileTypeToTypeId(to), orig);
+    cast->SetCompileType(to);
+
+    Instruction* prev = user->GetPrevious();
+    Instruction::Link(prev, cast);
+    Instruction::Link(cast, user);
+
+    user->SetInputAt(input_idx, Value::New(cast));
   }
 
   auto LoadPropertyType(Instruction* at, Value* instance, Property* property, const bool safe) -> CompileType* {
@@ -1019,7 +1093,9 @@ class Analyzer {
       }
 
       const auto arg = TypeOf(args[idx]);
-      if (!CompileType::IsAssignable(arg, params[idx])) {
+      if (CanImplicitlyCast(arg, params[idx])) {
+        CoerceIfNeeded(call, idx + 1, arg, params[idx]);
+      } else if (!CompileType::IsAssignable(arg, params[idx])) {
         Report(call, "argument " + std::to_string(idx + 1) + " is " + arg->ToString() + " but " +
                          params[idx]->ToString() + " is expected" + GeometryHint(arg, params[idx]));
       } else if (const auto problem = ShapeProblem(args[idx], params[idx]); !problem.empty()) {
@@ -1047,17 +1123,38 @@ class Analyzer {
       return Set(ret, type);
     }
 
+    if (const auto keep = instr->AsBenchmarkKeep()) {
+      TypeOf(keep->GetValue());
+      return false;
+    }
+
+    if (const auto timer = instr->AsBenchmarkTimer()) {
+      const auto state = TypeOf(timer->GetState());
+      const auto expected = decls_.contains("BenchmarkState")
+                              ? Resolve(decls_["BenchmarkState"]->GetDefinition(), {}, "BenchmarkState")
+                              : CompileType::Any();
+      if (!CompileType::IsAssignable(state, expected))
+        Report(instr, "`pause`/`resume` requires a `BenchmarkState`, not " + state->ToString());
+      return false;
+    }
+
+    if (instr->IsBenchmarkStart() || instr->IsBenchmarkStop())
+      return false;
+
     if (const auto store = instr->AsStoreLocal()) {
       const auto type = TypeOf(store->GetValue());
       auto declared = type;
       if (const auto it = annotations_.find(store->GetLocal()); it != annotations_.end()) {
         declared = Resolve(it->second, {}, "let " + std::string(store->GetLocal()->GetName()->GetData()));
-        if (!CompileType::IsAssignable(type, declared))
+        if (CanImplicitlyCast(type, declared)) {
+          CoerceIfNeeded(store, StoreLocalInstr::kValuePos, type, declared);
+        } else if (!CompileType::IsAssignable(type, declared)) {
           Report(instr, "`" + std::string(store->GetLocal()->GetName()->GetData()) + "` is declared " +
                             declared->ToString() + " but its value is " + type->ToString() +
                             GeometryHint(type, declared));
-        else if (const auto problem = ShapeProblem(store->GetValue(), declared); !problem.empty())
+        } else if (const auto problem = ShapeProblem(store->GetValue(), declared); !problem.empty()) {
           Report(instr, "`" + std::string(store->GetLocal()->GetName()->GetData()) + "`: " + problem);
+        }
       }
 
       const auto before = globals_.find(store->GetLocal());
@@ -1226,10 +1323,28 @@ class Analyzer {
       if (src->IsNever())
         return Set(def, CompileType::Never());
 
-      if (c->GetToType() == kBoolType)
-        return Set(def, CompileType::Bool());
+      c->SetFromType(CompileTypeToTypeId(src));
 
-      return Set(def, CompileType::Any());
+      switch (c->GetToType()) {
+        case BuiltinTypes::kStringType:
+          return Set(def, CompileType::String());
+
+        case BuiltinTypes::kBoolType:
+          return Set(def, CompileType::Bool());
+
+        case BuiltinTypes::kIntType:
+          if (!(src->IsNumeric() || src->IsBool() || src->IsString() || src->IsAny()))
+            Report(instr, std::format("can't cast {} to Int", src->ToString()));
+          return Set(def, CompileType::Int());
+
+        case BuiltinTypes::kFloatType:
+          if (!(src->IsNumeric() || src->IsBool() || src->IsString() || src->IsAny()))
+            Report(def, std::format("can't cast {} to Float", src->ToString()));
+          return Set(def, CompileType::Float());
+
+        default:
+          return Set(def, CompileType::Any());
+      }
     }
 
     if (instr->IsNewNode())

@@ -291,7 +291,18 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_test_end)             \
   V(kura_rt_test_suite_end)       \
   V(kura_rt_test_matches)         \
-  V(kura_rt_test_invoke)
+  V(kura_rt_test_invoke)          \
+  V(kura_rt_bench_suite_begin)    \
+  V(kura_rt_bench_begin)          \
+  V(kura_rt_bench_start)          \
+  V(kura_rt_bench_pause)          \
+  V(kura_rt_bench_resume)         \
+  V(kura_rt_bench_stop)           \
+  V(kura_rt_bench_invoke)         \
+  V(kura_rt_bench_end)            \
+  V(kura_rt_bench_suite_end)      \
+  V(kura_rt_string_to_int)        \
+  V(kura_rt_string_to_float)
 // clang-format on
 
 extern "C" {
@@ -328,6 +339,9 @@ int64_t kura_rt_len(void* object);
 void kura_rt_store_index(void* object, int64_t index, uint64_t tag, uint64_t bits);
 void kura_rt_destroy(void* ptr);
 void* kura_rt_record_clone(void* src_ptr);
+
+int64_t kura_rt_string_to_int(void* ptr);
+double kura_rt_string_to_float(void* ptr);
 
 void kura_rt_set_source(const kura::syntax::SourceFile* source);
 
@@ -500,6 +514,16 @@ void kura_rt_test_end();
 bool kura_rt_test_matches(const char* name, const char* filter);
 uint64_t kura_rt_test_suite_end();
 void kura_rt_test_invoke(void (*fn)(void));
+
+void kura_rt_bench_suite_begin(uint64_t total, const char* filter);
+void kura_rt_bench_begin(const char* name, uint32_t flags);
+void kura_rt_bench_start(void* state);
+void kura_rt_bench_pause(void* state);
+void kura_rt_bench_resume(void* state);
+void kura_rt_bench_stop(void* state);
+void kura_rt_bench_invoke(uint8_t (*bench_fn)(void*));
+void kura_rt_bench_end();
+uint64_t kura_rt_bench_suite_end();
 
 void* kura_rt_int_to_string(const int64_t value);
 void* kura_rt_float_to_string(const double value);

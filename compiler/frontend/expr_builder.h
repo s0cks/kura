@@ -73,6 +73,7 @@ class ModuleBuilder {
 
  private:
   bool include_tests_ = false;
+  bool include_benchmarks_ = false;
   LocalScope* scope_;
 
   inline auto PushScope() -> LocalScope* {
@@ -90,9 +91,10 @@ class ModuleBuilder {
   }
 
  public:
-  explicit ModuleBuilder(LocalScope* scope, const bool include_tests = false) :
+  explicit ModuleBuilder(LocalScope* scope, const bool include_tests = false, const bool include_benchmarks = false) :
     scope_(scope),
-    include_tests_(include_tests) {}
+    include_tests_(include_tests),
+    include_benchmarks_(include_benchmarks) {}
   ~ModuleBuilder() = default;
 
   auto GetScope() const -> LocalScope* {
@@ -162,10 +164,17 @@ class ExprBuilder {
   std::string_view current_function_name_{};
   uint32_t pipe_count_ = 0;
   bool include_tests_ = false;
+  bool include_benchmarks_ = false;
   bool in_test_ = false;
+  bool in_benchmark_ = false;
+  bool saw_benchmark_loop_ = false;
+  LocalVariable* active_benchmark_state_ = nullptr;
+  uint32_t active_benchmark_flags_ = 0;
   uint32_t active_test_flags_ = 0;
   uint32_t num_tests_ = 0;
+  uint32_t num_benchmarks_ = 0;
 
+  auto BuildBenchmarkBuiltin(const syntax::Node* where, const std::string& name, ExprList args) -> Expr*;
   auto ResolveBuiltin(const Span& where, const std::string& name) -> Expr*;
 
   [[noreturn]] void Error(const Span& where, const std::string& message) const;

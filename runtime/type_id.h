@@ -29,9 +29,11 @@ using TypeId = uint64_t;
 // clang-format off
 enum BuiltinTypes : TypeId {
   kInvalidType = 0,
+  kAnyType,
 #define DEFINE_TYPE(Name) k##Name##Type,
   FOR_EACH_TYPE(DEFINE_TYPE)
 #undef DEFINE_TYPE
+  kTupleType,
   kTotalNumberOfBuiltinTypes,
 };
 // clang-format on

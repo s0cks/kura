@@ -1364,6 +1364,41 @@ void kura_rt_color_unbox(const void* color_obj, const uint64_t target_model, flo
   out[3] = converted.a;
 }
 
+int64_t kura_rt_string_to_int(void* ptr) {
+  const auto str = static_cast<StringObj*>(ptr);
+  if (!str)
+    Panic("cannot convert null string to Int");
+  const auto view = str->view();
+  if (view.empty())
+    Panic("cannot convert empty string to Int");
+
+  // Copy to null-terminated buffer (or use std::from_chars)
+  std::string buf(view);
+  char* end = nullptr;
+  errno = 0;
+  const long long val = std::strtoll(buf.c_str(), &end, 10);
+  if (errno == ERANGE || end != buf.c_str() + buf.size())
+    Panic("cannot convert `" + buf + "` to Int");
+  return static_cast<int64_t>(val);
+}
+
+double kura_rt_string_to_float(void* ptr) {
+  const auto str = static_cast<StringObj*>(ptr);
+  if (!str)
+    Panic("cannot convert null string to Float");
+  const auto view = str->view();
+  if (view.empty())
+    Panic("cannot convert empty string to Float");
+
+  std::string buf(view);
+  char* end = nullptr;
+  errno = 0;
+  const double val = std::strtod(buf.c_str(), &end);
+  if (errno == ERANGE || end != buf.c_str() + buf.size())
+    Panic("cannot convert `" + buf + "` to Float");
+  return val;
+}
+
 KuraValue kura_rt_unop(const uint64_t op_code, const uint64_t tag, const uint64_t bits) {
   using kura::UnaryOp;
   switch (static_cast<UnaryOp>(op_code)) {

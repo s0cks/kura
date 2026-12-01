@@ -34,6 +34,7 @@ namespace kura::syntax {
   V(False,  "false")               \
   V(None,   "None")                \
   V(Test, "test")                  \
+  V(Benchmark, "benchmark")        \
   V(Assert, "assert")              \
   V(AssertEq, "assert-eq")         \
   V(AssertNe, "assert-ne")         \

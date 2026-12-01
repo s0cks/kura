@@ -53,11 +53,15 @@ namespace kura::expr {
   V(Call)                \
   V(MathCall)            \
   V(CastColor)           \
+  V(Cast)                \
   V(NewColor)            \
   V(Tuple)               \
   V(TuplePattern)        \
   V(SliceTuple)          \
-  V(Assert)
+  V(Assert)              \
+  V(BenchmarkKeep)       \
+  V(BenchmarkLoop)       \
+  V(BenchmarkTimer)
 
 class Expr;
 // clang-format off
@@ -1647,6 +1651,108 @@ class SliceTupleExpr : public TemplateExpr<1> {
  public:
   static inline auto New(Expr* value, const uint64_t prefix, const uint64_t suffix) -> SliceTupleExpr* {
     return new SliceTupleExpr(value, prefix, suffix);
+  }
+};
+
+class BenchmarkKeepExpr : public TemplateExpr<1> {
+ public:
+  BenchmarkKeepExpr(Expr* value) {
+    SetValue(value);
+  }
+  ~BenchmarkKeepExpr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_EXPR_TYPE(BenchmarkKeep);
+
+ public:
+  static inline auto New(Expr* value) -> BenchmarkKeepExpr* {
+    return new BenchmarkKeepExpr(value);
+  }
+};
+
+class BenchmarkLoopExpr : public TemplateExpr<2> {
+ private:
+  LocalVariable* local_;
+
+ public:
+  BenchmarkLoopExpr(Expr* state, LocalVariable* local, Expr* body) :
+    local_(local) {
+    SetState(state);
+    SetBody(body);
+  }
+  ~BenchmarkLoopExpr() override = default;
+
+  auto GetLocal() const -> LocalVariable* {
+    return local_;
+  }
+
+  inline auto HasLocal() const -> bool {
+    return GetLocal() != nullptr;
+  }
+
+  void SetLocal(LocalVariable* rhs) {
+    local_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(State, 0);
+  HAS_NAMED_INPUT(Body, 1);
+  DECLARE_EXPR_TYPE(BenchmarkLoop);
+
+ public:
+  static inline auto New(Expr* state, LocalVariable* local, Expr* body) -> BenchmarkLoopExpr* {
+    return new BenchmarkLoopExpr(state, local, body);
+  }
+};
+
+class BenchmarkTimerExpr : public TemplateExpr<1> {
+ private:
+  bool pause_;
+
+ public:
+  BenchmarkTimerExpr(Expr* state, bool pause) :
+    pause_(pause) {
+    SetState(state);
+  }
+  ~BenchmarkTimerExpr() override = default;
+
+  auto IsPause() const -> bool {
+    return pause_;
+  }
+
+  HAS_NAMED_INPUT(State, 0);
+  DECLARE_EXPR_TYPE(BenchmarkTimer);
+
+ public:
+  static inline auto New(Expr* state, const bool pause) -> BenchmarkTimerExpr* {
+    return new BenchmarkTimerExpr(state, pause);
+  }
+};
+
+class CastExpr : public TemplateExpr<1> {
+ private:
+  std::string target_{};
+
+ public:
+  CastExpr(std::string target, Expr* value) :
+    target_(std::move(target)) {
+    SetValue(value);
+  }
+  ~CastExpr() override = default;
+
+  auto GetTarget() const -> const std::string& {
+    return target_;
+  }
+
+  void SetTarget(const std::string rhs) {
+    target_ = std::move(rhs);
+  }
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_EXPR_TYPE(Cast);
+
+ public:
+  static inline auto New(std::string target, Expr* value) -> CastExpr* {
+    return new CastExpr(std::move(target), value);
   }
 };
 

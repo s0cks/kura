@@ -6,6 +6,24 @@
 #include "function.h"
 #include "local_scope.h"
 
+namespace {
+static inline auto LookupBuiltinCastTarget(std::string_view name, kura::TypeId* out_type) {
+#define DEFINE_CHECK(Name)                         \
+  if (name == #Name) {                             \
+    *out_type = kura::BuiltinTypes::k##Name##Type; \
+    return true;                                   \
+  }
+
+  DEFINE_CHECK(String);
+  DEFINE_CHECK(Int);
+  DEFINE_CHECK(Float);
+  DEFINE_CHECK(Bool);
+#undef DEFINE_CHECK
+
+  return false;
+}
+}  // namespace
+
 namespace kura {
 auto EffectVisitor::CoerceToBool(Value* val) -> Value* {
   auto* def = val->GetDefinition();
@@ -620,6 +638,94 @@ auto EffectVisitor::VisitNode(expr::NodeExpr* expr) -> VisitResult {
   return true;
 }
 
+auto EffectVisitor::VisitBenchmarkKeep(expr::BenchmarkKeepExpr* expr) -> VisitResult {
+  const auto value = Eval(expr->GetValue());
+  if (!value)
+    return false;
+
+  Emit(BenchmarkKeepInstr::New(value));
+  if (WantsValue())
+    ReturnNone();
+  return true;
+}
+
+auto EffectVisitor::VisitBenchmarkTimer(expr::BenchmarkTimerExpr* expr) -> VisitResult {
+  const auto state = Eval(expr->GetState());
+  if (!state)
+    return false;
+
+  Emit(BenchmarkTimerInstr::New(state, expr->IsPause()));
+  if (WantsValue())
+    ReturnNone();
+  return true;
+}
+
+auto EffectVisitor::VisitCast(expr::CastExpr* expr) -> VisitResult {
+  const auto value = Eval(expr->GetValue());
+  if (!value)
+    return false;
+
+  TypeId target = BuiltinTypes::kInvalidType;
+  const auto& name = expr->GetTarget();
+  if (name == "String")
+    target = BuiltinTypes::kStringType;
+  else if (name == "Int")
+    target = BuiltinTypes::kIntType;
+  else if (name == "Float")
+    target = BuiltinTypes::kFloatType;
+  else if (name == "Bool")
+    target = BuiltinTypes::kBoolType;
+  else
+    return Fail("unknown cast target `" + name + "`");
+
+  ReturnDefinition(CastInstr::New(BuiltinTypes::kAnyType, target, value));
+  return true;
+}
+
+auto EffectVisitor::VisitBenchmarkLoop(expr::BenchmarkLoopExpr* expr) -> VisitResult {
+  const auto state = Eval(expr->GetState());
+  if (!state)
+    return false;
+
+  const auto iter_prop = Property::FindOrCreate(String::New("iterations"), Type::NoneType());
+  const auto count = Bind(LoadPropertyInstr::New(state, iter_prop));
+  const auto zero = Bind(ConstantInstr::New(Int::New(0)));
+
+  Emit(BenchmarkStartInstr::New(state));
+
+  const auto preheader = owner_->block_;
+  const auto header = owner_->NewJoin("bench.header");
+  const auto body = owner_->NewTarget("bench.body");
+  const auto exit = owner_->NewTarget("bench.exit");
+  owner_->Terminate(GotoInstr::New(header));
+
+  owner_->Enter(header);
+  const auto index = header->NewPhi();
+  index->AddIncoming(preheader, zero);
+  const auto idx_val = Bind(index);
+  const auto in_range = Bind(BinaryOpInstr::New(BinaryOp::kLessThan, idx_val, count));
+  owner_->Terminate(BranchInstr::New(in_range, body, exit, nullptr));
+
+  owner_->Enter(body);
+  if (expr->HasLocal())
+    owner_->Define(expr->GetLocal(), index);
+
+  if (!EvalForEffect(expr->GetBody()))
+    return false;
+
+  const auto one = Bind(ConstantInstr::New(Int::New(1)));
+  const auto next = Bind(BinaryOpInstr::New(BinaryOp::kAdd, Value::New(index), one));
+  index->AddIncoming(owner_->block_, next);
+  owner_->Terminate(GotoInstr::New(header));
+
+  owner_->Enter(exit);
+  Emit(BenchmarkStopInstr::New(state));
+
+  if (WantsValue())
+    ReturnNone();
+  return true;
+}
+
 auto EffectVisitor::VisitPipeline(expr::PipelineExpr* expr) -> VisitResult {
   const auto& children = expr->GetChildren();
   if (children.empty())
@@ -988,14 +1094,30 @@ auto EffectVisitor::VisitVariant(expr::VariantExpr* expr) -> VisitResult {
 }
 
 auto EffectVisitor::VisitCall(expr::CallExpr* expr) -> VisitResult {
-  if (const auto load = expr->GetTarget()->AsLoadLocal(); load && load->GetLocal()->GetName()->GetData() == "panic") {
-    ValueList args{};
-    if (!EvalList(expr->GetArgs(), &args))
-      return false;
+  if (const auto load = expr->GetTarget()->AsLoadLocal()) {
+    const auto name = load->GetLocal()->GetName()->GetData();
+    if (name == "panic") {
+      ValueList args{};
+      if (!EvalList(expr->GetArgs(), &args))
+        return false;
 
-    Emit(new PanicInstr(args[0]));
-    ReturnDefinition(ConstantInstr::New(None::Get()));
-    return true;
+      Emit(new PanicInstr(args[0]));
+      ReturnDefinition(ConstantInstr::New(None::Get()));
+      return true;
+    }
+
+    TypeId target_type = BuiltinTypes::kNoneType;
+    if (LookupBuiltinCastTarget(name, &target_type)) {
+      if (expr->GetArgs().size() != 1)
+        return Fail(std::format("{}() expects exactly 1 argument", name));
+
+      const auto value = Eval(expr->GetArgs()[0]);
+      if (!value)
+        return false;
+
+      ReturnCast(BuiltinTypes::kAnyType, target_type, value);
+      return true;
+    }
   }
 
   const auto target = Eval(expr->GetTarget());

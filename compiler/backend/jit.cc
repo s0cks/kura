@@ -168,8 +168,8 @@ auto Jit::Call(const std::string& function, const std::vector<rt::KuraValue>& ar
       return true;
     case 4:
       *result = reinterpret_cast<KuraValue (*)(void*, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
-                                               uint64_t, uint64_t)>(fn)(
-          view, a[0].tag, a[0].bits, a[1].tag, a[1].bits, a[2].tag, a[2].bits, a[3].tag, a[3].bits);
+                                               uint64_t, uint64_t)>(fn)(view, a[0].tag, a[0].bits, a[1].tag, a[1].bits,
+                                                                        a[2].tag, a[2].bits, a[3].tag, a[3].bits);
       // TODO(@s0cks): remove this is a hack for void returns of view func
       if (function == "view")
         (*result) = KuraValue{};
