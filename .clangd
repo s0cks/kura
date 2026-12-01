@@ -1,5 +1,5 @@
 CompileFlags:
-  CompilationDatabase: build/
+  CompilationDatabase: build-release/
 Completion:
   AllScopes: True
 Diagnostics:

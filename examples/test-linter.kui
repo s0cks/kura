@@ -5,3 +5,8 @@ fn getJSON() => "Hello World"
 type helloWorld = {
   message: String,
 }
+
+fn my-todo() => ???
+
+fn test-call-todo(): None =>
+  my-todo()

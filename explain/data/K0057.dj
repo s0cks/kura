@@ -1,13 +1,33 @@
 ---
 id: BenchmarkWithoutName
 code: K0057
-title: Benchmark Without Name
+title: Benchmark without name
 severity: ERROR
 since: 0.1.0
 category: benchmark
 deprecated: False
 tags: [benchmark]
-description: "benchmark does not have a name"
+description: Requires a quoted string name on `bench` declarations
 ---
 
-Benchmark does not have a name
+Every `bench` declaration must specify a name in double quotes before its parameter list or body.
+
+## Example
+
+{.bad}
+```kura
+benchmark (b: BenchmarkState) { // error[K0057]: `benchmark` needs a name in quotes
+  // do work
+}
+```
+
+## Fix
+
+{.good}
+```kura
+benchmark "my benchmark" (b: BenchmarkState) {
+  // do work
+}
+```
+
+Add a descriptive string literal after `benchmark`, such as `benchmark "addition" (b: BenchmarkState) { ... }`.

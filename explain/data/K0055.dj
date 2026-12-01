@@ -4,10 +4,22 @@ code: K0055
 title: Unclosed `kura-ignore-begin` comment
 severity: WARNING
 since: 0.1.0
-category: comment 
+category: comment
 deprecated: False
 tags: [comment]
-description: "Unclosed `kura-ignore-begin` comment"
+description: Warns when a `kura-ignore-begin` block has no matching `kura-ignore-end`
 ---
 
-Unclosed `kura-ignore-begin` comment
+Every `// kura-ignore-begin` comment requires a matching `// kura-ignore-end` comment before the end of the file.
+
+## Example
+
+```kura
+// kura-ignore-begin K0031
+fn foo() => 1
+// warning[K0055]: unclosed `kura-ignore-begin` comment
+```
+
+## Fix
+
+Add `// kura-ignore-end` where the suppression block should stop, or use a single-line `// kura-ignore` comment instead.

@@ -1,13 +1,29 @@
 ---
 id: EmptyTextNode
 code: K0058
-title: Empty `#text` Node
+title: Empty `#text` node
 severity: WARNING
 since: 0.1.0
 category: dom
 deprecated: False
 tags: [dom]
-description: "`#text` node does not have any text"
+description: Warns when a `#text` element is missing a positional text argument
 ---
 
-A `#text` node does not have any text
+Every `#text` element requires a positional string argument for its content.
+
+## Example
+
+{.bad}
+```kura
+#text(fill: red) // warning[K0058]: #text is missing value
+```
+
+## Fix
+
+Pass a string literal as the final argument, such as `#text(fill: red, "Hello World")`.
+
+{.good}
+```kura
+#text(fill: red, "Hello World")
+```

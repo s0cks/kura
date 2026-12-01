@@ -1,13 +1,24 @@
 ---
 id: UnusedIgnoreComment
 code: K0056
-title: Unused Ignore Comment
+title: Unused ignore comment
 severity: WARNING
 since: 0.1.0
 category: comment
 deprecated: False
 tags: [comment]
-description: "unused `kura-ignore` comment"
+description: Warns when a `kura-ignore` comment does not suppress any diagnostic
 ---
 
-Unused `kura-ignore` comment
+A `// kura-ignore` comment or `// kura-ignore-begin` block did not match any warning in its scope.
+
+## Example
+
+```kura
+// kura-ignore K0031
+fn foo(): Int => 1 // warning[K0056]: unused `kura-ignore` comment
+```
+
+## Fix
+
+Remove the redundant ignore comment, or update the diagnostic code to match the warning you intended to suppress.

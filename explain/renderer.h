@@ -220,8 +220,8 @@ class TerminalRenderer {
 
   static bool is_kura_keyword(std::string_view word) {
     static constexpr std::string_view kKeywords[] = {
-        "fn",   "let",   "type", "use", "extern", "set", "test", "assert", "static-assert", "if",  "else",
-        "when", "match", "for",  "in",  "fold",   "is",  "as",   "true",   "false",         "none"};
+        "fn",   "let",   "type",      "use", "extern", "set",  "test", "assert", "static-assert", "if",    "else",
+        "when", "match", "benchmark", "for", "in",     "fold", "is",   "as",     "true",          "false", "none"};
     for (auto kw : kKeywords) {
       if (word == kw)
         return true;

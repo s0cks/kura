@@ -1,0 +1,27 @@
+---
+id: CalledTodoFn
+code: K0059
+title: Called TODO function
+severity: ERROR
+since: 0.1.0
+category: runtime
+deprecated: False
+tags: [function]
+description: Disallows calling or referencing a `???` function
+---
+
+You cannot call or reference a function whose body is `???`.
+
+## Example
+
+{.bad}
+```kura
+fn parse-config(): Config => ???
+
+fn run(): Config =>
+  parse-config() // error[K0059]: call to unimplemented function `parse-config`
+```
+
+## Fix
+
+Implement the function body before calling or referencing it, or mark the caller with `???` if it is still a stub.
