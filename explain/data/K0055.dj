@@ -1,0 +1,13 @@
+---
+id: UnclosedIgnoreBlock
+code: K0055
+title: Unclosed `kura-ignore-begin` comment
+severity: WARNING
+since: 0.1.0
+category: comment 
+deprecated: False
+tags: [comment]
+description: "Unclosed `kura-ignore-begin` comment"
+---
+
+Unclosed `kura-ignore-begin` comment

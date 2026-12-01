@@ -1,0 +1,13 @@
+---
+id: UnusedIgnoreComment
+code: K0056
+title: Unused Ignore Comment
+severity: WARNING
+since: 0.1.0
+category: comment
+deprecated: False
+tags: [comment]
+description: "unused `kura-ignore` comment"
+---
+
+Unused `kura-ignore` comment

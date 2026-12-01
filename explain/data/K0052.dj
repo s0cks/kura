@@ -1,4 +1,5 @@
 ---
+id: MountCannotExpand
 code: K0052
 title: Mount Cannot Expand
 severity: ERROR

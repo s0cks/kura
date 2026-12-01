@@ -1,4 +1,5 @@
 ---
+id: BadRecordEntry
 code: K0015
 title: Bad Record Entry
 severity: ERROR

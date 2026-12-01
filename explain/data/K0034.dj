@@ -1,4 +1,5 @@
 ---
+id: ButtonMissingOnClick
 code: K0034
 title: button is missing on-click
 severity: WARNING

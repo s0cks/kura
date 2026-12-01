@@ -1,4 +1,5 @@
 ---
+id: IfWithoutElse
 code: K0008
 title: If Without Else
 severity: ERROR

@@ -1,4 +1,5 @@
 ---
+id: MountNotModule
 code: K0050
 title: Mount Not Module
 severity: ERROR

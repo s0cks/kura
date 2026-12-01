@@ -1,4 +1,5 @@
 ---
+id: BadInterpolation
 code: K0024
 title: Bad Interpolation
 severity: ERROR

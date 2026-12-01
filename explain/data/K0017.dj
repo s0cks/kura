@@ -1,4 +1,5 @@
 ---
+id: ForWithoutArrow
 code: K0017
 title: For Without Arrow
 severity: ERROR

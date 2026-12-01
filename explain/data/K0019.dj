@@ -1,4 +1,5 @@
 ---
+id: ExpectedItem
 code: K0019
 title: Expected Item
 severity: ERROR

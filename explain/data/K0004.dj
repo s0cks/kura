@@ -1,4 +1,5 @@
 ---
+id: InvalidEscape
 code: K0004
 title: Invalid Escape
 description: "Unrecognized escape sequence inside a double-quoted string literal"

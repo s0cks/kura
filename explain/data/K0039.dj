@@ -1,4 +1,5 @@
 ---
+id: RecordNameNotPascalCase
 code: K0039
 title: Record Name Not PascalCase
 severity: ERROR

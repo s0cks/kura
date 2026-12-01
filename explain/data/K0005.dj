@@ -1,4 +1,5 @@
 ---
+id: UnterminatedRawIdent
 code: K0005
 title: Unterminated Raw Ident
 description: "Backtick-delimited raw identifier reached the end of the line or file without a closing backtick"

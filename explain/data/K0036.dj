@@ -1,4 +1,5 @@
 ---
+id: BadAssert
 code: K0036
 title: Bad Assert
 severity: ERROR

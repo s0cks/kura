@@ -1,4 +1,5 @@
 ---
+id: AssertOutsideTest
 code: K0037
 title: Assert Outside Test
 severity: ERROR

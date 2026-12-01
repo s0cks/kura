@@ -1,4 +1,5 @@
 ---
+id: WildcardAsName
 code: K0012
 title: Wildcard As Name
 severity: ERROR

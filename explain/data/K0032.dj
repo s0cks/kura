@@ -1,4 +1,5 @@
 ---
+id: StyleError
 code: K0032
 title: Style Error
 severity: ERROR

@@ -1,0 +1,13 @@
+---
+id: BenchmarkWithoutName
+code: K0057
+title: Benchmark Without Name
+severity: ERROR
+since: 0.1.0
+category: benchmark
+deprecated: False
+tags: [benchmark]
+description: "benchmark does not have a name"
+---
+
+Benchmark does not have a name

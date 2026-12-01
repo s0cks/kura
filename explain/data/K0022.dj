@@ -1,4 +1,5 @@
 ---
+id: EmptyMatch
 code: K0022
 title: Empty Match
 severity: ERROR

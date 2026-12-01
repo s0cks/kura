@@ -1,4 +1,5 @@
 ---
+id: BadForBinding
 code: K0030
 title: Bad For Binding
 severity: ERROR

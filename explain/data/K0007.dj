@@ -1,4 +1,5 @@
 ---
+id: BinaryMinusSpacing
 code: K0007
 title: Binary Minus Spacing
 severity: ERROR

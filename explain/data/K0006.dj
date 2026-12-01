@@ -1,4 +1,5 @@
 ---
+id: BadDirective
 code: K0006
 title: Bad Directive
 severity: ERROR

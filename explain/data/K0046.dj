@@ -1,4 +1,5 @@
 ---
+id: DuplicateAlias
 code: K0046
 title: Duplicate Alias
 severity: ERROR

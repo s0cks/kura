@@ -1,4 +1,5 @@
 ---
+id: FnNameNotKebabCase
 code: K0038
 title: Function Name Not Kebab-Case
 severity: ERROR

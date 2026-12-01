@@ -1,4 +1,5 @@
 ---
+id: MissingClosingDelimiter
 code: K0020
 title: Missing Closing Delimiter
 severity: ERROR

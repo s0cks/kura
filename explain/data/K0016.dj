@@ -1,4 +1,5 @@
 ---
+id: PipeTargetNotCall
 code: K0016
 title: Pipe Target Not Call
 severity: ERROR

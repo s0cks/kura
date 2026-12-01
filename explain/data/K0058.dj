@@ -1,0 +1,13 @@
+---
+id: EmptyTextNode
+code: K0058
+title: Empty `#text` Node
+severity: WARNING
+since: 0.1.0
+category: dom
+deprecated: False
+tags: [dom]
+description: "`#text` node does not have any text"
+---
+
+A `#text` node does not have any text

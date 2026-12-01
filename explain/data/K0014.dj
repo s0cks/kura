@@ -1,4 +1,5 @@
 ---
+id: AssignToProperty
 code: K0014
 title: Assign To Property
 severity: ERROR

@@ -1,4 +1,5 @@
 ---
+id: UnexpectedCharacter
 code: K0002
 title: Unexpected Character
 description: "Encountered an invalid or unrecognized character during lexing"

@@ -282,6 +282,9 @@ void Linter::Lint(const SyntaxTree& tree) noexcept {
     case cli::Format::kPlain:
       syntax::Render(std::cout, source, diagnostics, {.color = false, .tab_width = 2});
       break;
+    case cli::Format::kColored:
+      syntax::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
+      break;
     case cli::Format::kPretty:
       syntax::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
       break;

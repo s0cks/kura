@@ -1,4 +1,5 @@
 ---
+id: ExternWithoutReturnType
 code: K0010
 title: Extern Without Return Type
 severity: ERROR

@@ -1,4 +1,5 @@
 ---
+id: WhenWithElse
 code: K0029
 title: When With Else
 severity: ERROR

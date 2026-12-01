@@ -1,4 +1,5 @@
 ---
+id: UnexpectedToken
 code: K0001
 title: Unexpected Token
 description: "Encountered a token that is invalid in the current grammatical position"

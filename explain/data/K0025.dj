@@ -1,4 +1,5 @@
 ---
+id: PlaceholderOutsideCall
 code: K0025
 title: Placeholder Outside Call
 severity: ERROR

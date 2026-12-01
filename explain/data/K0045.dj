@@ -1,4 +1,5 @@
 ---
+id: ModuleCycle
 code: K0045
 title: Module Cycle
 severity: ERROR

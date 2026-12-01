@@ -1,4 +1,5 @@
 ---
+id: StdNotConfigured
 code: K0047
 title: Std Not Configured
 severity: ERROR

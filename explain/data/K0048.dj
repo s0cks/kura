@@ -1,4 +1,5 @@
 ---
+id: ModuleHasErrors
 code: K0048
 title: Module Has Errors
 severity: ERROR

@@ -1,4 +1,5 @@
 ---
+id: BadElementId
 code: K0033
 title: Bad Element Id
 severity: ERROR

@@ -1,4 +1,5 @@
 ---
+id: UseWithoutHeader
 code: K0018
 title: Use Without Header
 severity: ERROR

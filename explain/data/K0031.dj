@@ -1,4 +1,5 @@
 ---
+id: BadStaticAssert
 code: K0031
 title: Bad Static Assert
 severity: ERROR

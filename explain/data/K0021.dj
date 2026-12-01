@@ -1,4 +1,5 @@
 ---
+id: DuplicateElse
 code: K0021
 title: Duplicate Else
 severity: ERROR

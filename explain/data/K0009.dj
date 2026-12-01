@@ -1,4 +1,5 @@
 ---
+id: FnWithoutParens
 code: K0009
 title: Function Without Parenthesis
 severity: ERROR

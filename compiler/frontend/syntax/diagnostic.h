@@ -10,73 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include "compiler/frontend/syntax/diagnostic_codes.h"
 #include "compiler/frontend/syntax/source.h"
 
 namespace kura::syntax {
-// Every diagnostic the syntax layer can produce has a stable numeric code, so
-// `kurac --explain E0007` (and the LSP) can attach a long form explanation to
-// it. Codes are never reused. Name, code, one line summary.
-// clang-format off
-#define FOR_EACH_SYNTAX_DIAGNOSTIC(V)                                                    \
-  V(UnexpectedToken,           1, "unexpected token")                                    \
-  V(UnexpectedCharacter,       2, "character that is not part of Kura's syntax")         \
-  V(UnterminatedString,        3, "string literal is not terminated")                    \
-  V(InvalidEscape,             4, "unknown escape sequence in a string")                 \
-  V(UnterminatedRawIdent,      5, "backtick name is not terminated")                     \
-  V(BadDirective,              6, "'@' is not followed by a directive name")             \
-  V(BinaryMinusSpacing,        7, "binary '-' needs whitespace on both sides")           \
-  V(IfWithoutElse,             8, "'if' without an 'else'")                              \
-  V(FnWithoutParens,           9, "function without a parameter list")                   \
-  V(ExternWithoutReturnType,  10, "extern function without a return type")               \
-  V(KeywordAsName,            11, "keyword used as a name")                              \
-  V(WildcardAsName,           12, "'_' used as a name")                                  \
-  V(TopLevelExpression,       13, "expression at the top level")                         \
-  V(AssignToProperty,         14, "assignment to a property")                            \
-  V(BadRecordEntry,           15, "record entry is not 'name: value' or '...spread'")    \
-  V(PipeTargetNotCall,        16, "right side of '|>' is not a call")                    \
-  V(ForWithoutArrow,          17, "'for' without '=>'")                                  \
-  V(UseWithoutHeader,         18, "'use' without a header string")                       \
-  V(ExpectedItem,             19, "expected a declaration")                              \
-  V(MissingClosingDelimiter,  20, "unclosed delimiter")                                  \
-  V(DuplicateElse,            21, "'else' without a matching 'if'")                      \
-  V(EmptyMatch,               22, "'match' without any arms")                            \
-  V(TooMuchNesting,           23, "expression is nested too deeply")                     \
-  V(BadInterpolation,         24, "string interpolation is malformed")                   \
-  V(PlaceholderOutsideCall,   25, "'_' placeholder outside a call argument or pipe")     \
-  V(MixedPipes,               26, "'|>' and '<|' mixed without parentheses")             \
-  V(PositionalNotLast,        27, "positional argument followed by other arguments")     \
-  V(BadRecordUpdate,          28, "record update entry is malformed")                    \
-  V(WhenWithElse,             29, "'when' with an 'else'")                               \
-  V(BadForBinding,            30, "malformed 'for' binding")                             \
-  V(BadStaticAssert,          31, "malformed 'static-assert'")                           \
-  V(StyleError,               32, "style error")                                         \
-  V(BadElementId,             33, "element id is malformed")                             \
-  V(ButtonMissingOnClick,     34, "button element is missing on-click")                  \
-  V(TestWithoutName,          35, "test is missing name")                                \
-  V(BadAssert,                36, "malformed 'assert'")                                  \
-  V(AssertOutsideTest,        37, "'assert' outside 'test' block")                       \
-  V(FnNameNotKebabCase,       38, "function name is not kebabe-case")                    \
-  V(RecordNameNotPascalCase,  39, "record name is not PascalCase")                       \
-  V(FnMissingResultType,      40, "function is missing a return type")                   \
-  V(MountWithoutAlias,        41, "'mount' without a module name")                       \
-  V(MountNotAfterUse,         42, "'mount' after a declaration")                         \
-  V(UseAfterMount,            43, "'use' after a 'mount'")                               \
-  V(ModuleNotFound,           44, "imported module does not exist")                      \
-  V(ModuleCycle,              45, "modules import each other in a cycle")                \
-  V(DuplicateAlias,           46, "two imports with the same name")                      \
-  V(StdNotConfigured,         47, "standard library location is not set")                \
-  V(ModuleHasErrors,          48, "imported module has errors")                          \
-  V(MountUnknownAlias,        49, "'mount' of a name that is not imported")              \
-  V(MountNotModule,           50, "'mount' of a C header")                               \
-  V(MountMissingMember,       51, "mounted module is missing a part of the UI contract") \
-  V(MountCannotExpand,        52, "'mount' cannot be expanded into this file")           \
-  V(MountNeverShown,          53, "mounted view is never shown")                         \
-  V(DuplicateMount,           54, "module mounted twice")                                \
-  V(UnclosedIgnoreBlock,      55, "unclosed `kura-ignore-begin` comment")                \
-  V(UnusedIgnoreComment,      56, "unused `kura-ignore` comment")                        \
-  V(BenchmarkWithoutName,     57, "benchmark does not have a name")
-// clang-format on
-
 enum class Severity : uint8_t {
   kNote,
   kStyle,

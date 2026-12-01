@@ -1,4 +1,5 @@
 ---
+id: KeywordAsName
 code: K0011
 title: Keyword As Name
 severity: ERROR

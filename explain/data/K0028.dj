@@ -1,4 +1,5 @@
 ---
+id: BadRecordUpdate
 code: K0028
 title: Bad Record Update
 severity: ERROR

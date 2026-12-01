@@ -1,4 +1,5 @@
 ---
+id: FnMissingResultType
 code: K0040
 title: Function Missing Result Type
 severity: ERROR
