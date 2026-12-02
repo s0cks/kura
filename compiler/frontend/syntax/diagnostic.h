@@ -183,6 +183,10 @@ class DiagnosticList {
     return diagnostics_;
   }
 
+  void clear() {
+    return diagnostics_.clear();
+  }
+
   template <typename Predicate>
   void RemoveIf(Predicate&& fn) {
     diagnostics_.erase(std::remove_if(diagnostics_.begin(), diagnostics_.end(), std::forward<Predicate>(fn)),
