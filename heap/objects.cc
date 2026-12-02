@@ -49,6 +49,10 @@ static inline auto New(Heap& heap, const Space space, const ObjKind kind, const 
   return static_cast<T*>(heap.AllocateObject(space, kind, payload));
 }
 
+auto RangeObj::operator new(const size_t sz, Heap& heap, const Space space) -> void* {
+  return New<RangeObj>(heap, space, ObjKind::kRange, RangeObj::PayloadSize());
+}
+
 auto NewString(Heap& heap, const Space space, const std::string_view data) -> StringObj* {
   const auto str = New<StringObj>(heap, space, ObjKind::kString, StringObj::PayloadSize(data.size()));
   if (!str)
@@ -124,5 +128,14 @@ auto NewNode(Heap& heap, const Space space, const char* kind_name) -> NodeObj* {
     return nullptr;
   node->kind_name = kind_name;
   return node;
+}
+
+auto NewRange(Heap& heap, const Space space, const uint64_t start, const uint64_t end) -> RangeObj* {
+  const auto value = new (heap, space) RangeObj();
+  if (!value)
+    return nullptr;
+  value->start = start;
+  value->end = end;
+  return value;
 }
 }  // namespace kura::heap

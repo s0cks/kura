@@ -87,6 +87,7 @@ namespace kura::syntax {
   V(UpdateEntry)         \
   V(SetRule)             \
   V(Assert)              \
+  V(Slice)               \
   V(StaticAssert)        \
   V(RecordPattern)       \
   V(FieldPattern)        \
@@ -1032,6 +1033,20 @@ struct FieldPattern : Node {
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, pattern);
+  }
+};
+
+struct Slice : Node {
+  DEFINE_NODE(Slice);
+  Node* value = nullptr;
+  Node* start = nullptr;
+  Node* end = nullptr;
+  bool optional = false;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, value);
+    detail::Visit(fn, start);
+    detail::Visit(fn, end);
   }
 };
 

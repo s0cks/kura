@@ -85,6 +85,7 @@ enum class ObjKind : uint8_t {
 
   kColor,
   kTuple,
+  kRange,
 
   // A free block inside the tenured space. Never reachable from a Value.
   kFree = 0xFE,

@@ -2,6 +2,7 @@
 #define KURA_HEAP_OBJECTS_H
 
 #include <cstdint>
+#include <stdarg.h>
 #include <string_view>
 
 #include "heap/color_model.h"
@@ -275,18 +276,30 @@ struct ColorObj : HeapObject {
 };
 static_assert(sizeof(ColorObj) == 32);
 
-auto NewColor(Heap& heap, Space space, ColorModel model, const float* components) -> ColorObj*;
+struct RangeObj : HeapObject {
+  uint64_t start;
+  uint64_t end;
 
-// Allocation helpers. Each allocates in `space`, fills in the object's fixed fields and returns it (null only if a
-// custom out-of-memory handler returned: see Heap::SetOutOfMemoryHandler). Element slots start zeroed, which reads as
-// an invalid, non-pointer Value, so an object is always safe to scan, even half built.
-auto NewString(Heap& heap, Space space, std::string_view data) -> StringObj*;
-auto NewSeq(Heap& heap, Space space, uint64_t capacity) -> SeqObj*;
-auto NewRecord(Heap& heap, Space space, uint32_t capacity) -> RecordObj*;
-auto NewClosure(Heap& heap, Space space, void* function, uint64_t arity, uint64_t captures) -> ClosureObj*;
-auto NewBox(Heap& heap, Space space, Value value) -> BoxObj*;
-auto NewNode(Heap& heap, Space space, const char* kind_name) -> NodeObj*;
-auto NewTuple(Heap& heap, Space space, uint64_t count) -> TupleObj*;
+  static constexpr auto PayloadSize() -> uword {
+    return sizeof(RangeObj) - sizeof(HeapObject);
+  }
+
+  auto operator new(const size_t sz, Heap& heap, const Space space) -> void*;
+};
+
+#define DECLARE_NEW(Name, ...) auto New##Name(Heap& heap, const Space space, __VA_ARGS__) -> Name##Obj*;
+
+DECLARE_NEW(Range, const uint64_t start, const uint64_t end);
+DECLARE_NEW(Color, const ColorModel model, const float* components);
+DECLARE_NEW(String, const std::string_view data);
+DECLARE_NEW(Seq, const uint64_t capacity);
+DECLARE_NEW(Record, const uint32_t capacity);
+DECLARE_NEW(Closure, void* function, const uint64_t arity, const uint64_t captures);
+DECLARE_NEW(Node, const char* kind);
+DECLARE_NEW(Box, const Value value);
+DECLARE_NEW(Tuple, const uint64_t count);
+
+#undef DECLARE_NEW
 }  // namespace kura::heap
 
 #endif  // KURA_HEAP_OBJECTS_H

@@ -1398,14 +1398,38 @@ class TreeBuilder {
 
   auto ParseIndex(const uint32_t begin, Node* object, const bool optional) -> Node* {
     const auto open = Next();  // `[`
+    FlagScope no_guard(in_guard_, false);
+    FlagScope no_condition(no_brace_pattern_, false);
+
+    if (Accept(K::kColon)) {
+      auto* slice = New<Slice>(begin);
+      slice->value = object;
+      slice->optional = optional;
+      if (!Is(K::kRBrack))
+        slice->end = ParseExpression();
+      ExpectClosing(K::kRBrack, open.span);
+      slice->span = SpanFrom(begin);
+      return slice;
+    }
+
+    Node* first = ParseExpression();
+
+    if (Accept(K::kColon)) {
+      auto* slice = New<Slice>(begin);
+      slice->value = object;
+      slice->start = first;
+      slice->optional = optional;
+      if (!Is(K::kRBrack))
+        slice->end = ParseExpression();
+      ExpectClosing(K::kRBrack, open.span);
+      slice->span = SpanFrom(begin);
+      return slice;
+    }
+
     auto* index = New<Index>(begin);
     index->object = object;
+    index->index = first;
     index->optional = optional;
-    {
-      FlagScope no_guard(in_guard_, false);
-      FlagScope no_condition(no_brace_pattern_, false);
-      index->index = ParseExpression();
-    }
     ExpectClosing(K::kRBrack, open.span);
     index->span = SpanFrom(begin);
     return index;

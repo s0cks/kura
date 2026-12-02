@@ -40,6 +40,8 @@ namespace kura::expr {
   V(StoreLocal)          \
   V(GetProperty)         \
   V(Index)               \
+  V(Slice)               \
+  V(Range)               \
   V(StoreProperty)       \
   V(WildcardPattern)     \
   V(LiteralPattern)      \
@@ -1753,6 +1755,36 @@ class CastExpr : public TemplateExpr<1> {
  public:
   static inline auto New(std::string target, Expr* value) -> CastExpr* {
     return new CastExpr(std::move(target), value);
+  }
+};
+
+class RangeExpr : public TemplateExpr<2> {
+ private:
+  bool inclusive_;
+
+ public:
+  RangeExpr(Expr* start, Expr* end, const bool inclusive) :
+    inclusive_(inclusive) {
+    SetStart(start);
+    SetEnd(end);
+  }
+  ~RangeExpr() override = default;
+
+  auto IsInclusive() const -> bool {
+    return inclusive_;
+  }
+
+  void SetInclusive(const bool rhs) {
+    inclusive_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(Start, 0);
+  HAS_NAMED_INPUT(End, 0);
+  DECLARE_EXPR_TYPE(Range);
+
+ public:
+  static inline auto New(Expr* start, Expr* end, const bool inclusive) -> RangeExpr* {
+    return new RangeExpr(start, end, inclusive);
   }
 };
 
