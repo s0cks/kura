@@ -41,6 +41,7 @@ if(KURA_ADD_TRACING_SUPPORT)
 endif()
 
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
+add_subdirectory(util)
 add_subdirectory(libs)
 add_subdirectory(tracing)
 add_subdirectory(heap)

@@ -1,8 +1,11 @@
 #include <fstream>
+#include <rang.hpp>
 
 #include "cmd.h"
 #include "editorconfig_wrapper.h"
+#include "formatter/config.h"
 #include "formatter/formatter.h"
+#include "util/pretty_stream.h"
 
 namespace {
 static inline auto Slurp(const std::string& filename) -> std::optional<std::string> {
@@ -11,6 +14,13 @@ static inline auto Slurp(const std::string& filename) -> std::optional<std::stri
     return std::nullopt;
 
   return {std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())};
+}
+
+static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::unique_ptr<kura::syntax::SyntaxTree> {
+  const auto contents = Slurp(filename);
+  if (!contents)
+    return nullptr;
+  return kura::syntax::ParseText(filename, *contents);
 }
 }  // namespace
 
@@ -29,6 +39,11 @@ COMMAND_FN(Format) {
 #ifdef KURA_HAS_EDITORCONFIG
   if (opts.editorconfig) {
     try {
+      // TODO(@s0cks):
+      //  charset = utf-8
+      //  end_of_line = lf
+      //  insert_final_newline = true
+
       auto props = ::kura::parse_editorconfig("explain.kui");
       if (auto it = props.find("indent_size"); it != props.end()) {
         long long parsed_indent = 0;
@@ -36,6 +51,12 @@ COMMAND_FN(Format) {
         auto [ptr, ec] = std::from_chars(val.data(), val.data() + val.size(), parsed_indent);
         if (ec == std::errc{} && ptr == val.data() + val.size() && parsed_indent >= 0)
           config.indent_size = static_cast<decltype(config.indent_size)>(parsed_indent);
+      }
+
+      if (const auto it = props.find("indent_style"); it != props.end()) {
+        const auto& val = it->second;
+        if (const auto indent_style = fmt::ParseIndentStyle(val))
+          config.indent_style = (*indent_style);
       }
     } catch (const std::exception& e) {
       std::cerr << e.what() << '\n';
@@ -45,11 +66,15 @@ COMMAND_FN(Format) {
 #endif  // KURA_HAS_EDITORCONFIG
 
   fmt::ParseConfig(config);
-
-  const auto contents = Slurp(opts.filename);
-  const auto tree = kura::syntax::ParseText(opts.filename, *contents);
-  if (!tree) {
-    std::cerr << "failed to parse syntax tree" << std::endl;
+  const auto tree = ParseSyntaxTreeFromFile(opts.filename);
+  if (!tree || !tree->IsValid()) {
+    std::cerr << "\n";
+    std::cerr << "  ";
+    std::cerr << rang::style::bold << rang::fg::red << nf::kError << " error: " << rang::style::reset
+              << rang::fg::reset;
+    std::cerr << "failed to parse `" << opts.filename << "`\n";
+    std::cerr << std::endl;
+    // TODO(@s0cks): dump error
     return EXIT_FAILURE;
   }
 

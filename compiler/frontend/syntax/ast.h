@@ -461,6 +461,7 @@ struct NamedType : Node {
   DEFINE_NODE(NamedType)
   Name name{};
   std::vector<Node*> args{};
+  bool is_optional = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, args);

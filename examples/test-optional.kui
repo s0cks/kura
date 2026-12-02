@@ -1,0 +1,30 @@
+test "test chaining" {
+  let r = { size: { width: 100 } }
+  assert(r.size.width == 100)
+  assert((None ?? 10) == 10)
+}
+
+fn do-nothing(): None => None
+
+test "test chaining" {
+  assert((do-nothing() ?? 1) == 1)
+}
+
+fn shorthand(x: Int): String? => if x > 10 {
+  "Done"
+  } else {
+    "Continue"
+    }
+
+fn shorthand2(x: Int): String? =>
+  when x > 10 {
+    "Done"
+  }
+
+test "test shorthand" {
+  assert(shorthand(1) == "Continue")
+  assert(shorthand(11) == "Done")
+  assert(shorthand2(1) == None)
+  assert(shorthand2(11) == "Done")
+  assert((shorthand2(1) ?? "Huh?") == "Huh?")
+}

@@ -20,6 +20,7 @@ target_include_directories(kurac
 target_link_libraries(kurac
   PUBLIC kura-compiler
          kura-explain
+         kura-util
          kura-build-info
          argparse::argparse
          jansson::jansson)

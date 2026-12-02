@@ -820,6 +820,8 @@ class TreeBuilder {
     const auto begin = Here();
     if (!guard.ok)
       return NewError(begin);
+
+    Node* type = nullptr;
     const auto token = Peek();
     switch (token.kind) {
       case K::kUpperIdent: {
@@ -832,21 +834,28 @@ class TreeBuilder {
           variant->payload = ParseTypeExpr();
           ExpectClosing(K::kRParen, open.span);
           variant->span = SpanFrom(begin);
-          return variant;
+          type = variant;
+          break;
         }
-        if (Is(K::kDot))
-          return ParseQualifiedType(begin, name);
+        if (Is(K::kDot)) {
+          type = ParseQualifiedType(begin, name);
+          break;
+        }
+
         auto* named = New<NamedType>(begin);
         named->name = name;
         ParseTypeArgs(named->args);
         named->span = SpanFrom(begin);
-        return named;
+        type = named;
+        break;
       }
       case K::kIdent: {
         if (PeekKind(1) == K::kDot) {
           Next();
-          return ParseQualifiedType(begin, MakeName(token.span, Text(token.span)));
+          type = ParseQualifiedType(begin, MakeName(token.span, Text(token.span)));
+          break;
         }
+
         ReportHere(DiagnosticCodes::kUnexpectedToken, "expected a type, found `" + Text(token.span) + "`",
                    "this is not a type")
             .WithHelp("type names are capitalized; did you mean `" + Capitalize(Text(token.span)) + "`?");
@@ -855,15 +864,30 @@ class TreeBuilder {
       }
       case K::kNone:
         Next();
-        return New<NoneType>(begin);
+        type = New<NoneType>(begin);
+        break;
       case K::kLBrace:
-        return ParseRecordType();
+        type = ParseRecordType();
+        break;
       case K::kLParen:
-        return ParseParenType();
+        type = ParseParenType();
+        break;
       default:
         ExpectedHere("a type");
         return NewMissing();
     }
+
+    while (Is(K::kQMark)) {
+      const auto qmark = Next();
+      auto* opt = New<NamedType>(begin);
+      opt->name = MakeName(qmark.span, "Optional");
+      opt->args.push_back(type);
+      opt->is_optional = true;
+      opt->span = SpanFrom(begin);
+      type = opt;
+    }
+
+    return type;
   }
 
   auto ParseQualifiedType(const uint32_t begin, const Name& qualifier) -> Node* {
