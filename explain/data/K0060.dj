@@ -1,0 +1,36 @@
+---
+id: PreferWhen
+code: K0060
+title: If expression with `else { None }` can be simplified to `when`
+severity: WARNING
+since: 0.1.0
+category: style
+deprecated: False
+tags: [control-flow, simplification, optional]
+description: Suggests using `when` instead of `if ... else { None }`
+---
+
+An `if` expression whose `else` branch only evaluates to `None` can be written more concisely as a `when` expression.
+
+In Kura, `when condition { body }` evaluates `body` when `condition` is true and automatically evaluates to `None` otherwise, making an explicit `else { None }` branch redundant.
+
+{.bad}
+```kura
+// Triggers K0060
+fn greet(show: Bool): String? =>
+  if show {
+    "Hello World"
+  } else {
+    None
+  }
+```
+
+Replace `if ... else { None }` with `when`:
+
+{.good}
+```kura
+fn greet(show: Bool): String? =>
+  when show {
+    "Hello World"
+  }
+```

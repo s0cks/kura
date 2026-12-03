@@ -55,6 +55,10 @@ class SyntaxTree {
     return comments_;
   }
 
+  auto GetDiagnostics() -> DiagnosticList& {
+    return diagnostics_;
+  }
+
   auto GetDiagnostics() const -> const DiagnosticList& {
     return diagnostics_;
   }

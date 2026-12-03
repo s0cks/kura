@@ -10,3 +10,10 @@ fn my-todo() => ???
 
 fn test-call-todo(): None =>
   my-todo()
+
+fn test-prefer-when(): String? =>
+  if 10 > 1 {
+    "Hello World"
+  } else {
+    None
+  }

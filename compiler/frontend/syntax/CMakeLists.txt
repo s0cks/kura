@@ -29,8 +29,7 @@ add_library(kura-syntax STATIC
   ast_printer.cc
   diagnostic.cc
   lexer.cc
-  parser.cc
-  todo_rule.cc)
+  parser.cc)
 target_link_libraries(kura-syntax
   PUBLIC kura-heap
          rang::rang)

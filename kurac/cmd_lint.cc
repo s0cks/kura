@@ -1,7 +1,7 @@
 #include <fstream>
 
 #include "cmd.h"
-#include "lint/linter.h"
+#include "linter/linter.h"
 
 namespace {
 static inline auto Slurp(const std::string& filename) -> std::optional<std::string> {

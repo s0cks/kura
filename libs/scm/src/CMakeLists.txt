@@ -1,4 +1,10 @@
 target_sources(kura-scheme
-  PUBLIC state.cc
-         arena.cc
-         reflector.cc)
+  PUBLIC arena.cc
+         builtins.cc
+         closure_converter.cc
+         emitter.cc
+         eval.cc
+         reader.cc
+         reflector.cc
+         runtime.cc
+         state.cc)

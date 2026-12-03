@@ -6,7 +6,6 @@
 #include "compiler/frontend/syntax/lexer.h"
 #include "frontend/syntax/ast.h"
 #include "frontend/syntax/diagnostic.h"
-#include "frontend/syntax/todo_rule.h"
 #include "runtime/assert_op.h"
 
 namespace kura::syntax {
@@ -2976,11 +2975,6 @@ class TreeBuilder {
     tree->comments_ = std::move(lexed.comments);
     TreeBuilder(*tree, options).Run();
     CoverChildren(const_cast<Module*>(tree->root_));
-
-    {
-      TodoRule rule{tree->diagnostics_};
-      rule(tree->root_);
-    }
 
     SuppressionSet suppressions{};
     ParseSuppressionRuleComments(tree->GetSource(), tree->GetComments(), suppressions, tree->diagnostics_);

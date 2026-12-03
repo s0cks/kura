@@ -7,15 +7,26 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/Verifier.h>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <variant>
 #include <vector>
 
 #include "compiler/frontend/span.h"
 #include "compiler/frontend/syntax/ast.h"
+#include "compiler/frontend/syntax/parser.h"
 
 namespace scm {
 using Symbol = uint32_t;
@@ -184,6 +195,7 @@ enum class ObjKind : uint8_t {
   kBuiltin,
   kTable,
   kSpan,
+  kCompiledClosure,
 };
 
 struct HeapObj {
@@ -344,12 +356,33 @@ static inline auto Cdr(const Value rhs) -> Value {
   V(let)                                  \
   V(let_star)
 
+static inline auto ExtractString(Value v) -> std::string_view {
+  if (v.GetTag() == Value::kTagObj && v.raw != 0) {
+    const auto* obj = reinterpret_cast<const HeapObj*>(v.raw);
+    if (obj->kind == ObjKind::kString) {
+      return static_cast<const StringObj*>(obj)->view;
+    }
+  }
+  return "";
+}
+
+static inline auto ExtractSpan(Value v) -> kura::Span {
+  if (v.GetTag() == Value::kTagObj && v.raw != 0) {
+    const auto* obj = reinterpret_cast<const HeapObj*>(v.raw);
+    if (obj->kind == ObjKind::kSpan) {
+      return static_cast<const SpanObj*>(obj)->span;
+    }
+  }
+  return kura::Span{};
+}
+
 class SchemeState {
   friend class SchemeTest;
 
   Arena persistent_arena_{};
   Arena scratch_arena_{};
   Arena* active_arena_ = &persistent_arena_;
+  const kura::syntax::SourceFile* current_source_ = nullptr;
 
   std::unordered_map<std::string_view, Symbol> sym_to_id_{};
   std::vector<std::string_view> id_to_sym_{};
@@ -377,12 +410,8 @@ class SchemeState {
   }
 
   void RegisterBuiltins();
-  void RegisterPrelude();
 
  public:
-  SchemeState();
-  ~SchemeState();
-
   struct ScopedScratch {
     SchemeState& vm;
     Arena* prev;
@@ -397,24 +426,20 @@ class SchemeState {
     }
   };
 
+ public:
+  SchemeState();
+  ~SchemeState();
+
+  void SetCurrentSource(const kura::syntax::SourceFile* rhs) {
+    current_source_ = rhs;
+  }
+
+  auto GlobalEnv() const -> Env* {
+    return global_env_;
+  }
+
   auto GetActiveArena() const -> Arena* {
     return active_arena_;
-  }
-
-  void DefineBuiltin(std::string_view name, BuiltinFn fn) {
-    Symbol sym = Intern(name);
-    global_env_->Define(sym, Value::FromObj(persistent_arena_.New<Builtin>(sym, fn)));
-  }
-
-  auto Intern(std::string_view name) -> Symbol {
-    if (auto it = sym_to_id_.find(name); it != sym_to_id_.end())
-      return it->second;
-
-    std::string_view owned = persistent_arena_.InternString(name);
-    Symbol id = static_cast<Symbol>(id_to_sym_.size());
-    id_to_sym_.push_back(owned);
-    sym_to_id_.emplace(owned, id);
-    return id;
   }
 
   auto SymbolName(Symbol id) const -> std::string_view {
@@ -433,281 +458,13 @@ class SchemeState {
     return Value::FromObj(active_arena_->New<SpanObj>(s));
   }
 
-  auto AppendLists(Value a, Value b) -> Value {
-    if (a.IsNil())
-      return b;
-    return Cons(Car(a), AppendLists(Cdr(a), b));
-  }
-
-  auto ExpandQuasiquote(Value form, Env* env, int depth) -> Value {
-    if (!form.IsPair())
-      return form;
-
-    Value head = Car(form);
-    if (head.IsSymbol()) {
-      Symbol s = head.AsSymbol();
-      if (s == sym_unquote_ && depth == 0)
-        return Eval(Car(Cdr(form)), env);
-
-      if (s == sym_quasiquote_)
-        return Cons(head, Cons(ExpandQuasiquote(Car(Cdr(form)), env, depth + 1), Value::Nil()));
-
-      if (s == sym_unquote_)
-        return Cons(head, Cons(ExpandQuasiquote(Car(Cdr(form)), env, depth - 1), Value::Nil()));
-    }
-
-    if (head.IsPair() && Car(head).IsSymbol() && Car(head).AsSymbol() == sym_unquote_splicing_ && depth == 0) {
-      Value spliced = Eval(Car(Cdr(head)), env);
-      Value rest = ExpandQuasiquote(Cdr(form), env, depth);
-      return AppendLists(spliced, rest);
-    }
-
-    return Cons(ExpandQuasiquote(head, env, depth), ExpandQuasiquote(Cdr(form), env, depth));
-  }
-
+  auto AppendLists(Value a, Value b) -> Value;
+  void DefineBuiltin(std::string_view name, BuiltinFn fn);
+  auto Intern(std::string_view name) -> Symbol;
+  auto ExpandQuasiquote(Value form, Env* env, int depth) -> Value;
+  auto Eval(Value expr, Env* env) -> Value;
+  void RegisterPrelude(const std::string_view rhs);
   void RegisterDiagnosticBuiltins(kura::syntax::DiagnosticList& diagnostics);
-  auto GlobalEnv() const -> Env* {
-    return global_env_;
-  }
-
-  auto Eval(Value expr, Env* env) -> Value {
-    while (true) {
-      if (expr.IsSymbol())
-        return env->Lookup(expr.AsSymbol());
-
-      if (!expr.IsPair())
-        return expr;
-
-      Value op = Car(expr);
-      Value args = Cdr(expr);
-
-      if (op.IsSymbol()) {
-        Symbol sym = op.AsSymbol();
-
-        if (sym == sym_quote_)
-          return Car(args);
-
-        if (sym == sym_let_star_) {
-          Env* cur_env = env;
-          for (Value b = Car(args); b.IsPair(); b = Cdr(b)) {
-            Value pair = Car(b);
-            Env* next_env = active_arena_->New<Env>(cur_env);
-            next_env->Define(Car(pair).AsSymbol(), Eval(Car(Cdr(pair)), cur_env));
-            cur_env = next_env;
-          }
-          env = cur_env;
-          expr = Cons(Value::FromSymbol(sym_begin_), Cdr(args));
-          continue;
-        }
-
-        if (sym == sym_quasiquote_)
-          return ExpandQuasiquote(Car(args), env, 0);
-
-        if (sym == sym_if_) {
-          Value cond = Eval(Car(args), env);
-          Value branch = Cdr(args);
-          if (cond.IsTruthy()) {
-            expr = Car(branch);
-            continue;
-          }
-
-          Value else_part = Cdr(branch);
-          if (else_part.IsNil())
-            return Value::Void();
-
-          expr = Car(else_part);
-          continue;
-        }
-
-        if (sym == sym_when_ || sym == sym_unless_) {
-          bool take = Eval(Car(args), env).IsTruthy();
-          if (sym == sym_unless_)
-            take = !take;
-
-          if (!take)
-            return Value::Void();
-
-          expr = Cons(Value::FromSymbol(sym_begin_), Cdr(args));
-          continue;
-        }
-
-        if (sym == sym_and_) {
-          if (args.IsNil())
-            return Value::True();
-
-          while (!Cdr(args).IsNil()) {
-            Value v = Eval(Car(args), env);
-            if (!v.IsTruthy())
-              return v;
-
-            args = Cdr(args);
-          }
-
-          expr = Car(args);
-          continue;
-        }
-
-        if (sym == sym_or_) {
-          if (args.IsNil())
-            return Value::False();
-
-          while (!Cdr(args).IsNil()) {
-            Value v = Eval(Car(args), env);
-            if (v.IsTruthy())
-              return v;
-
-            args = Cdr(args);
-          }
-
-          expr = Car(args);
-          continue;
-        }
-
-        if (sym == sym_begin_) {
-          if (args.IsNil())
-            return Value::Void();
-
-          while (!Cdr(args).IsNil()) {
-            Eval(Car(args), env);
-            args = Cdr(args);
-          }
-
-          expr = Car(args);
-          continue;
-        }
-
-        if (sym == sym_cond_) {
-          bool matched = false;
-          for (Value clause = args; clause.IsPair(); clause = Cdr(clause)) {
-            Value c = Car(clause);
-            Value test = Car(c);
-            if ((test.IsSymbol() && test.AsSymbol() == sym_else_) || Eval(test, env).IsTruthy()) {
-              expr = Cons(Value::FromSymbol(sym_begin_), Cdr(c));
-              matched = true;
-              break;
-            }
-          }
-
-          if (matched)
-            continue;
-
-          return Value::Void();
-        }
-
-        if (sym == sym_case_) {
-          Value key = Eval(Car(args), env);
-          bool matched = false;
-          for (Value clause = Cdr(args); clause.IsPair(); clause = Cdr(clause)) {
-            Value c = Car(clause);
-            Value datums = Car(c);
-            if (datums.IsSymbol() && datums.AsSymbol() == sym_else_) {
-              expr = Cons(Value::FromSymbol(sym_begin_), Cdr(c));
-              matched = true;
-              break;
-            }
-
-            for (Value d = datums; d.IsPair(); d = Cdr(d)) {
-              if (Car(d) == key) {
-                expr = Cons(Value::FromSymbol(sym_begin_), Cdr(c));
-                matched = true;
-                break;
-              }
-            }
-
-            if (matched)
-              break;
-          }
-
-          if (matched)
-            continue;
-
-          return Value::Void();
-        }
-
-        if (sym == sym_let_) {
-          Env* inner = active_arena_->New<Env>(env);
-          for (Value b = Car(args); b.IsPair(); b = Cdr(b)) {
-            Value pair = Car(b);
-            inner->Define(Car(pair).AsSymbol(), Eval(Car(Cdr(pair)), env));
-          }
-
-          env = inner;
-          expr = Cons(Value::FromSymbol(sym_begin_), Cdr(args));
-          continue;
-        }
-
-        if (sym == sym_define_) {
-          Value target = Car(args);
-          if (target.IsPair()) {
-            Symbol fn_name = Car(target).AsSymbol();
-            Value lam = Cons(Value::FromSymbol(sym_lambda_), Cons(Cdr(target), Cdr(args)));
-            env->Define(fn_name, Eval(lam, env));
-          } else {
-            env->Define(target.AsSymbol(), Eval(Car(Cdr(args)), env));
-          }
-
-          return Value::Void();
-        }
-
-        if (sym == sym_set_) {
-          env->Set(Car(args).AsSymbol(), Eval(Car(Cdr(args)), env));
-          return Value::Void();
-        }
-
-        if (sym == sym_lambda_) {
-          std::vector<Symbol> params;
-          Symbol rest = kInvalidSymbol;
-          Value p = Car(args);
-          while (p.IsPair()) {
-            params.push_back(Car(p).AsSymbol());
-            p = Cdr(p);
-          }
-
-          if (p.IsSymbol())
-            rest = p.AsSymbol();
-
-          return Value::FromObj(active_arena_->New<Closure>(std::move(params), rest, Cdr(args), env));
-        }
-      }
-
-      Value proc = Eval(op, env);
-      std::vector<Value> eval_args;
-      for (Value a = args; a.IsPair(); a = Cdr(a)) {
-        eval_args.push_back(Eval(Car(a), env));
-      }
-
-      if (proc.GetTag() == Value::kTagObj) {
-        auto* obj = reinterpret_cast<HeapObj*>(proc.raw);
-        if (obj->kind == ObjKind::kBuiltin) {
-          return static_cast<Builtin*>(obj)->fn(*this, eval_args);
-        }
-
-        if (obj->kind == ObjKind::kClosure) {
-          auto* clo = static_cast<Closure*>(obj);
-          Env* call_env = active_arena_->New<Env>(clo->env);
-          size_t fixed = clo->params.size();
-          for (size_t i = 0; i < fixed && i < eval_args.size(); ++i) {
-            call_env->Define(clo->params[i], eval_args[i]);
-          }
-
-          if (clo->rest != kInvalidSymbol) {
-            Value rest_list = Value::Nil();
-            for (size_t i = eval_args.size(); i > fixed; --i) {
-              rest_list = Cons(eval_args[i - 1], rest_list);
-            }
-
-            call_env->Define(clo->rest, rest_list);
-          }
-
-          env = call_env;
-          expr = Cons(Value::FromSymbol(sym_begin_), clo->body);
-          continue;
-        }
-      }
-
-      return Value::Void();
-    }
-  }
 };
 
 class Reader {
@@ -715,133 +472,10 @@ class Reader {
   std::string_view src_;
   size_t pos_ = 0;
 
-  void SkipTrivia() {
-    while (pos_ < src_.size()) {
-      char c = src_[pos_];
-      if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-        ++pos_;
-      } else if (c == ';') {
-        while (pos_ < src_.size() && src_[pos_] != '\n')
-          ++pos_;
-      } else {
-        break;
-      }
-    }
-  }
-
-  static inline auto IsDelimiter(char c) -> bool {
-    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '(' || c == ')' || c == '[' || c == ']' ||
-           c == '"' || c == ';' || c == '\'' || c == '`' || c == ',';
-  }
-
-  auto ReadString() -> Value {
-    ++pos_;  // skip opening '"'
-    std::string buf{};
-    while (pos_ < src_.size() && src_[pos_] != '"') {
-      char c = src_[pos_++];
-      if (c == '\\' && pos_ < src_.size()) {
-        char esc = src_[pos_++];
-        switch (esc) {
-          case 'n':
-            buf.push_back('\n');
-            break;
-          case 't':
-            buf.push_back('\t');
-            break;
-          case 'r':
-            buf.push_back('\r');
-            break;
-          case '\\':
-            buf.push_back('\\');
-            break;
-          case '"':
-            buf.push_back('"');
-            break;
-          default:
-            buf.push_back(esc);
-            break;
-        }
-      } else {
-        buf.push_back(c);
-      }
-    }
-
-    if (pos_ < src_.size())
-      ++pos_;  // skip closing '"'
-
-    return state_.MakeString(buf);
-  }
-
-  auto ReadList(char close_char) -> Value {
-    ++pos_;  // skip '(' or '['
-    SkipTrivia();
-    if (pos_ < src_.size() && src_[pos_] == close_char) {
-      ++pos_;
-      return Value::Nil();
-    }
-
-    Value head = Value::Nil();
-    Value tail = Value::Nil();
-
-    while (pos_ < src_.size()) {
-      SkipTrivia();
-      if (pos_ >= src_.size())
-        break;
-      if (src_[pos_] == close_char) {
-        ++pos_;
-        return head;
-      }
-
-      // Dotted pair: (a b . rest)
-      if (src_[pos_] == '.' && (pos_ + 1 >= src_.size() || IsDelimiter(src_[pos_ + 1]))) {
-        ++pos_;
-        Value cdr_val = Read();
-        SkipTrivia();
-        if (pos_ < src_.size() && src_[pos_] == close_char)
-          ++pos_;
-
-        if (!tail.IsNil())
-          reinterpret_cast<Pair*>(tail.raw)->cdr = cdr_val;
-
-        return head;
-      }
-
-      Value elem = Read();
-      Value cell = state_.Cons(elem, Value::Nil());
-      if (head.IsNil()) {
-        head = tail = cell;
-      } else {
-        reinterpret_cast<Pair*>(tail.raw)->cdr = cell;
-        tail = cell;
-      }
-    }
-
-    return head;
-  }
-
-  auto ReadAtom() -> Value {
-    size_t start = pos_;
-    while (pos_ < src_.size() && !IsDelimiter(src_[pos_]))
-      ++pos_;
-
-    std::string_view tok = src_.substr(start, pos_ - start);
-    if (tok == "#t" || tok == "#true")
-      return Value::True();
-
-    if (tok == "#f" || tok == "#false")
-      return Value::False();
-
-    if (!tok.empty() &&
-        (std::isdigit(tok[0]) || ((tok[0] == '-' || tok[0] == '+') && tok.size() > 1 && std::isdigit(tok[1])))) {
-      int64_t val = 0;
-      auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), val);
-      if (ec == std::errc() && ptr == tok.data() + tok.size()) {
-        return Value::FromInt(val);
-      }
-    }
-
-    return Value::FromSymbol(state_.Intern(tok));
-  }
+  void SkipTrivia();
+  auto ReadAtom() -> Value;
+  auto ReadString() -> Value;
+  auto ReadList(char close_char) -> Value;
 
   auto WrapQuote(std::string_view sym_name) -> Value {
     Value datum = Read();
@@ -852,38 +486,198 @@ class Reader {
   Reader(SchemeState& vm, std::string_view src) :
     state_(vm),
     src_(src) {}
+  ~Reader() = default;
 
-  auto Read() -> Value {
-    SkipTrivia();
-    if (pos_ >= src_.size())
-      return Value::Eof();
+  auto Read() -> Value;
+};
 
-    char c = src_[pos_];
-    if (c == '(')
-      return ReadList(')');
-    else if (c == '[')
-      return ReadList(']');
-    else if (c == '"')
-      return ReadString();
-    else if (c == '\'') {
-      ++pos_;
-      return WrapQuote("quote");
-    } else if (c == '`') {
-      ++pos_;
-      return WrapQuote("quasiquote");
-    } else if (c == ',') {
-      ++pos_;
-      if (pos_ < src_.size() && src_[pos_] == '@') {
-        ++pos_;
-        return WrapQuote("unquote-splicing");
-      }
+enum class VarKind : uint8_t { kParam, kLocal, kCapture, kGlobal };
 
-      return WrapQuote("unquote");
-    }
+struct VarRefInfo {
+  VarKind kind;
+  uint32_t index;  // param index, alloca slot, capture index, or global Symbol
+  Symbol sym;
+};
 
-    return ReadAtom();
+struct CoreExpr;
+using CoreExprPtr = std::unique_ptr<CoreExpr>;
+
+struct LitExpr {
+  uint64_t raw_val;
+};
+
+struct RefExpr {
+  VarRefInfo var;
+};
+
+struct SetGlobExpr {
+  Symbol sym;
+  CoreExprPtr val;
+};
+
+struct IfExpr {
+  CoreExprPtr cond, then_br, else_br;
+};
+
+struct BeginExpr {
+  std::vector<CoreExprPtr> seq;
+};
+
+struct LetBinding {
+  Symbol name;
+  uint32_t slot;
+  CoreExprPtr init;
+};
+struct LetExpr {
+  std::vector<LetBinding> bindings;
+  CoreExprPtr body;
+};
+
+struct CaseArm {
+  std::vector<uint64_t> datums;
+  CoreExprPtr body;
+};  // empty datums = else
+
+struct CaseExpr {
+  CoreExprPtr key;
+  std::vector<CaseArm> arms;
+};
+
+struct CallExpr {
+  CoreExprPtr callee;
+  std::vector<CoreExprPtr> args;
+  bool is_tail = false;
+};
+
+struct ClosureExpr {
+  uint32_t lambda_id;
+  std::vector<VarRefInfo> captures;
+};
+
+struct CoreExpr {
+  std::variant<LitExpr, RefExpr, SetGlobExpr, IfExpr, BeginExpr, LetExpr, CaseExpr, CallExpr, ClosureExpr> node;
+};
+
+struct HoistedLambda {
+  uint32_t id;
+  std::string symbol_name;
+  std::vector<Symbol> params;
+  Symbol rest_param = kInvalidSymbol;
+  std::vector<Symbol> captures;
+  uint32_t num_local_slots = 0;
+  CoreExprPtr body;
+};
+
+class ClosureConverter {
+  SchemeState& vm_;
+  std::vector<HoistedLambda> lambdas_{};
+  uint64_t tmp_counter_ = 0;
+
+  struct LexicalScope {
+    LexicalScope* parent = nullptr;
+    uint32_t lambda_id = 0;
+    std::unordered_map<Symbol, uint32_t> params{};
+    std::unordered_map<Symbol, uint32_t> locals{};
+    std::vector<Symbol> captures{};
+    std::unordered_map<Symbol, uint32_t> capture_idx{};
+    uint32_t next_slot = 0;
+
+    auto Resolve(Symbol sym) -> VarRefInfo;
+  };
+
+  auto MakeGlobalCall(const std::string_view fn_name, std::vector<CoreExprPtr> args, const bool is_tail)
+      -> CoreExprPtr {
+    const Symbol sym = vm_.Intern(fn_name);
+    auto callee = std::make_unique<CoreExpr>(CoreExpr{RefExpr{VarRefInfo{VarKind::kGlobal, sym, sym}}});
+    return std::make_unique<CoreExpr>(CoreExpr{CallExpr{std::move(callee), std::move(args), is_tail}});
   }
+
+  auto ConvertQuasiquote(const Value form, LexicalScope* scope, const int depth) -> CoreExprPtr;
+
+ public:
+  explicit ClosureConverter(SchemeState& vm) :
+    vm_(vm) {}
+
+  auto TakeLambdas() -> std::vector<HoistedLambda> {
+    return std::move(lambdas_);
+  }
+
+  auto Convert(Value expr, LexicalScope* scope, bool is_tail) -> CoreExprPtr;
+  auto ConvertBegin(Value forms, LexicalScope* scope, bool is_tail) -> CoreExprPtr;
+  auto ConvertSequence(std::span<const Value> forms, LexicalScope* scope, const bool is_tail) -> CoreExprPtr;
+  auto CompileTopLevel(std::span<const Value> top_forms, const std::string_view entry_name = "kura_lint_rules_init")
+      -> std::vector<HoistedLambda>;
+};
+
+class SchemeLlvmEmitter {
+  SchemeState& state_;
+
+  llvm::LLVMContext& lctx_;
+  llvm::Module& mod_;
+  llvm::IRBuilder<> builder_;
+
+  llvm::Type* i64_ty_;
+  llvm::Type* i32_ty_;
+  llvm::Type* ptr_ty_;
+  llvm::FunctionType* fn_ty_;
+
+  // Runtime function declarations
+  llvm::FunctionCallee rt_make_closure_;
+  llvm::FunctionCallee rt_call_;
+  llvm::FunctionCallee rt_tail_call_;
+  llvm::FunctionCallee rt_global_get_;
+  llvm::FunctionCallee rt_global_set_;
+
+  // Per-function emission state
+  llvm::Function* cur_fn_ = nullptr;
+  llvm::Value* arg_ctx_ = nullptr;
+  llvm::Value* arg_captures_ = nullptr;
+  llvm::Value* arg_args_ = nullptr;
+  llvm::Value* arg_argc_ = nullptr;
+  std::vector<llvm::AllocaInst*> local_slots_{};
+  std::vector<llvm::Function*> compiled_fns_{};
+
+  auto ConstI64(uint64_t v) -> llvm::Constant* {
+    return llvm::ConstantInt::get(i64_ty_, v);
+  }
+
+  auto ConstI32(uint32_t v) -> llvm::Constant* {
+    return llvm::ConstantInt::get(i32_ty_, v);
+  }
+
+  auto EmitVarLoad(const VarRefInfo& var) -> llvm::Value*;
+
+ public:
+  SchemeLlvmEmitter(SchemeState& state, llvm::LLVMContext& lctx, llvm::Module& mod);
+  ~SchemeLlvmEmitter() = default;
+
+  void EmitAll(std::span<const HoistedLambda> lambdas);
+  void EmitLambda(const HoistedLambda& lam);
+  auto EmitExpr(const CoreExpr& expr) -> llvm::Value*;
+};
+
+using CompiledFn = uint64_t (*)(SchemeState* state, const uint64_t* captures, const uint64_t* args, uint32_t argc);
+
+struct CompiledClosure : HeapObj {
+  CompiledFn fn;
+  uint64_t* captures;
+  uint32_t num_captures;
+
+  CompiledClosure(CompiledFn f, uint64_t* caps, uint32_t n) :
+    HeapObj(ObjKind::kCompiledClosure),
+    fn(f),
+    captures(caps),
+    num_captures(n) {}
 };
 }  // namespace scm
+
+extern "C" {
+uint64_t kura_rt_make_closure(scm::SchemeState* state, scm::CompiledFn fn, const uint64_t* captures,
+                              uint32_t num_captures);
+uint64_t kura_rt_call(scm::SchemeState* state, uint64_t callee, const uint64_t* args, uint32_t argc);
+uint64_t kura_rt_tail_call(scm::SchemeState* state, const uint64_t* callee_box, const uint64_t* args, uint32_t argc);
+uint64_t kura_rt_global_get(scm::SchemeState* state, uint32_t sym_id);
+void kura_rt_global_set(scm::SchemeState* state, uint32_t sym_id, uint64_t val);
+}  // extern "C"
 
 #endif  // SCHEME_H

@@ -37,7 +37,7 @@
 #include "heap/heap.h"
 #include "info/build_info.h"
 #include "kura.h"
-#include "lint/linter.h"
+#include "linter/linter.h"
 #include "module.h"
 
 #ifdef KURA_HAS_HEADLESS_RENDERER

@@ -1,17 +1,20 @@
-#include "lint/linter.h"
+#include "linter/linter.h"
 
-#include <argparse/argparse.hpp>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <jansson.h>
+#include <map>
 #include <memory>
 #include <print>
+#include <zstd.h>
 
 #include "compiler/frontend/span.h"
 #include "compiler/frontend/syntax/diagnostic.h"
 #include "compiler/frontend/syntax/source.h"
 #include "heap/heap.h"
+#include "scheme.h"
 
 namespace kura::lint {
 using namespace kura::syntax;
@@ -264,16 +267,88 @@ static inline void WriteDiagnosticsToLast(const std::filesystem::path& p, const 
   }
 }
 
-void Linter::Lint(const SyntaxTree& tree) noexcept {
-  const auto last = GetLastErrorCodePath();
+namespace detail {
+namespace prelude {
+auto decompress(std::string& storage) -> bool {
+  auto blob = compressed();
+  const size_t total_size = uncompressed_size();
+  storage.resize(total_size);
+  const size_t rc = ZSTD_decompress(storage.data(), total_size, blob.data(), blob.size());
+  return !ZSTD_isError(rc);
+}
+}  // namespace prelude
 
-  const auto& source = tree.GetSource();
-  const auto& diagnostics = tree.GetDiagnostics();
+namespace rules {
+auto decompress(std::string& storage) -> bool {
+  auto blob = compressed();
+  const size_t total_size = uncompressed_size();
+  storage.resize(total_size);
+  const size_t rc = ZSTD_decompress(storage.data(), total_size, blob.data(), blob.size());
+  return !ZSTD_isError(rc);
+}
 
-  if (diagnostics.empty()) {
-    std::error_code ex{};
-    std::filesystem::remove(last, ex);
+void LoadAll(scm::SchemeState& state, std::vector<RegisteredRule>& rules) {
+  std::string storage{};
+  if (!decompress(storage)) {
+    std::cerr << "failed to decompress" << std::endl;
     return;
+  }
+
+  for (const auto& rule : rule_index()) {
+    std::cout << "loading: " << rule << std::endl;
+    const std::string_view view = std::string_view(storage).substr(rule.offset, rule.length);
+    scm::Reader reader(state, view);
+    scm::Value last_result = scm::Value::Void();
+    while (true) {
+      scm::Value form = reader.Read();
+      if (form.IsEof())
+        break;
+
+      last_result = state.Eval(form, state.GlobalEnv());
+    }
+  }
+}
+}  // namespace rules
+}  // namespace detail
+
+void Linter::Lint(SyntaxTree& tree) noexcept {
+  const auto last = GetLastErrorCodePath();
+  const auto& source = tree.GetSource();
+  state_.SetCurrentSource(&tree.GetSource());
+  detail::rules::LoadAll(state_, rules_);
+
+  auto& diagnostics = tree.GetDiagnostics();
+  state_.RegisterDiagnosticBuiltins(diagnostics);
+
+  std::vector<const syntax::Node*> stack{tree.GetRoot()};
+  while (!stack.empty()) {
+    const syntax::Node* node = stack.back();
+    stack.pop_back();
+
+    const scm::Symbol kind_sym = state_.Intern(node->GetKindName());
+    const scm::Value node_val = scm::Value::FromNode(node);
+
+    for (const auto& rule : rules_) {
+      if (std::find(rule.node_kinds.begin(), rule.node_kinds.end(), kind_sym) != rule.node_kinds.end()) {
+        scm::Value call_expr = state_.Cons(rule.proc, state_.Cons(node_val, scm::Value::Nil()));
+        state_.Eval(call_expr, state_.GlobalEnv());
+      }
+    }
+
+    std::vector<const syntax::Node*> children;
+    node->ForEachChild([&children](const syntax::Node* child) {
+      children.push_back(child);
+    });
+
+    for (size_t i = children.size(); i > 0; --i) {
+      stack.push_back(children[i - 1]);
+    }
+
+    if (diagnostics.empty()) {
+      std::error_code ex{};
+      std::filesystem::remove(last, ex);
+      return;
+    }
   }
 
   WriteDiagnosticsToLast(last, source, diagnostics);
@@ -295,5 +370,25 @@ void Linter::Lint(const SyntaxTree& tree) noexcept {
       PrintJsonl(std::cout, source, diagnostics);
       break;
   }
+}
+
+Linter::Linter(cli::Format format) :
+  format_(format),
+  state_() {
+  state_.DefineBuiltin("make-rule!", [this](scm::SchemeState&, std::span<const scm::Value> args) -> scm::Value {
+    if (args.size() < 3)
+      return scm::Value::Void();
+    scm::Symbol rule_name = args[0].AsSymbol();
+    std::vector<scm::Symbol> kinds;
+    for (scm::Value cur = args[1]; cur.IsPair(); cur = Cdr(cur))
+      kinds.push_back(Car(cur).AsSymbol());
+    // Support both 3-arg `(make-rule! 'name '(Kind) proc)` and 4-arg `(make-rule! 'name '(Kind) 'syntax proc)`
+    scm::Value proc = args.back();
+    rules_.push_back(RegisteredRule{rule_name, std::move(kinds), proc});
+    return scm::Value::Void();
+  });
+  std::string prelude{};
+  detail::prelude::decompress(prelude);
+  state_.RegisterPrelude(prelude);
 }
 }  // namespace kura::lint

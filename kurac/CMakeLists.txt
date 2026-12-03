@@ -22,6 +22,7 @@ target_link_libraries(kurac
          kura-explain
          kura-util
          kura-build-info
+         kura-linter
          argparse::argparse
          jansson::jansson)
 
