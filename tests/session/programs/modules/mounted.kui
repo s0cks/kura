@@ -1,0 +1,20 @@
+use "inventory.kui" as inv
+mount inv
+
+type Message = Reset
+
+type State = {
+  value: Int,
+}
+
+fn init(): State => { value: 7 }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    Reset => { state | value: 0 }
+  }
+
+fn view(state: State): Node => #block {
+  #text("{state.value}")
+  #inv
+}

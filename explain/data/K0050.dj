@@ -14,6 +14,7 @@ Only `.kui` modules can be mounted: a mount puts another UI into this one. A C h
 
 ## Example
 
+{.bad}
 ```kura
 use "math.h" as m
 mount m

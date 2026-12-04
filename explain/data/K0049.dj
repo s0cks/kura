@@ -14,6 +14,7 @@ description: "`mount` of a name that no `use` gives"
 
 ## Example
 
+{.bad}
 ```kura
 use "inventory.kui" as inv
 mount inventory
@@ -23,6 +24,7 @@ mount inventory
 
 Mount the name the `use` gives:
 
+{.good}
 ```kura
 use "inventory.kui" as inv
 mount inv

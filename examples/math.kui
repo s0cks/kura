@@ -1,0 +1,10 @@
+
+fn add(x: Int, y: Int): Int => x + y
+
+fn subtract(x: Int, y: Int): Int => x - y
+
+fn multiply(x: Int, y: Int): Int => x * y
+
+fn divide(x: Int, y: Int): Int => x / y
+
+fn neg(x: Int): Int => -x

@@ -1,0 +1,10 @@
+use "base.kui"
+
+// the same name as one in base: each means its own
+fn shift(n: Int): Int => n + 100
+
+fn start(): base.Point => base.shift(base.origin(), 5)
+
+fn far(p: base.Point): base.Point => base.shift(p, 10)
+
+fn bump(n: Int): Int => shift(n)

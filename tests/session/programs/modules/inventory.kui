@@ -1,0 +1,25 @@
+// A module that follows the UI contract, so that a program can mount it.
+type Message = Add | Remove | Set(Int)
+
+type State = {
+  count: Int,
+}
+
+fn init(): State => { count: 0 }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    Add => { state | count += 1 }
+    Remove => { state | count -= 1 }
+    Set(n) => { state | count: n }
+  }
+
+fn view(state: State): Node => #block(direction: "row") {
+  #button(on-click: Remove) {
+    #text("-")
+  }
+  #text("{state.count}")
+  #button(on-click: Add) {
+    #text("+")
+  }
+}

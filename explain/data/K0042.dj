@@ -14,6 +14,7 @@ description: "`mount` must come right after the `use` lines"
 
 ## Example
 
+{.bad}
 ```kura
 use "inventory.kui" as inv
 
@@ -26,6 +27,7 @@ mount inv
 
 Move the `mount` up, below the last `use`:
 
+{.good}
 ```kura
 use "inventory.kui" as inv
 mount inv

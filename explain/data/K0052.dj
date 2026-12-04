@@ -22,6 +22,7 @@ It only does that when your code already has that shape. Anything else, and `mou
 
 ## Example
 
+{.bad}
 ```kura
 use "inventory.kui" as inv
 mount inv
@@ -35,6 +36,7 @@ fn init(): State => make-state()
 
 Make the code the shape the error asks for, or leave out the `mount` and write the composition yourself, with the same pieces:
 
+{.good}
 ```kura
 type State = { value: Int, inv: inv.State }
 type Message = Reset | inv.Message

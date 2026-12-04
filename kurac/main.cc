@@ -231,11 +231,6 @@ auto main(int argc, char** argv) -> int {
     }
 
     synth = BuildSynthesizedDocTests(*host_tree, opts.filter);
-    if (synth.total_cases == 0 && synth.fail_cases == 0) {
-      std::cout << "no doctests found in `" << opts.filename << "`\n";
-      return EXIT_SUCCESS;
-    }
-
     active_tree = kura::syntax::ParseText(opts.filename, synth.source);
     if (!active_tree || !active_tree->IsValid()) {
       std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";

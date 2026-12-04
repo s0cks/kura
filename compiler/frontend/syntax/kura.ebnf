@@ -72,7 +72,7 @@ interp-char   = ? any character except '{', '}', '"', CR, LF ? ;
 (* Reserved words. `test` and `assert` are new in 186db30: `fn test()` is no
    longer legal (they remain usable as a member name: `x.test`). *)
 keyword       = 'let' | 'fn' | 'type' | 'if' | 'else' | 'match' | 'for' | 'in' | 'fold'
-              | 'use' | 'as' | 'extern' | 'when' | 'is' | 'static-assert'
+              | 'use' | 'mount' | 'as' | 'extern' | 'when' | 'is' | 'static-assert'
               | 'true' | 'false' | 'None'
               | 'test' | 'assert' ;
 
@@ -98,8 +98,10 @@ operator      = '|>' | '<|' | '||' | '&&' | '??' | '==' | '!=' | '<=' | '>=' | '
    ============================================================================ *)
 
 source        = { item } ;
+                (* `use` lines come first, then `mount` lines, then everything else: a `use` after a `mount`,
+                   or a `mount` after any other declaration, is an error *)
 
-item          = { directive } ( typeDecl | fnDecl | testDecl | externDecl | useDecl | binding )
+item          = { directive } ( typeDecl | fnDecl | testDecl | externDecl | useDecl | mountDecl | binding )
               | setRule                                 (* no directives on set rules *)
               | staticAssert ;                          (* ...or on static-assert *)
                 (* the top level has no bare expressions *)
@@ -126,7 +128,17 @@ externDecl    = 'extern' [ string ] 'fn' cName '(' [ externParams ] ')' ':' type
                 (* an interpolated string cannot be the symbol *)
 
 useDecl       = 'use' string [ 'as' ( name | Name ) ] ;
-                (* an interpolated string cannot be the header *)
+                (* an interpolated string cannot be the header. A header ending in `.h` is a C header (see
+                   c-interop); one ending in `.kui` is a module: the file is found relative to this one, or in the
+                   standard library when the path starts with `std/` (the folder named by $KURA_STD). The name
+                   is the `as` name, or the file's base name. *)
+
+mountDecl     = 'mount' ( name | Name ) ;
+                (* `mount inv` puts the module a `use` named `inv` into this program: the member `inv.Message`
+                   of `Message`, the field `inv: inv.State` of `State`, `inv: inv.init()` in the record `init`
+                   returns, the arm `inv.Message => ...` first in the `match msg` of `update`, and
+                   `inv.view(state.inv)` where `#inv` is. It is an error where the code is not already that shape;
+                   see kura explain K0052 *)
 
 setRule       = 'set' name '(' [ uiArgs ] ')' ;         (* set button(fill: black) *)
                 (* `set view(...)` styles the View, which is made by Kura and can't be written as `#view`; it can be
@@ -350,7 +362,11 @@ condition     = expression ;                             (* see the `is` rule in
    ============================================================================ *)
 
 pattern       = '_' | name | 'None'
-              | variantPattern | recordPattern | tuplePattern | rangePattern | literal ;
+              | variantPattern | recordPattern | tuplePattern | typePattern | rangePattern | literal ;
+typePattern   = name '.' Name ;                          (* inv.Message: any variant of a type of the module `inv` *)
+                (* only as the pattern of a `match` arm, where it stands for an arm for each of the type's
+                   variants; in the arm the matched variable is the variant that matched, so that it can be
+                   handed to the module's own functions. Not in `is`, `let` or a parameter. *)
 variantPattern= Name [ '(' pattern ')' ] ;               (* the payload may be a tuple: Some((a, b)) *)
 recordPattern = [ Name ] '{' [ fieldPattern { ',' fieldPattern } [ ',' ] ] '}' ;
 fieldPattern  = name [ ':' pattern ]                     (* bare name binds its own name *)
@@ -452,8 +468,8 @@ uiChild       = uiElement | binding | setRule
 (*
    bench       `kurac bench` and Jit::RunBenchmarks exist, but there is no `bench` keyword
                in token.h and no parser rule. Add a benchBlock here when the syntax lands.
-   pub         `pub` (what a Kura-file import shares) is not in the keyword list; `use`
-               still takes only a string header.
+   pub         `pub` (what a Kura-file import shares) is not in the keyword list: everything a module
+               declares can be reached as `alias.name` from the file that imports it.
    Parsed but not yet built into Expr IR (ExprBuilder reports "valid v1 syntax but the
    Expr IR has no node for it yet"): ranges outside patterns, slices, `...rest` and type
    names in a destructuring `let`, `...rest` in a record pattern, spacer children.

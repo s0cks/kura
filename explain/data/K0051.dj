@@ -24,6 +24,7 @@ The error lists what the module is missing, or has in another shape.
 
 ## Example
 
+{.bad}
 ```kura
 // inventory.kui
 type State = { count: Int }

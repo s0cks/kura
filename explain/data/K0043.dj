@@ -14,6 +14,7 @@ All the `use` lines of a file come before its first `mount`, so the imports are 
 
 ## Example
 
+{.bad}
 ```kura
 use "inventory.kui" as inv
 mount inv
@@ -24,6 +25,7 @@ use "hud.kui" as hud
 
 Move the `use` above the first `mount`:
 
+{.good}
 ```kura
 use "inventory.kui" as inv
 use "hud.kui" as hud

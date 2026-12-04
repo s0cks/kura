@@ -1,0 +1,22 @@
+use "inventory.kui" as stock
+use "inventory.kui" as spare
+mount stock
+mount spare
+
+type Message = Reset
+
+type State = {
+  value: Int,
+}
+
+fn init(): State => { value: 0 }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    Reset => { state | value: 0 }
+  }
+
+fn view(state: State): Node => #block {
+  #stock
+  #spare
+}

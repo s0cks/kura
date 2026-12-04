@@ -14,6 +14,7 @@ Every import is known by a name: the one after `as`, or the file's base name. Tw
 
 ## Example
 
+{.bad}
 ```kura
 use "a/hud.kui"
 use "b/hud.kui"
@@ -23,6 +24,7 @@ use "b/hud.kui"
 
 Give one of them its own name:
 
+{.good}
 ```kura
 use "a/hud.kui" as health-hud
 use "b/hud.kui" as map-hud

@@ -9,6 +9,7 @@ target_link_libraries(kura-compiler
   PUBLIC kurart
          kura-syntax
          kura-tracing
+         kura-module
          djot)
 
 #TODO(@s0cks): this is pretty stupid

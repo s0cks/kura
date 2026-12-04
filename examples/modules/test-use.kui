@@ -1,0 +1,25 @@
+use "lib.kui"
+
+// the same name as the library's own helper: neither sees the other's
+fn twice(n: Int): Int => n + n + 1
+
+test "functions of a module" {
+  assert(lib.double(4) == 8)
+}
+
+test "a name is the file's own first" {
+  assert(twice(4) == 9)
+  assert(lib.double(4) == 8)
+}
+
+test "types and constants of a module" {
+  let p: lib.Point = { x: 1, y: 2 }
+  let q = lib.add(p, lib.origin)
+  assert(q.x == 1)
+  assert(q.y == 2)
+}
+
+test "variants of a module" {
+  assert(lib.area(lib.Circle(2)) == 12)
+  assert(lib.area(lib.Square(3)) == 9)
+}

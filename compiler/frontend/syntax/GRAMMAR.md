@@ -29,7 +29,7 @@ text        = [^"\\{\r\n]
 escape      = '\' [nt"\\{}]                                    `\{` and `\}` are literal braces
 interpolation = '{' ( [^{}"\r\n] | string | interpolation )* '}'
 color       = black white red green blue yellow cyan magenta gray orange purple transparent
-keywords    = let fn type if else match for in fold use as extern when is static-assert true false None
+keywords    = let fn type if else match for in fold use mount as extern when is static-assert true false None
 `set`       is a keyword only where a set rule can start (the name `set` followed by another name);
             anywhere else it is an ordinary name, so `fn set(...)` and `set(1)` still work
 '_'         = the wildcard, on its own (`_x` is a name)
@@ -49,7 +49,7 @@ an interpolation is parsed as one expression, on its own (see [Strings](#strings
 
 ```text
 source       = item*
-item         = directive* ( typeDecl | fnDecl | externDecl | useDecl | binding )
+item         = directive* ( typeDecl | fnDecl | externDecl | useDecl | mountDecl | binding )
              | setRule | staticAssert                           no directives on these two
 binding      = 'let' ( name | recordPattern | tuplePattern ) ( ':' type )? '=' expression
              | name '=' expression                              redefinition
@@ -57,6 +57,7 @@ typeDecl     = 'type' Name ( '<' Name ( ',' Name )* '>' )? '=' type
 fnDecl       = 'fn' name '(' params? ')' ( ':' type )? '=>' ( setRule* expression | '???' )
 externDecl   = 'extern' string? 'fn' cName '(' externParams? ')' ':' type ( '=>' expression )?
 useDecl      = 'use' string ( 'as' ( name | Name ) )?
+mountDecl    = 'mount' ( name | Name )
 setRule      = 'set' name '(' uiArgs? ')'                       `set button(fill: black)`
 staticAssert = 'static-assert' '(' expression ( ',' string )? ','? ')'
 params       = param ( ',' param )* ','?
@@ -70,6 +71,19 @@ The top level has no bare expressions. A function's parentheses are required. `s
 need no braces; a `let` in a body needs one (`=> { let a = 1 ... }`). The message of a `static-assert` is a
 string, written plainly or with interpolation. A string with an interpolation can't be the header of a `use`
 or the symbol of an `extern`.
+
+A `use` whose header ends in `.h` is a C header (see c-interop). One ending in `.kui` is a module: the file is
+found relative to the one that has the `use`, or in the standard library when the path starts with `std/` (the
+folder named by `$KURA_STD`). Its name is the `as` name, or the file's base name.
+
+`use` lines come first in a file, then `mount` lines, then everything else: a `use` after a `mount`, or a `mount`
+after any other declaration, is an error. `mount inv` puts the module a `use` named `inv` into the program: the member
+`inv.Message` of `Message`, the field `inv: inv.State` of `State`, `inv: inv.init()` in the record `init` returns, an
+arm `inv.Message => ...` first in the `match msg` of `update`, and `inv.view(state.inv)` where `#inv` is. It is an error
+where the code is not already that shape (`kura explain K0052`).
+
+A `typePattern` is only the pattern of a `match` arm. It stands for an arm for each variant of the type, and in the
+arm the matched variable is the variant that matched, so that it can be given to the module's own functions.
 
 A destructuring `let` has a pattern where the `name` would be:
 
@@ -252,7 +266,8 @@ The element may be any pattern: `for _, { x, y } in points`, `for _, (a, b) in p
 
 ```text
 pattern      = '_' | name | 'None' | variantPattern
-             | recordPattern | tuplePattern | rangePattern | literal
+             | recordPattern | tuplePattern | typePattern | rangePattern | literal
+typePattern  = name '.' Name                                    `inv.Message`: any variant of a type of the module `inv`
 variantPattern = Name ( '(' pattern ')' )?                       the payload may be a tuple: `Some((a, b))`
 recordPattern  = Name? '{' ( fieldPattern ( ',' fieldPattern )* ','? )? '}'
 fieldPattern   = name ( ':' pattern )?                           without the `:`, the field binds its own name

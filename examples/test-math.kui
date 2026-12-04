@@ -1,11 +1,6 @@
-fn add(x: Number, y: Number): Number => x + y
 
-fn subtract(x: Number, y: Number): Number => x - y
+use "math.kui" as m
 
-fn multiply(x: Number, y: Number): Number => x * y
-
-fn divide(x: Number, y: Number): Number => x / y
-
-fn neg(x: Number): Number => -x
-
-fn kebab(item-count: Number, b: Number): Number => item-count - b
+test "test neg" {
+  assert(m.neg(10) == -10)
+}

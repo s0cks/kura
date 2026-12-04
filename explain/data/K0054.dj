@@ -14,6 +14,7 @@ A module is mounted once: it becomes one field of `State` and one member of `Mes
 
 ## Example
 
+{.bad}
 ```kura
 use "counter.kui" as counter
 mount counter
@@ -22,6 +23,7 @@ mount counter
 
 ## Solution
 
+{.good}
 ```kura
 use "counter.kui" as left
 use "counter.kui" as right

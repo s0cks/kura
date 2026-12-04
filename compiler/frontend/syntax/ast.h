@@ -452,9 +452,10 @@ struct UseDecl : Node {
 // and view are folded into this file's own (see module/mount.h); until that
 // happens, this declaration is all there is.
 struct MountDecl : Node {
-  DEFINE_DECL_NODE(MountDecl);
+  DEFINE_NODE(MountDecl)
   std::vector<Node*> directives{};
   Name alias{};
+  DocComment doc;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);

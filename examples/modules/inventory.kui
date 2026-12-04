@@ -1,0 +1,17 @@
+// A counter of items, written as a module that can be mounted: it has the same five parts as a program,
+// and `mount inventory` puts them into the program that uses it.
+type Message = Add | Remove
+
+type State = {
+  count: Int,
+}
+
+fn init(): State => { count: 0 }
+
+fn update(msg: Message, state: State): State =>
+  match msg {
+    Add => { state | count += 1 }
+    Remove => { state | count -= 1 }
+  }
+
+fn view(state: State): Node => #text("{state.count} items")

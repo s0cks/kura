@@ -1,0 +1,21 @@
+use "mid.kui"
+use "base.kui"
+
+test "a module that imports another one" {
+  assert(mid.bump(1) == 101)
+}
+
+test "the same module reached two ways is one module" {
+  // `mid.start()` makes a `base.Point` and `base.shift` takes one: it is the same type either way
+  let p = mid.start()
+  let q = base.shift(p, 1)
+  assert(q.x == 6)
+  assert(q.y == 6)
+  let r: base.Point = mid.far(q)
+  assert(r.x == 16)
+}
+
+test "names do not leak between modules" {
+  assert(base.shift(base.origin(), 2).x == 2)
+  assert(mid.bump(0) == 100)
+}

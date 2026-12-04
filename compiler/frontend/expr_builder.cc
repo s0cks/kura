@@ -11,6 +11,7 @@
 #include "benchmark.h"
 #include "color.h"
 #include "frontend/expr.h"
+#include "frontend/module/module.h"
 #include "function.h"
 #include "math_op.h"
 #include "module.h"
@@ -28,7 +29,11 @@ static inline auto IsCastTargetName(std::string_view name) -> bool {
 // ╰────────╯
 void ExprBuilder::Error(const Span& where, const std::string& message) const {
   const auto position = tree_.GetSource().GetPosition(where.begin);
-  throw BuildError(position.line + 1, position.column, message, where);
+  BuildError error(position.line + 1, position.column, message, where);
+  // A problem in an imported module is in that module's file, not in the one being compiled.
+  if (!prefix_.empty() && graph_module_ != nullptr)
+    error.SetFile(graph_module_->GetPath().string());
+  throw error;
 }
 
 void ExprBuilder::Error(const Node* where, const std::string& message) const {
@@ -88,12 +93,13 @@ auto IsPlainName(const std::string& name) -> bool {
 
 // `use "math.h"` is named `math`; `use "SDL2/SDL.h"` is named `SDL`.
 auto DeriveAlias(const std::string& header) -> std::optional<std::string> {
-  constexpr auto kSuffix = std::string_view(".h");
-  if (header.size() <= kSuffix.size() || header.substr(header.size() - kSuffix.size()) != kSuffix)
+  // `math.h` is `math`, `ui/inventory.kui` is `inventory`
+  const auto suffix = header.ends_with(".kui") ? std::string_view(".kui") : std::string_view(".h");
+  if (header.size() <= suffix.size() || header.substr(header.size() - suffix.size()) != suffix)
     return std::nullopt;
   const auto slash = header.find_last_of('/');
   const auto begin = slash == std::string::npos ? 0 : slash + 1;
-  const auto stem = header.substr(begin, header.size() - kSuffix.size() - begin);
+  const auto stem = header.substr(begin, header.size() - suffix.size() - begin);
   if (!IsPlainName(stem))
     return std::nullopt;
   return stem;
@@ -120,9 +126,37 @@ static auto MatchColorConstructor(const std::string& name) -> std::optional<Colo
   return std::nullopt;
 }
 
-auto ExprBuilder::LoadName(const Node* where, const std::string& name) -> Expr* {
+auto ExprBuilder::LoadExactName(const Node* where, const std::string& name) -> Expr* {
   if (const auto local = GetScope()->GetLocalRecursive(name))
     return LoadLocalExpr::New(local);
+  Error(where, "undefined name '" + name + "'");
+}
+
+auto ExprBuilder::LoadName(const Node* where, const std::string& name) -> Expr* {
+  const auto loaded = LoadNameUnnarrowed(where, name);
+  // In an arm of a `inv.Message` pattern, the matched variable is the variant that matched, not the whole union.
+  if (narrowed_local_ != nullptr && loaded->IsLoadLocal() && loaded->AsLoadLocal()->GetLocal() == narrowed_local_)
+    return narrowed_again_();
+  return loaded;
+}
+
+auto ExprBuilder::LoadNameUnnarrowed(const Node* where, const std::string& name) -> Expr* {
+  if (prefix_.empty()) {
+    if (const auto local = GetScope()->GetLocalRecursive(name))
+      return LoadLocalExpr::New(local);
+  } else {
+    // In an imported module a name is one of the function's own, or one the module declares (which the program
+    // knows as `inv.name`). It is never one of the program's: that file's `update` is not this one's.
+    for (auto* scope = GetScope(); scope != nullptr; scope = scope->IsRoot() ? nullptr : scope->GetParent()) {
+      if (scope == module_scope_) {
+        if (const auto local = scope->GetLocal(Qualify(name)))
+          return LoadLocalExpr::New(local);
+        break;
+      }
+      if (const auto local = scope->GetLocal(name))
+        return LoadLocalExpr::New(local);
+    }
+  }
 
   if (name == "panic")
     return ResolveBuiltin(where ? where->span : Span{}, name);
@@ -130,17 +164,138 @@ auto ExprBuilder::LoadName(const Node* where, const std::string& name) -> Expr* 
   Error(where, "undefined name '" + name + "'");
 }
 
+// ╭─────────╮
+// │ Modules │
+// ╰─────────╯
+namespace {
+auto IsBuiltinTypeName(const std::string& name) -> bool {
+  static const std::unordered_set<std::string> names{
+      "Bool", "None", "Int",  "Float", "Number", "String", "Color", "Rgba", "Hsla", "Hsba",
+      "Hsva", "Vec2", "Vec3", "Rect",  "Px",     "Pct",    "Fr",    "Node", "Seq",  "Optional",
+  };
+  return names.contains(name);
+}
+}  // namespace
+
+auto ExprBuilder::QualifyType(const std::string& name) const -> std::string {
+  return !prefix_.empty() && info_->types.contains(name) ? Qualify(name) : name;
+}
+
+auto ExprBuilder::QualifyVariant(const std::string& name) const -> std::string {
+  return !prefix_.empty() && info_->variants.contains(name) ? Qualify(name) : name;
+}
+
+void ExprBuilder::CollectDeclaredNames() {
+  const auto& items = tree_.GetRoot()->items;
+  for (const auto* item : items) {
+    if (const auto* type = item->As<syntax::TypeDecl>())
+      info_->types.insert(type->name.text);
+    else if (const auto* fn = item->As<syntax::FnDecl>())
+      info_->functions.insert(fn->name.text);
+    else if (const auto* ext = item->As<syntax::ExternDecl>())
+      info_->functions.insert(ext->c_name.GetValue());
+    else if (const auto* binding = item->As<syntax::Binding>(); binding && binding->pattern == nullptr)
+      info_->bindings.insert(binding->name.text);
+  }
+
+  // The variants of a type: the ones written with a payload, and a bare name in a union that is not a type
+  // (`Reset` in `Increment | Reset`), which is how a variant without a payload is written.
+  for (const auto* item : items) {
+    const auto* type = item->As<syntax::TypeDecl>();
+    if (!type || !type->type)
+      continue;
+
+    std::vector<const Node*> members{};
+    if (const auto* onion = type->type->As<syntax::UnionType>())
+      members.assign(onion->members.begin(), onion->members.end());
+    else if (type->type->Is<syntax::VariantType>())
+      members.push_back(type->type);
+    else
+      continue;
+
+    auto& names = info_->type_variants[type->name.text];
+    for (const auto* member : members) {
+      if (const auto* variant = member->As<syntax::VariantType>()) {
+        info_->variants.insert(variant->name.text);
+        names.push_back(Qualify(variant->name.text));
+      } else if (const auto* named = member->As<syntax::NamedType>()) {
+        const auto& name = named->name.text;
+        if (named->args.empty() && !info_->types.contains(name) && !IsBuiltinTypeName(name)) {
+          info_->variants.insert(name);
+          names.push_back(Qualify(name));
+        }
+      } else if (const auto* qualified = member->As<syntax::QualifiedType>()) {
+        // `inv.Message` in a union is every variant `inv.Message` has
+        const auto alias = module_aliases_.find(qualified->qualifier.text);
+        if (alias == module_aliases_.end())
+          continue;
+        const auto found = alias->second->type_variants.find(qualified->member.GetValue());
+        if (found != alias->second->type_variants.end())
+          names.insert(names.end(), found->second.begin(), found->second.end());
+      }
+    }
+  }
+}
+
+void ExprBuilder::ImportModule(const syntax::UseDecl* ctx, const std::string& alias) {
+  const Span where = ctx->has_header ? ctx->header_span : ctx->span;
+  const module::Import* import = nullptr;
+  if (graph_module_ != nullptr) {
+    for (const auto& candidate : graph_module_->GetImports()) {
+      if (candidate.decl == ctx)
+        import = &candidate;
+    }
+  }
+  if (import == nullptr || import->module == nullptr) {
+    Error(where, "can't use the module \"" + ctx->header + "\": " +
+                     (graph_module_ == nullptr ? "this file was not loaded with its imports"
+                                               : "it could not be loaded (see the module errors)"));
+  }
+
+  // A module that is only used is one module however many files use it, so that what it declares is the same
+  // thing to all of them. A module that is mounted is a copy of its own for each mount: the same file mounted
+  // twice is two states and two sets of messages.
+  const auto key = mounted_aliases_.contains(alias) ? "mount:" + prefix_ + alias : import->module->GetPath().string();
+  auto& info = context_->infos[key];
+  if (!info) {
+    info = std::make_unique<ModuleInfo>();
+    info->prefix = Qualify(alias + ".");
+
+    // The module is built where it is first imported, completely, before the file that imports it goes on.
+    ExprBuilder child(owner_, import->module->GetTree());
+    child.module_ = module_;
+    child.module_scope_ = module_scope_;
+    child.context_ = context_;
+    child.graph_module_ = import->module;
+    child.prefix_ = info->prefix;
+    child.info_ = info.get();
+    child.include_tests_ = false;
+    child.BuildItems();
+  }
+  module_aliases_[alias] = info.get();
+}
+
+auto ExprBuilder::ResolveModuleMember(const Node* where, const ModuleInfo& info, const std::string& member) -> Expr* {
+  if (info.functions.contains(member) || info.bindings.contains(member))
+    return LoadExactName(where, info.prefix + member);
+  if (info.variants.contains(member))
+    return VariantExpr::New(info.prefix + member);
+  Error(where, "the module doesn't declare '" + member + "'");
+}
+
 auto ExprBuilder::CreateLocal(const Span& where, const std::string& name) -> LocalVariable* {
-  const auto local = GetScope()->CreateLocal(name);
+  const auto declared = GetScope() == module_scope_ ? Qualify(name) : name;
+  const auto local = GetScope()->CreateLocal(declared);
   if (!local)
     Error(where, "'" + name + "' is already defined in this scope");
   return local;
 }
 
 auto ExprBuilder::DeclareLocal(const Span& where, const std::string& name) -> LocalVariable* {
-  if (GetScope() == module_scope_ && function_names_.contains(name))
+  const auto declared = GetScope() == module_scope_ ? Qualify(name) : name;
+  if (GetScope() == module_scope_ && function_names_.contains(declared))
     Error(where, "'" + name + "' is already defined as a function");
-  const auto existing = GetScope()->GetLocal(name);
+  const auto existing = GetScope()->GetLocal(declared);
   if (existing)
     return existing;
   return CreateLocal(where, name);
@@ -178,19 +333,46 @@ auto ModuleBuilder::Build(const syntax::SyntaxTree& tree) -> Module* {
   return builder();
 }
 
+auto ModuleBuilder::Build(module::Module& root) -> Module* {
+  ModuleBuildContext context{};
+  ExprBuilder builder(this, root.GetTree());
+  builder.include_tests_ = include_tests_;
+  builder.graph_module_ = &root;
+  builder.context_ = &context;
+  return builder();
+}
+
 auto ExprBuilder::BuildModule() -> Module* {
   // TODO(@s0cks): get module name from the syntax tree
   const auto m = Module::New("Kura");
   module_ = m;
   module_scope_ = GetScope();
+  BuildItems();
+  return m;
+}
+
+// The declarations of one file: the program's own, or a module's. They go into the program's one Module, a
+// module's under the prefix it was imported with.
+auto ExprBuilder::BuildItems() -> void {
+  const auto m = module_;
   const auto& items = tree_.GetRoot()->items;
+
+  for (const auto* item : items) {
+    if (const auto* mount = item->As<syntax::MountDecl>())
+      mounted_aliases_.insert(mount->alias.GetValue());
+  }
 
   // Pass 0: `use` declarations. Their aliases are known before anything else
   // is built, so `alias.name` can be told apart from a property access.
   for (const auto* item : items) {
-    if (const auto* use = item->As<syntax::UseDecl>())
-      m->AddUse(BuildUseDecl(use));
+    if (const auto* use = item->As<syntax::UseDecl>()) {
+      if (const auto decl = BuildUseDecl(use))
+        m->AddUse(decl);
+    }
   }
+
+  // What this file declares, so that a name in it can be told to be its own.
+  CollectDeclaredNames();
 
   // Pass 1: declare every function so calls may refer to functions declared
   // later in the file. (Recursion is rejected later, by the call-graph check.)
@@ -229,12 +411,12 @@ auto ExprBuilder::BuildModule() -> Module* {
     } else {
       continue;
     }
-    if (function_names_.contains(next.name))
+    if (function_names_.contains(Qualify(next.name)))
       Error(next.where, "function '" + next.name + "' is already defined");
-    next.func = Function::New(next.name);
+    next.func = Function::New(Qualify(next.name));
     if (!GetScope()->CreateLocal(next.func->GetName()))
       Error(next.where, "failed to declare function '" + next.name + "'");
-    function_names_.insert(next.name);
+    function_names_.insert(Qualify(next.name));
     if (next.exported) {
       next.func->SetCSignature(BuildCSignature(item->As<syntax::ExternDecl>(), next.name));
       next.func->SetCExport(true);
@@ -468,8 +650,6 @@ auto ExprBuilder::BuildModule() -> Module* {
       }
     }
   }
-
-  return m;
 }
 
 auto ExprBuilder::BuildUseDecl(const syntax::UseDecl* ctx) -> UseDecl* {
@@ -481,8 +661,8 @@ auto ExprBuilder::BuildUseDecl(const syntax::UseDecl* ctx) -> UseDecl* {
     alias = ctx->alias.text;
   } else if (const auto derived = DeriveAlias(header)) {
     alias = *derived;
-  } else if (header.size() < 3 || header.substr(header.size() - 2) != ".h") {
-    Error(where, "'" + header + "' is not a C header: use \"name.h\" (Kura modules are not supported yet)");
+  } else if (header.size() < 3 || (header.substr(header.size() - 2) != ".h" && !header.ends_with(".kui"))) {
+    Error(where, "'" + header + "' is not a C header or a module: use \"name.h\" or \"name.kui\"");
   } else {
     Error(where, "cannot derive a name from '" + header + "'; write: use \"" + header + "\" as <name>");
   }
@@ -492,6 +672,12 @@ auto ExprBuilder::BuildUseDecl(const syntax::UseDecl* ctx) -> UseDecl* {
           "'c' is the name of the built-in C types (c.int, c.float, ...); write: use \"" + header + "\" as <name>");
   if (!use_aliases_.insert(alias).second)
     Error(where, "'" + alias + "' already names another use; write: use \"" + header + "\" as <name>");
+
+  // A module of this program, not a C header: its declarations are built into the program, under `alias.`.
+  if (header.ends_with(".kui")) {
+    ImportModule(ctx, alias);
+    return nullptr;
+  }
 
   std::string problem{};
   auto loaded = CHeader::Load(header, &problem);
@@ -609,8 +795,12 @@ auto ExprBuilder::ToCType(const syntax::Node* where, TypeExpr* type, const bool 
 }
 
 auto ExprBuilder::ResolveImport(const syntax::Node* ctx, const std::string& alias, const std::string& member) -> Expr* {
+  if (const auto module = module_aliases_.find(alias); module != module_aliases_.end())
+    return ResolveModuleMember(ctx, *module->second, member);
+
   const auto& header = headers_.at(alias);
-  const auto name = alias + "." + member;
+  // In an imported module, `m.sqrt` is that module's: `inv.m.sqrt`, so that its `m` is not the program's.
+  const auto name = Qualify(alias + "." + member);
   if (const auto fn = header->FindFunction(member)) {
     if (!fn->problem.empty())
       Error(ctx, name + " can't be called from Kura: " + fn->problem);
@@ -623,7 +813,7 @@ auto ExprBuilder::ResolveImport(const syntax::Node* ctx, const std::string& alia
         Error(ctx, "failed to declare " + name);
       module_->AddFunction(function);
     }
-    return LoadName(ctx, name);
+    return LoadExactName(ctx, name);
   }
   if (const auto constant = header->FindConstant(member)) {
     switch (constant->kind) {
@@ -704,14 +894,45 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     return types;
   };
 
-  if (const auto* onion = node->As<syntax::UnionType>())
-    return new UnionTypeExpr(build_all(onion->members));
+  if (const auto* onion = node->As<syntax::UnionType>()) {
+    std::vector<TypeExpr*> members{};
+    for (const auto* member : onion->members) {
+      // A bare name that is not a type is a variant without a payload: this module's own, if it declares it.
+      if (const auto* bare = member->As<syntax::NamedType>(); bare && bare->args.empty() &&
+                                                              info_->variants.contains(bare->name.text) &&
+                                                              !info_->types.contains(bare->name.text)) {
+        members.push_back(new NamedTypeExpr(Qualify(bare->name.text)));
+        continue;
+      }
+
+      // `inv.Message` in a union is the variants of `inv.Message`: they are members of this union too.
+      if (const auto* qualified = member->As<syntax::QualifiedType>()) {
+        const auto alias = module_aliases_.find(qualified->qualifier.text);
+        if (alias != module_aliases_.end()) {
+          const auto full = alias->second->prefix + qualified->member.GetValue();
+          const auto& decls = module_->types;
+          const auto found = std::find_if(decls.begin(), decls.end(), [&](const auto* decl) {
+            return decl->GetName() == full;
+          });
+          if (found != decls.end()) {
+            if (const auto inner = (*found)->GetDefinition()->AsUnion()) {
+              for (auto* part : inner->GetMembers())
+                members.push_back(part);
+              continue;
+            }
+          }
+        }
+      }
+      members.push_back(BuildType(member));
+    }
+    return new UnionTypeExpr(std::move(members));
+  }
 
   if (const auto* variant = node->As<syntax::VariantType>())
-    return new VariantTypeExpr(variant->name.text, BuildType(variant->payload));
+    return new VariantTypeExpr(Qualify(variant->name.text), BuildType(variant->payload));
 
   if (const auto* named = node->As<syntax::NamedType>())
-    return new NamedTypeExpr(named->name.text, build_all(named->args));
+    return new NamedTypeExpr(QualifyType(named->name.text), build_all(named->args));
 
   if (const auto* tuple = node->As<syntax::TupleType>())
     return new TupleTypeExpr(build_all(tuple->elements));
@@ -722,6 +943,11 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     const auto name = qualified->member.GetValue();
     if (alias != "c" && !use_aliases_.contains(alias))
       Error(qualified, "'" + alias + "' is not a use");
+    if (const auto module = module_aliases_.find(alias); module != module_aliases_.end()) {
+      if (!module->second->types.contains(name))
+        Error(qualified, "the module '" + alias + "' doesn't declare a type named '" + name + "'");
+      return new NamedTypeExpr(module->second->prefix + name, std::move(args));
+    }
     if (alias != "c") {
       const auto type = headers_.at(alias)->FindType(name);
       if (!type)
@@ -755,7 +981,8 @@ auto ExprBuilder::BuildTypeDecl(const syntax::TypeDecl* ctx) -> TypeDecl* {
   std::vector<std::string> params{};
   for (const auto& param : ctx->type_params)
     params.push_back(param.text);
-  return new TypeDecl(ctx->name.text, std::move(params), BuildType(ctx->type), BuildDirectives(ctx->directives));
+  return new TypeDecl(Qualify(ctx->name.text), std::move(params), BuildType(ctx->type),
+                      BuildDirectives(ctx->directives));
 }
 
 // ╭─────────────╮
@@ -788,7 +1015,7 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
     case Node::kVarRef:
       return LoadName(node, node->As<syntax::VarRef>()->name.text);
     case Node::kVariantRef:
-      return VariantExpr::New(node->As<syntax::VariantRef>()->name.text);
+      return VariantExpr::New(QualifyVariant(node->As<syntax::VariantRef>()->name.text));
     case Node::kSeqLit: {
       ExprList items{};
       for (const auto* item : node->As<syntax::SeqLit>()->elements)
@@ -956,7 +1183,7 @@ auto ExprBuilder::BuildPipeBack(const syntax::PipeBack* back) -> Expr* {
   if (const auto* variant = back->function->As<syntax::VariantRef>()) {
     if (IsCastTargetName(variant->name.text))
       return CastExpr::New(variant->name.text, Build(back->argument));
-    return VariantExpr::New(variant->name.text, Build(back->argument));
+    return VariantExpr::New(QualifyVariant(variant->name.text), Build(back->argument));
   }
   const auto target = Build(back->function);
   return BuildCall(target, ExprList{Build(back->argument)});
@@ -1091,7 +1318,7 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
       // `payload |> Click()` is `Click(payload)`.
       if (!pipe_args.empty())
         Error(callee, "a piped variant takes no further arguments");
-      return VariantExpr::New(head->As<syntax::VariantRef>()->name.text, lhs);
+      return VariantExpr::New(QualifyVariant(head->As<syntax::VariantRef>()->name.text), lhs);
     }
     const auto head_name =
         head->Is<syntax::VarRef>() ? head->As<syntax::VarRef>()->name.text : head->As<syntax::VariantRef>()->name.text;
@@ -1197,7 +1424,7 @@ auto ExprBuilder::ApplyStage(Expr* value, const syntax::Node* stage, const Span&
     if (IsCastTargetName(variant->name.text))
       return CastExpr::New(variant->name.text, value);
 
-    return VariantExpr::New(variant->name.text, value);
+    return VariantExpr::New(QualifyVariant(variant->name.text), value);
   }
 
   return BuildCall(Build(stage), ExprList{value});
@@ -1342,7 +1569,19 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
     const auto args = BuildArgs(ctx->args);
     if (args.size() != 1)
       Error(ctx, "variant '" + name + "' takes exactly one payload");
-    return VariantExpr::New(name, args.front());
+    return VariantExpr::New(QualifyVariant(name), args.front());
+  }
+
+  // `inv.Click(payload)`: a variant of an imported module
+  if (const auto* member = ctx->callee->As<syntax::Member>()) {
+    const auto* head = member->object ? member->object->As<syntax::VarRef>() : nullptr;
+    const auto module = head ? module_aliases_.find(head->name.text) : module_aliases_.end();
+    if (module != module_aliases_.end() && module->second->variants.contains(member->member.text)) {
+      const auto args = BuildArgs(ctx->args);
+      if (args.size() != 1)
+        Error(ctx, "variant '" + member->member.text + "' takes exactly one payload");
+      return VariantExpr::New(module->second->prefix + member->member.text, args.front());
+    }
   }
 
   if (const auto* var = ctx->callee->As<syntax::VarRef>()) {
@@ -2202,9 +2441,14 @@ auto ExprBuilder::BuildPattern(const Node* node) -> PatternExpr* {
     return BuildLiteralPattern(lit);
   if (const auto* binding = node->As<syntax::BindingPattern>())
     return BindingPatternExpr::New(CreateLocal(binding->span, binding->name.text));
+  if (const auto* type = node->As<syntax::TypePattern>()) {
+    // `inv.Message => ...` is expanded where the arm is built, one arm to a variant (see BuildTypeArms).
+    Error(type, "a type of a module can only be matched as an arm of a `match`: `" + type->qualifier.text + "." +
+                    type->member.text + " => ...`");
+  }
   if (const auto* variant = node->As<syntax::VariantPattern>()) {
     const auto payload = variant->payload ? BuildPattern(variant->payload) : nullptr;
-    return VariantPatternExpr::New(variant->name.text, payload);
+    return VariantPatternExpr::New(QualifyVariant(variant->name.text), payload);
   }
   if (const auto* range = node->As<syntax::RangePattern>()) {
     const auto bound = [&](const Node* end) -> LiteralExpr* {
@@ -2221,7 +2465,7 @@ auto ExprBuilder::BuildPattern(const Node* node) -> PatternExpr* {
       // the name must be a type of this module; the fields are matched by name, whatever the type
       const auto& types = module_->types;
       const auto declared = std::any_of(types.begin(), types.end(), [&](const auto* decl) {
-        return decl->GetName() == record->type_name.text;
+        return decl->GetName() == QualifyType(record->type_name.text);
       });
       if (!declared)
         Error(record->type_name.span, "there is no type named `" + record->type_name.text + "`");
@@ -2240,10 +2484,96 @@ auto ExprBuilder::BuildPattern(const Node* node) -> PatternExpr* {
   Error(node, "invalid match pattern");
 }
 
+// `inv.Message => body`: an arm for every variant a value of the module's type can be.
+//
+// A value is told to be one variant or another by its name at run time, and the type of a match's subject is
+// the whole union: it is not made narrower by the arm that matched. So that the arm's body gets what `inv.update`
+// needs, a `inv.Message`, and not the program's whole `Message`, each variant gets an arm of its own, and in it
+// the subject is built again as that variant, out of what the arm's pattern took from it:
+//
+//     inv.Add     => body(msg = inv.Add)
+//     inv.Set(p)  => body(msg = inv.Set(p))
+void ExprBuilder::BuildTypeArms(MatchExpr* expr, const syntax::MatchArm* arm, const syntax::TypePattern* type,
+                                LocalVariable* subject) {
+  const auto alias = module_aliases_.find(type->qualifier.text);
+  if (alias == module_aliases_.end())
+    Error(type, "'" + type->qualifier.text + "' is not an imported module");
+
+  const auto member = type->member.GetValue();
+  const auto full = alias->second->prefix + member;
+  const auto& decls = module_->types;
+  const auto found = std::find_if(decls.begin(), decls.end(), [&](const auto* decl) {
+    return decl->GetName() == full;
+  });
+  if (found == decls.end())
+    Error(type, "the module '" + type->qualifier.text + "' has no type named '" + member + "'");
+
+  // what each variant is called in the program, and whether it carries something
+  struct Variant {
+    std::string name;
+    bool has_payload;
+  };
+  std::vector<Variant> variants{};
+  const auto add = [&](TypeExpr* part) {
+    if (const auto variant = part->AsVariant())
+      variants.push_back({variant->GetTypeName(), variant->GetPayload() != nullptr});
+    else if (const auto named = part->AsNamed();
+             named && named->GetArgs().empty() &&
+             alias->second->variants.contains(named->GetTypeName().substr(alias->second->prefix.size())))
+      variants.push_back({named->GetTypeName(), false});
+  };
+  const auto definition = (*found)->GetDefinition();
+  if (const auto onion = definition->AsUnion()) {
+    for (auto* part : onion->GetMembers())
+      add(part);
+  } else {
+    add(definition);
+  }
+  if (variants.empty())
+    Error(type, "'" + type->qualifier.text + "." + member + "' has no variants to match");
+
+  for (const auto& variant : variants) {
+    LocalsScope arm_scope(GetOwner());
+    PatternExpr* pattern = nullptr;
+    std::function<Expr*()> again;
+    if (variant.has_payload) {
+      const auto payload = CreateLocal(arm->span, "%payload" + std::to_string(pipe_count_++));
+      pattern = VariantPatternExpr::New(variant.name, BindingPatternExpr::New(payload));
+      again = [name = variant.name, payload]() -> Expr* {
+        return VariantExpr::New(name, LoadLocalExpr::New(payload));
+      };
+    } else {
+      pattern = VariantPatternExpr::New(variant.name, nullptr);
+      again = [name = variant.name]() -> Expr* {
+        return VariantExpr::New(name);
+      };
+    }
+
+    // in the arm, the subject is this variant
+    const auto outer_local = narrowed_local_;
+    const auto outer_again = narrowed_again_;
+    narrowed_local_ = subject;
+    narrowed_again_ = again;
+    Expr* guard = arm->guard != nullptr ? Build(arm->guard) : nullptr;
+    const auto body = BuildSeq(arm->body);
+    narrowed_local_ = outer_local;
+    narrowed_again_ = outer_again;
+
+    expr->AppendCase(CaseExpr::New(pattern, body, guard)->AsCase());
+  }
+}
+
 auto ExprBuilder::BuildMatch(const syntax::MatchExpr* ctx) -> Expr* {
-  const auto expr = MatchExpr::New(Build(ctx->scrutinee))->AsMatch();
+  const auto scrutinee = Build(ctx->scrutinee);
+  const auto expr = MatchExpr::New(scrutinee)->AsMatch();
+  // the variable the arms are about, when there is one: what a `inv.Message` arm makes narrower
+  LocalVariable* subject = scrutinee->IsLoadLocal() ? scrutinee->AsLoadLocal()->GetLocal() : nullptr;
   for (const auto* arm_node : ctx->arms) {
     const auto* arm = arm_node->As<syntax::MatchArm>();
+    if (const auto* type = arm->pattern ? arm->pattern->As<syntax::TypePattern>() : nullptr) {
+      BuildTypeArms(expr, arm, type, subject);
+      continue;
+    }
     // Names bound by the pattern are visible in the guard and the arm body only.
     LocalsScope arm_scope(GetOwner());
     const auto pattern = BuildPattern(arm->pattern);
@@ -2416,6 +2746,10 @@ void ExprBuilder::AddSetRule(const syntax::SetRule* rule) {
 }
 
 auto ExprBuilder::BuildUi(const syntax::UiElement* ctx) -> Expr* {
+  // `#inv` where `inv` is mounted stands for `inv.view(state.inv)`: see `mount`
+  if (ctx->expansion != nullptr)
+    return Build(ctx->expansion);
+
   const auto& tag = ctx->tag.text;
   const auto kind = ParseNodeExprKind(tag);
   if (!kind)

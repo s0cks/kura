@@ -1,0 +1,21 @@
+// A module that is a library: types, a constant, and functions, one of them private in spirit (`twice`).
+type Point = {
+  x: Int,
+  y: Int,
+}
+
+type Shape = Circle(Int) | Square(Int)
+
+let origin: Point = { x: 0, y: 0 }
+
+fn twice(n: Int): Int => n * 2
+
+fn double(n: Int): Int => twice(n)
+
+fn add(a: Point, b: Point): Point => { x: a.x + b.x, y: a.y + b.y }
+
+fn area(s: Shape): Int =>
+  match s {
+    Circle(r) => r * r * 3,
+    Square(w) => w * w
+  }

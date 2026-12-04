@@ -507,6 +507,7 @@ LOWER_FN(Module) {
   LowerDocCommentIfExists(parts, rhs);
   parts.push_back(NewHardLine());
 
+  // use expressions first, then the mounts that follow them
   std::vector<NodePtr> use{};
   LowerAllOfType<syntax::UseDecl>(use, rhs.items);
   LowerAllOfType<syntax::MountDecl>(use, rhs.items);

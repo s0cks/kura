@@ -27,6 +27,10 @@ struct Module;
 class Parser;
 }  // namespace kura
 
+namespace kura::module {
+class Module;
+}  // namespace kura::module
+
 namespace kura::expr {
 // Raised when the syntax tree is well formed but cannot be turned into an Expr
 // tree: either the program is wrong (undefined name, ...) or it uses syntax the
@@ -36,6 +40,8 @@ class BuildError : public std::runtime_error {
   size_t line_;
   size_t column_;
   Span span_;
+  // The file the problem is in, when it is not the one being compiled: a module that file imports.
+  std::string file_{};
 
  public:
   BuildError(const size_t line, const size_t column, const std::string& message, const Span& span = {}) :
@@ -55,6 +61,14 @@ class BuildError : public std::runtime_error {
     return column_;
   }
 
+  auto GetFile() const -> const std::string& {
+    return file_;
+  }
+
+  void SetFile(std::string file) {
+    file_ = std::move(file);
+  }
+
   // Where in the source the problem is, for tools that want to underline it.
   auto GetSpan() const -> const Span& {
     return span_;
@@ -63,6 +77,27 @@ class BuildError : public std::runtime_error {
   auto ToString() const -> std::string {
     return std::to_string(line_) + ":" + std::to_string(column_) + ": " + what();
   }
+};
+
+// What a module declared, under the names it gave things. A module that is imported has its names put in
+// front of: `inv` declaring `update` is `inv.update` in the program, so two modules can both have an `update`,
+// a `State` or a `Reset`, and the program tells them apart by name the way it tells C's `m.sqrt` from a `sqrt`
+// of its own.
+struct ModuleInfo {
+  std::string prefix{};  // `inv.`, or nothing for the program's own file
+  std::unordered_set<std::string> functions{};
+  std::unordered_set<std::string> bindings{};
+  std::unordered_set<std::string> types{};
+  std::unordered_set<std::string> variants{};
+  // For each type that is a union (or one variant), the variants a value of it can be, in the names the program
+  // gives them: what `inv.Message` stands for in a pattern.
+  std::unordered_map<std::string, std::vector<std::string>> type_variants{};
+};
+
+// Shared by the builders of the modules of one program: each module is built once, however many modules
+// import it, and keeps the prefix it was first imported under.
+struct ModuleBuildContext {
+  std::unordered_map<std::string, std::unique_ptr<ModuleInfo>> infos{};
 };
 
 class ExprBuilder;
@@ -111,6 +146,10 @@ class ModuleBuilder {
 
   // `tree` must be valid (no syntax errors). Throws BuildError.
   auto Build(const syntax::SyntaxTree& tree) -> Module*;
+
+  // A program of several files: `root` and the modules it imports, loaded and checked (see frontend/module).
+  // Everything is built into one Module, the imported modules' names under the names they were imported as.
+  auto Build(module::Module& root) -> Module*;
 
   auto operator()(const syntax::SyntaxTree& tree) -> Module* {
     return Build(tree);
@@ -173,6 +212,45 @@ class ExprBuilder {
   uint32_t active_test_flags_ = 0;
   uint32_t num_tests_ = 0;
   uint32_t num_benchmarks_ = 0;
+
+  // ---- modules ----
+  // The module this tree is, in the graph. Null for a tree that was not loaded through one.
+  module::Module* graph_module_ = nullptr;
+  ModuleBuildContext* context_ = nullptr;
+  // What to put in front of what this file declares: `inv.` for a module imported as `inv`, nothing for the
+  // program's own file.
+  std::string prefix_{};
+  ModuleInfo own_info_{};
+  ModuleInfo* info_ = &own_info_;
+  // the modules this file imported, by the name it gave them
+  std::unordered_map<std::string, ModuleInfo*> module_aliases_{};
+  // the imports that are mounted: each is a copy of its own, with its own state and messages
+  std::unordered_set<std::string> mounted_aliases_{};
+
+  auto Qualify(const std::string& name) const -> std::string {
+    return prefix_ + name;
+  }
+
+  // `State` in a module imported as `inv` is the program's `inv.State`, if the module declares a type by that
+  // name; a name it doesn't declare (`Int`, a type parameter) is left as it is.
+  auto QualifyType(const std::string& name) const -> std::string;
+  // The same for `Reset`, `Add(1)`: a variant the module declares is its own, anything else (`Some`) is not.
+  auto QualifyVariant(const std::string& name) const -> std::string;
+
+  // Fills `info_` from the declarations of this file, before anything is built.
+  void CollectDeclaredNames();
+  auto BuildItems() -> void;
+  // `use "x.kui" as alias`: builds that module (once), and makes `alias.name` mean what it declares.
+  void ImportModule(const syntax::UseDecl* ctx, const std::string& alias);
+  // `inv.update`, `inv.start`: a function or constant of an imported module
+  auto ResolveModuleMember(const syntax::Node* where, const ModuleInfo& info, const std::string& member) -> Expr*;
+  auto LoadExactName(const syntax::Node* where, const std::string& name) -> Expr*;
+  auto LoadNameUnnarrowed(const syntax::Node* where, const std::string& name) -> Expr*;
+  void BuildTypeArms(MatchExpr* expr, const syntax::MatchArm* arm, const syntax::TypePattern* type,
+                     LocalVariable* subject);
+  // while building an arm of a type pattern: the subject, and how to make it again as the variant that matched
+  LocalVariable* narrowed_local_ = nullptr;
+  std::function<Expr*()> narrowed_again_{};
 
   auto BuildBenchmarkBuiltin(const syntax::Node* where, const std::string& name, ExprList args) -> Expr*;
   auto ResolveBuiltin(const Span& where, const std::string& name) -> Expr*;
@@ -304,6 +382,11 @@ class ExprBuilder {
 
   // The text of a node, as it was written.
   auto TextOf(const syntax::Node* node) const -> std::string {
+    // Nodes `mount` makes have the span of the `mount`, so what they say is in the node, not in the text.
+    if (const auto* ref = node->As<syntax::VarRef>())
+      return ref->name.text;
+    if (const auto* ref = node->As<syntax::VariantRef>())
+      return ref->name.text;
     return std::string(tree_.GetText(node));
   }
 

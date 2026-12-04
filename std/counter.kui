@@ -1,3 +1,11 @@
+
+// A counter: a number and the two buttons that change it.
+//
+// This is the smallest module that follows the UI contract, so it can be
+// mounted into a program instead of being copied into it:
+//
+//   use "std/counter.kui"
+//   mount counter
 type Message = Decrement  | Increment
 
 type State = {
