@@ -79,7 +79,7 @@ struct Attr {
 };
 
 // clang-format off
-#define FOR_EACH_NODE(V)      \
+#define FOR_EACH_DJOT_NODE(V)      \
   /* Document & Containers */ \
   V(Document)                 \
   V(Div)                      \
@@ -128,14 +128,14 @@ class Node;
 using NodeFn = std::function<void(Node*)>;
 
 #define FORWARD_DECLARE(Name) class Name;
-FOR_EACH_NODE(FORWARD_DECLARE)
+FOR_EACH_DJOT_NODE(FORWARD_DECLARE)
 #undef FORWARD_DECLARE
 
 class Node {
  public:
   enum Kind : uint8_t {
 #define DEFINE_KIND(Name) k##Name,
-    FOR_EACH_NODE(DEFINE_KIND)
+    FOR_EACH_DJOT_NODE(DEFINE_KIND)
 #undef DEFINE_KIND
   };
 
@@ -190,7 +190,7 @@ static inline auto Name(const Node::Kind rhs) -> std::string_view {
   case Node::k##Name:     \
     return #Name;
 
-    FOR_EACH_NODE(DEFINE_CASE)
+    FOR_EACH_DJOT_NODE(DEFINE_CASE)
 #undef DEFINE_CASE
   }
 
@@ -296,6 +296,10 @@ struct CodeBlock : Block {
     return language.empty() || language == "kura";
   }
 
+  [[nodiscard]] auto IsShouldFail() const -> bool {
+    return attr.HasClass("should-fail");
+  }
+
   [[nodiscard]] auto IsCompileFail() const -> bool {
     return attr.HasClass("compile-fail");
   }
@@ -308,8 +312,8 @@ struct CodeBlock : Block {
     return attr.HasClass("should-panic");
   }
 
-  [[nodiscard]] auto IsIgnored() const -> bool {
-    return attr.HasClass("ignore");
+  [[nodiscard]] auto IsShouldSkip() const -> bool {
+    return attr.HasClass("skip");
   }
 };
 

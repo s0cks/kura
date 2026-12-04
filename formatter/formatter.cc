@@ -148,7 +148,7 @@ void Formatter::Format(std::ostream& stream, const syntax::SyntaxTree& rhs, cons
   if (!rhs.GetRoot())
     return;
 
-  DocumentBuilder builder(config);
+  DocumentBuilder builder(rhs.GetSource(), config);
   const auto doc = builder.Lower(*rhs.GetRoot());
   if (!doc)
     return;

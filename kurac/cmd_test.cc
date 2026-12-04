@@ -14,6 +14,18 @@ COMMAND_ARGS(Test) {
       .help("Abort each test on its first failing assertion")
       .flag()
       .store_into(opts.fail_fast);
+  // clang-format off
+  auto& docs_group = cmd.add_group("docs");
+  docs_group.add_argument("--docs")
+    .help("Include doctests")
+    .flag()
+    .store_into(opts.run_doctests);
+  docs_group.add_argument("--skip-docs")
+    .help("Skip doctests")
+    .flag()
+    .implicit_value(false)
+    .store_into(opts.run_doctests);
+  // clang-format on
 }
 
 COMMAND_FN(Test) {

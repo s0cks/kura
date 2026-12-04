@@ -234,6 +234,28 @@ struct DocComment : Node {
 
     return ss.str();
   }
+
+  [[nodiscard]] auto GetTextWithLineMap(const SourceFile& source, std::vector<uint32_t>& line_map) const
+      -> std::string {
+    std::string out;
+    line_map.clear();
+    line_map.push_back(0);
+    for (const auto& span : lines) {
+      std::string_view line = source.GetText(span);
+      if (line.starts_with("//")) {
+        line.remove_prefix(2);
+        if (!line.empty() && line.front() == ' ') {
+          line.remove_prefix(1);
+        }
+      }
+
+      out.append(line);
+      out.push_back('\n');
+      line_map.push_back(source.GetPosition(span.begin).line);
+    }
+
+    return out;
+  }
 };
 
 #define DEFINE_DECL_NODE(Name) \

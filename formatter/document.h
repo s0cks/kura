@@ -85,6 +85,10 @@ static inline auto NewGroup(NodePtr node) -> NodePtr {
   return std::make_shared<Node>(Group{node});
 }
 
+static inline auto NewGroup(const std::vector<NodePtr> values) -> NodePtr {
+  return NewGroup(NewConcat(std::move(values)));
+}
+
 static inline auto Punctuate(NodePtr separator, const std::vector<NodePtr>& elements) -> NodePtr {
   std::vector<NodePtr> nodes;
   for (size_t i = 0; i < elements.size(); ++i) {

@@ -17,21 +17,289 @@ static inline bool IsBracedBlock(const syntax::Node* node) {
                   node->Is<syntax::RecordUpdate>() || node->Is<syntax::MatchExpr>());
 }
 
+struct Parts {
+  NodeList nodes{};
+
+  auto begin() -> NodeList::iterator {
+    return nodes.begin();
+  }
+
+  auto begin() const -> NodeList::const_iterator {
+    return nodes.begin();
+  }
+
+  auto end() -> NodeList::iterator {
+    return nodes.end();
+  }
+
+  auto end() const -> NodeList::const_iterator {
+    return nodes.end();
+  }
+
+  auto empty() const -> bool {
+    return nodes.empty();
+  }
+
+  inline void reserve(const NodeList::size_type rhs) {
+    nodes.reserve(rhs);
+  }
+
+  inline void push_back(const NodeList::value_type& rhs) {
+    nodes.push_back(rhs);
+  }
+
+  inline void push_back(NodeList::value_type&& rhs) {
+    nodes.push_back(std::forward<NodeList::value_type&&>(rhs));
+  }
+
+  inline void push_back(const std::string_view rhs) {
+    nodes.push_back(NewText(rhs));
+  }
+
+  inline void push_back(const syntax::Name& rhs) {
+    nodes.push_back(FormatName(rhs));
+  }
+
+  operator NodePtr() const {
+    if (nodes.empty())
+      return NewEmpty();
+
+    return NewGroup(std::move(nodes));
+  }
+
+  operator NodeList&() {
+    return nodes;
+  }
+
+  operator const NodeList&() const {
+    return nodes;
+  }
+};
+
 #define LOWER_FN(Name) auto DocumentBuilder::Lower##Name(const syntax::Name& rhs)->NodePtr
 
+LOWER_FN(Cast) {
+  Parts parts{};
+  parts.push_back(rhs.target.text);
+  parts.push_back("(");
+  if (rhs.value) {
+    parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                                 NewBreakIf(NewEmpty(), NewEmpty()),
+                                                 Lower(*rhs.value),
+                                             })));
+    parts.push_back(NewBreakIf(NewEmpty(), NewEmpty()));
+  }
+  parts.push_back(")");
+  return parts;
+}
+
+LOWER_FN(Assert) {
+  Parts parts{};
+  parts.push_back("assert(");
+
+  std::vector<NodePtr> args{};
+  if (rhs.cond)
+    args.push_back(Lower(*rhs.cond));
+
+  if (rhs.message) {
+    args.push_back(NewText(","));
+    args.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
+    args.push_back(Lower(*rhs.message));
+  }
+
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewBreakIf(NewEmpty(), NewEmpty()),
+                                               NewConcat(std::move(args)),
+                                           })));
+  parts.push_back(NewBreakIf(NewEmpty(), NewEmpty()));
+  parts.push_back(")");
+  return parts;
+}
+
+LOWER_FN(TuplePattern) {
+  Parts parts{};
+  parts.push_back("(");
+
+  std::vector<NodePtr> items{};
+  const size_t total = rhs.elements.size() + (rhs.rest_index >= 0 ? 1 : 0);
+  size_t emitted = 0;
+
+  auto append_sep = [&]() {
+    if (++emitted < total) {
+      items.push_back(NewText(","));
+      items.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
+    }
+  };
+
+  for (size_t i = 0; i < rhs.elements.size(); ++i) {
+    if (rhs.rest_index >= 0 && static_cast<size_t>(rhs.rest_index) == i) {
+      items.push_back(rhs.rest.missing ? NewText("...") : NewText("..." + rhs.rest.text));
+      append_sep();
+    }
+    items.push_back(Lower(*rhs.elements[i]));
+    append_sep();
+  }
+
+  if (rhs.rest_index >= 0 && static_cast<size_t>(rhs.rest_index) >= rhs.elements.size()) {
+    items.push_back(rhs.rest.missing ? NewText("...") : NewText("..." + rhs.rest.text));
+  }
+
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewBreakIf(NewEmpty(), NewEmpty()),
+                                               NewConcat(std::move(items)),
+                                           })));
+  parts.push_back(NewBreakIf(NewEmpty(), NewEmpty()));
+  parts.push_back(")");
+  return parts;
+}
+
+LOWER_FN(Error) {
+  Parts parts{};
+  parts.push_back("error");
+  parts.push_back("(");
+  parts.push_back(std::string(source_.GetText(rhs.span)));
+  parts.push_back(")");
+  return parts;
+}
+
+LOWER_FN(TupleLit) {
+  Parts parts{};
+  parts.push_back("(");
+
+  std::vector<NodePtr> items{};
+  for (size_t i = 0; i < rhs.elements.size(); ++i) {
+    if (i > 0) {
+      items.push_back(NewText(","));
+      items.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
+    }
+
+    items.push_back(Lower(*rhs.elements[i]));
+  }
+
+  if (rhs.elements.size() == 1)
+    items.push_back(NewText(","));
+
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewBreakIf(NewEmpty(), NewEmpty()),
+                                               NewConcat(std::move(items)),
+                                           })));
+  parts.push_back(NewBreakIf(NewEmpty(), NewEmpty()));
+  parts.push_back(")");
+  return parts;
+}
+
+LOWER_FN(TupleType) {
+  Parts parts{};
+  parts.push_back("(");
+
+  std::vector<NodePtr> items{};
+  for (size_t i = 0; i < rhs.elements.size(); ++i) {
+    if (i > 0) {
+      items.push_back(NewText(","));
+      items.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
+    }
+
+    items.push_back(Lower(*rhs.elements[i]));
+  }
+
+  if (rhs.elements.size() == 1)
+    items.push_back(NewText(","));
+
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewBreakIf(NewEmpty(), NewEmpty()),
+                                               NewConcat(std::move(items)),
+                                           })));
+  parts.push_back(NewBreakIf(NewEmpty(), NewEmpty()));
+  parts.push_back(")");
+  return parts;
+}
+
+LOWER_FN(BenchmarkDecl) {
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
+
+  parts.push_back("benchmark \"");
+  parts.push_back(rhs.name);
+  parts.push_back("\"");
+
+  parts.push_back("(");
+  if (rhs.param)
+    parts.push_back(Lower(*rhs.param));
+  parts.push_back(")");
+
+  if (rhs.body) {
+    parts.push_back(" ");
+    parts.push_back(Lower(*rhs.body));
+  }
+
+  return parts;
+}
+
+LOWER_FN(PipeBack) {
+  Parts parts{};
+  if (rhs.function)
+    parts.push_back(Lower(*rhs.function));
+
+  parts.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewSoftLine(),
+                                               NewText("<| "),
+                                               rhs.argument ? Lower(*rhs.argument) : NewEmpty(),
+                                           })));
+  return parts;
+}
+
+LOWER_FN(TodoExpr) {
+  return NewText("???");
+}
+
+LOWER_FN(DocComment) {
+  if (rhs.lines.empty())
+    return NewEmpty();
+
+  Parts parts{};
+  parts.reserve(rhs.lines.size() * 2);
+
+  for (size_t i = 0; i < rhs.lines.size(); ++i) {
+    if (i > 0) {
+      parts.push_back(NewHardLine());  // or your unconditional newline builder (e.g. NewLine())
+    }
+
+    std::string_view raw = source_.GetText(rhs.lines[i]);
+    // Trim trailing spaces/tabs/CR
+    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r')) {
+      raw.remove_suffix(1);
+    }
+
+    if (raw == "//") {
+      parts.push_back("//");
+    } else if (raw.starts_with("//") && raw.size() > 2 && raw[2] != ' ' && raw[2] != '/' && raw[2] != '!') {
+      // Normalize `//foo` -> `// foo` while preserving `// foo`
+      std::string normalized = "// ";
+      normalized.append(raw.substr(2));
+      parts.push_back(std::move(normalized));
+    } else {
+      parts.push_back(std::string(raw));
+    }
+  }
+
+  return parts;
+}
+
 LOWER_FN(MatchArm) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   parts.push_back(Lower(*rhs.pattern));
 
   if (rhs.guard) {
-    parts.push_back(NewText(" if "));
+    parts.push_back(" if ");
     parts.push_back(Lower(*rhs.guard));
   }
 
-  parts.push_back(NewText(" =>"));
+  parts.push_back(" =>");
 
   if (IsBracedBlock(rhs.body)) {
-    parts.push_back(NewText(" "));
+    parts.push_back(" ");
     parts.push_back(Lower(*rhs.body));
   } else {
     parts.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
@@ -41,7 +309,7 @@ LOWER_FN(MatchArm) {
                                              })));
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(MatchExpr) {
@@ -67,17 +335,11 @@ LOWER_FN(MatchExpr) {
 }
 
 LOWER_FN(UiElement) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
+  LowerDirectivesIfExists(parts, rhs);
 
-  for (const auto& dir : rhs.directives) {
-    parts.push_back(NewConcat({
-        Lower(*dir),
-        NewHardLine(),
-    }));
-  }
-
-  parts.push_back(NewText("#"));
-  parts.push_back(FormatName(rhs.tag));
+  parts.push_back("#");
+  parts.push_back(rhs.tag);
 
   if (rhs.has_props) {
     std::vector<NodePtr> props{};
@@ -87,7 +349,7 @@ LOWER_FN(UiElement) {
       props.push_back(Lower(*prop));
 
     if (props.empty()) {
-      parts.push_back(NewText("()"));
+      parts.push_back("()");
     } else {
       parts.push_back(NewGroup(NewConcat({
           NewText("("),
@@ -108,7 +370,7 @@ LOWER_FN(UiElement) {
       children.push_back(Lower(*child));
 
     if (children.empty()) {
-      parts.push_back(NewText(" {}"));
+      parts.push_back(" {}");
     } else {
       parts.push_back(NewConcat({
           NewText(" {"),
@@ -126,14 +388,14 @@ LOWER_FN(UiElement) {
     }
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(RecordType) {
   if (rhs.fields.empty())
     return NewText("{}");
 
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   for (const auto& field : rhs.fields)
     parts.push_back(Lower(*field));
 
@@ -141,7 +403,7 @@ LOWER_FN(RecordType) {
       NewText("{"),
       NewIndent(GetTabWidth(), NewConcat({
                                    NewHardLine(),
-                                   Punctuate(NewConcat({NewText(","), NewHardLine()}), parts),
+                                   Punctuate(NewConcat({NewText(","), NewHardLine()}), parts.nodes),
                                    NewText(","),
                                })),
       NewHardLine(),
@@ -150,23 +412,19 @@ LOWER_FN(RecordType) {
 }
 
 LOWER_FN(FnDecl) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
 
-  for (const auto& dir : rhs.directives)
-    parts.push_back(NewConcat({
-        Lower(*dir),
-        NewHardLine(),
-    }));
-
-  parts.push_back(NewText("fn "));
-  parts.push_back(FormatName(rhs.name));
+  parts.push_back("fn ");
+  parts.push_back(rhs.name);
 
   std::vector<NodePtr> args{};
   for (const auto& arg : rhs.params)
     args.push_back(Lower(*arg));
 
   if (args.empty()) {
-    parts.push_back(NewText("()"));
+    parts.push_back("()");
   } else {
     parts.push_back(NewGroup(NewConcat({
         NewText("("),
@@ -181,14 +439,14 @@ LOWER_FN(FnDecl) {
   }
 
   if (rhs.result) {
-    parts.push_back(NewText(": "));
+    parts.push_back(": ");
     parts.push_back(Lower(*rhs.result));
   }
 
-  parts.push_back(NewText(" =>"));
+  parts.push_back(" =>");
 
   if (IsBracedBlock(rhs.body)) {
-    parts.push_back(NewText(" "));
+    parts.push_back(" ");
     parts.push_back(Lower(*rhs.body));
   } else {
     parts.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
@@ -198,11 +456,11 @@ LOWER_FN(FnDecl) {
                                              })));
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(SeqLit) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   for (const auto& val : rhs.elements)
     parts.push_back(Lower(*val));
@@ -212,7 +470,7 @@ LOWER_FN(SeqLit) {
                                NewText(","),
                                NewLine(),
                            }),
-                           parts));
+                           parts.nodes));
 }
 
 LOWER_FN(UnitLit) {
@@ -224,7 +482,10 @@ LOWER_FN(NumberLit) {
 }
 
 LOWER_FN(Directive) {
-  std::vector<NodePtr> parts = {NewText("@"), FormatName(rhs.name)};
+  Parts parts{};
+  parts.push_back("@");
+  parts.push_back(rhs.name);
+
   if (rhs.has_parens) {
     std::vector<NodePtr> args{};
     for (auto* arg : rhs.args)
@@ -238,26 +499,24 @@ LOWER_FN(Directive) {
                                       args)));
   }
 
-  return NewConcat(parts);
+  return NewConcat(parts.nodes);
 }
 
 LOWER_FN(Module) {
-  // use expressions first, then the mounts that follow them
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  parts.push_back(NewHardLine());
+
   std::vector<NodePtr> use{};
-  for (const auto& item : rhs.items) {
-    if (const auto* use_node = item->As<syntax::UseDecl>())
-      use.push_back(Lower(*use_node));
-  }
-  for (const auto& item : rhs.items) {
-    if (const auto* mount_node = item->As<syntax::MountDecl>())
-      use.push_back(Lower(*mount_node));
-  }
+  LowerAllOfType<syntax::UseDecl>(use, rhs.items);
+  LowerAllOfType<syntax::MountDecl>(use, rhs.items);
   const auto use_node = use.empty() ? NewEmpty()
                                     : NewConcat({
                                           Punctuate(NewLine(true, true), use),
                                           NewLine(true, true),
                                           NewLine(true, true),
                                       });
+  parts.push_back(use_node);
 
   std::vector<NodePtr> items{};
   if (config_.types_first) {
@@ -284,60 +543,56 @@ LOWER_FN(Module) {
       items.push_back(Lower(*item));
     }
   }
+  parts.push_back(Punctuate(NewConcat({
+                                NewHardLine(),
+                                NewHardLine(),
+                            }),
+                            items));
 
-  return NewConcat({
-      use_node,
-      Punctuate(NewConcat({
-                    NewHardLine(),
-                    NewHardLine(),
-                }),
-                items),
-  });
+  return NewConcat(parts);
 }
 
 LOWER_FN(Binding) {
-  std::vector<NodePtr> parts{};
-  for (const auto* dir : rhs.directives) {
-    parts.push_back(Lower(*dir));
-    parts.push_back(NewLine(true, true));
-  }
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
 
   if (rhs.is_let)
-    parts.push_back(NewText("let "));
+    parts.push_back("let ");
 
   // `let { a, b } = r` destructures: there is a pattern where the name would be.
   if (rhs.pattern)
     parts.push_back(Lower(*rhs.pattern));
   else
-    parts.push_back(FormatName(rhs.name));
+    parts.push_back(rhs.name);
 
   if (rhs.annotation) {
-    parts.push_back(NewText(": "));
+    parts.push_back(": ");
     parts.push_back(Lower(*rhs.annotation));
   }
 
   if (rhs.value) {
-    parts.push_back(NewText(" ="));
+    parts.push_back(" =");
     parts.push_back(NewIndent(GetTabWidth(), NewConcat({
                                                  NewLine(),
                                                  Lower(*rhs.value),
                                              })));
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(Member) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   if (rhs.object) {
     parts.push_back(Lower(*rhs.object));
-    parts.push_back(NewText("."));
+    parts.push_back(".");
   }
 
-  parts.push_back(FormatName(rhs.member));
+  parts.push_back(rhs.member);
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(Call) {
@@ -362,19 +617,19 @@ LOWER_FN(Call) {
 }
 
 LOWER_FN(Unary) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   switch (rhs.op) {
     case syntax::Unary::kNeg:
-      parts.push_back(NewText("-"));
+      parts.push_back("-");
       break;
     case kura::syntax::Unary::kNot:
-      parts.push_back(NewText("!"));
+      parts.push_back("!");
       break;
   }
   parts.push_back(Lower(*rhs.operand));
 
-  return NewConcat(parts);
+  return NewConcat(parts.nodes);
 }
 
 LOWER_FN(Binary) {
@@ -453,11 +708,11 @@ LOWER_FN(WildcardPattern) {
 }
 
 LOWER_FN(LiteralPattern) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   if (rhs.negated)
-    parts.push_back(NewText("-"));
+    parts.push_back("-");
   parts.push_back(Lower(*rhs.literal));
-  return NewConcat(parts);
+  return NewConcat(parts.nodes);
 }
 
 LOWER_FN(RecordLit) {
@@ -483,40 +738,40 @@ LOWER_FN(RecordLit) {
 }
 
 LOWER_FN(Arg) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   switch (rhs.form) {
     case kura::syntax::Arg::kSpread:
-      parts.push_back(NewText("..."));
+      parts.push_back("...");
       break;
     case kura::syntax::Arg::kNamed:
-      parts.push_back(FormatName(rhs.name));
+      parts.push_back(rhs.name);
       if (rhs.value) {
-        parts.push_back(NewText(": "));
+        parts.push_back(": ");
         parts.push_back(Lower(*rhs.value));
       }
       break;
     case kura::syntax::Arg::kPun:
       // `width:`, the name and nothing after: the value is the one the parser made up
-      parts.push_back(FormatName(rhs.name));
-      parts.push_back(NewText(":"));
+      parts.push_back(rhs.name);
+      parts.push_back(":");
       break;
     case kura::syntax::Arg::kPositional:
       parts.push_back(Lower(*rhs.value));
       break;
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(Param) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
-  parts.push_back(FormatName(rhs.name));
-  parts.push_back(NewText(": "));
+  parts.push_back(rhs.name);
+  parts.push_back(": ");
   parts.push_back(Lower(*rhs.type));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(VarRef) {
@@ -528,7 +783,7 @@ LOWER_FN(Placeholder) {
 }
 
 LOWER_FN(Pipe) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   if (rhs.lhs)
     parts.push_back(Lower(*rhs.lhs));
@@ -541,7 +796,7 @@ LOWER_FN(Pipe) {
                                                  Lower(*rhs.stage),
                                              })));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(BoolLit) {
@@ -586,41 +841,41 @@ LOWER_FN(RecordPattern) {
   if (rhs.has_rest)
     items.push_back(NewText(rhs.rest.missing ? "..." : "..." + rhs.rest.text));
 
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   if (rhs.has_type) {
-    parts.push_back(FormatName(rhs.type_name));
-    parts.push_back(NewText(" "));
+    parts.push_back(rhs.type_name);
+    parts.push_back(" ");
   }
   parts.push_back(Enclose("{", "}", Punctuate(NewConcat({NewText(","), NewLine()}), items)));
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(QualifiedType) {
-  std::vector<NodePtr> parts{};
-  parts.push_back(FormatName(rhs.qualifier));
-  parts.push_back(NewText("."));
-  parts.push_back(FormatName(rhs.member));
+  Parts parts{};
+  parts.push_back(rhs.qualifier);
+  parts.push_back(".");
+  parts.push_back(rhs.member);
   if (!rhs.args.empty()) {
     std::vector<NodePtr> args{};
     for (const auto* arg : rhs.args)
       args.push_back(Lower(*arg));
-    parts.push_back(NewText("<"));
+    parts.push_back("<");
     parts.push_back(Punctuate(NewText(", "), args));
-    parts.push_back(NewText(">"));
+    parts.push_back(">");
   }
   return NewConcat(parts);
 }
 
 LOWER_FN(StaticAssert) {
-  std::vector<NodePtr> parts{};
-  parts.push_back(NewText("static-assert("));
+  Parts parts{};
+  parts.push_back("static-assert(");
   if (rhs.condition)
     parts.push_back(Lower(*rhs.condition));
   if (rhs.message) {
-    parts.push_back(NewText(", "));
+    parts.push_back(", ");
     parts.push_back(Lower(*rhs.message));
   }
-  parts.push_back(NewText(")"));
+  parts.push_back(")");
   return NewConcat(parts);
 }
 
@@ -649,33 +904,27 @@ static inline auto EscapeString(const std::string& text) -> std::string {
 }
 
 LOWER_FN(TestDecl) {
-  std::vector<NodePtr> parts{};
-  for (const auto& dir : rhs.directives) {
-    parts.push_back(NewConcat({
-        Lower(*dir),
-        NewHardLine(),
-    }));
-  }
-  parts.push_back(NewText("test \"" + EscapeString(rhs.name) + "\" "));
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
+
+  parts.push_back("test \"" + EscapeString(rhs.name) + "\" ");
   if (rhs.body)
     parts.push_back(Lower(*rhs.body));
-  return NewGroup(NewConcat(parts));
+
+  return parts;
 }
 
 LOWER_FN(ExternDecl) {
-  std::vector<NodePtr> parts{};
-  for (const auto& dir : rhs.directives) {
-    parts.push_back(NewConcat({
-        Lower(*dir),
-        NewHardLine(),
-    }));
-  }
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
 
-  parts.push_back(NewText("extern "));
+  parts.push_back("extern ");
   if (rhs.has_symbol)
-    parts.push_back(NewText("\"" + EscapeString(rhs.symbol) + "\" "));
-  parts.push_back(NewText("fn "));
-  parts.push_back(FormatName(rhs.c_name));
+    parts.push_back("\"" + EscapeString(rhs.symbol) + "\" ");
+  parts.push_back("fn ");
+  parts.push_back(rhs.c_name);
 
   std::vector<NodePtr> args{};
   for (const auto* param : rhs.params)
@@ -685,21 +934,22 @@ LOWER_FN(ExternDecl) {
   parts.push_back(Enclose("(", ")", Punctuate(NewText(", "), args)));
 
   if (rhs.result) {
-    parts.push_back(NewText(": "));
+    parts.push_back(": ");
     parts.push_back(Lower(*rhs.result));
   }
 
   if (rhs.body) {
-    parts.push_back(NewText(" =>"));
+    parts.push_back(" =>");
     if (IsBracedBlock(rhs.body)) {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(Lower(*rhs.body));
     } else {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(Lower(*rhs.body));
     }
   }
-  return NewGroup(NewConcat(parts));
+
+  return parts;
 }
 
 LOWER_FN(Paren) {
@@ -711,65 +961,66 @@ LOWER_FN(Paren) {
 }
 
 LOWER_FN(IsExpr) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   if (rhs.value)
     parts.push_back(Lower(*rhs.value));
-  parts.push_back(NewText(" is "));
+  parts.push_back(" is ");
   if (rhs.pattern)
     parts.push_back(Lower(*rhs.pattern));
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(ForExpr) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   // `for i in xs` has only the index; `for i, x in xs` has the element too.
   const auto head = [&]() {
-    parts.push_back(FormatName(rhs.first));
+    parts.push_back(rhs.first);
     if (rhs.second) {
-      parts.push_back(NewText(", "));
+      parts.push_back(", ");
       parts.push_back(Lower(*rhs.second));
     }
-    parts.push_back(NewText(" in "));
+
+    parts.push_back(" in ");
     parts.push_back(Lower(*rhs.iterable));
     if (rhs.guard) {
-      parts.push_back(NewText(" if "));
+      parts.push_back(" if ");
       parts.push_back(Lower(*rhs.guard));
     }
   };
 
   // `[ body for _, x in xs ]` is a comprehension: the body comes first and there is no `=>`.
   if (rhs.bracketed) {
-    parts.push_back(NewText("[ "));
+    parts.push_back("[ ");
     parts.push_back(Lower(*rhs.body));
-    parts.push_back(NewText(" for "));
+    parts.push_back(" for ");
     head();
-    parts.push_back(NewText(" ]"));
-    return NewGroup(NewConcat(parts));
+    parts.push_back(" ]");
+    return parts;
   }
 
-  parts.push_back(NewText("for "));
+  parts.push_back("for ");
   head();
 
   if (rhs.has_fold) {
-    parts.push_back(NewText(" fold "));
-    parts.push_back(FormatName(rhs.accumulator));
-    parts.push_back(NewText(" = "));
+    parts.push_back(" fold ");
+    parts.push_back(rhs.accumulator);
+    parts.push_back(" = ");
     parts.push_back(Lower(*rhs.initial));
   }
 
-  parts.push_back(NewText(" =>"));
+  parts.push_back(" =>");
   parts.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
   parts.push_back(NewIndent(GetTabWidth(), NewConcat({
                                                NewSoftLine(),
                                                Lower(*rhs.body),
                                            })));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(VariantPattern) {
-  std::vector<NodePtr> parts{};
-  parts.push_back(FormatName(rhs.name));
+  Parts parts{};
+  parts.push_back(rhs.name);
 
   if (rhs.payload) {
     parts.push_back(NewConcat({
@@ -779,7 +1030,7 @@ LOWER_FN(VariantPattern) {
     }));
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(VariantRef) {
@@ -787,14 +1038,14 @@ LOWER_FN(VariantRef) {
 }
 
 LOWER_FN(Lambda) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   std::vector<NodePtr> args{};
   for (const auto& arg : rhs.params)
     args.push_back(FormatName(arg));
 
   if (args.empty()) {
-    parts.push_back(NewText("()"));
+    parts.push_back("()");
   } else {
     parts.push_back(NewGroup(NewConcat({
         NewText("("),
@@ -808,10 +1059,10 @@ LOWER_FN(Lambda) {
     })));
   }
 
-  parts.push_back(NewText(" =>"));
+  parts.push_back(" =>");
 
   if (rhs.body && IsBracedBlock(rhs.body)) {
-    parts.push_back(NewText(" "));
+    parts.push_back(" ");
     parts.push_back(Lower(*rhs.body));
   } else if (rhs.body) {
     parts.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
@@ -821,11 +1072,11 @@ LOWER_FN(Lambda) {
                                              })));
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(Block) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   uint64_t num_sets = 0;
   for (const auto& stmt : rhs.statements) {
@@ -868,31 +1119,30 @@ LOWER_FN(Block) {
 }
 
 LOWER_FN(UseDecl) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
 
-  for (const auto& dir : rhs.directives)
-    parts.push_back(Lower(*dir));
-
-  parts.push_back(NewText("use"));
+  parts.push_back("use");
   parts.push_back(NewLine());
   parts.push_back(DoubleQuote(NewText(rhs.header)));
 
   if (rhs.has_alias) {
     parts.push_back(NewLine());
-    parts.push_back(NewText("as"));
+    parts.push_back("as");
     parts.push_back(NewLine());
-    parts.push_back(FormatName(rhs.alias));
+    parts.push_back(rhs.alias);
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(MountDecl) {
-  std::vector<NodePtr> parts{};
-  for (const auto& dir : rhs.directives)
-    parts.push_back(Lower(*dir));
-  parts.push_back(NewText("mount "));
-  parts.push_back(FormatName(rhs.alias));
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
+  parts.push_back("mount ");
+  parts.push_back(rhs.alias);
   return NewConcat(parts);
 }
 
@@ -932,17 +1182,17 @@ LOWER_FN(StringLit) {
 }
 
 LOWER_FN(VariantType) {
-  std::vector<NodePtr> parts{};
-  parts.push_back(FormatName(rhs.name));
+  Parts parts{};
+  parts.push_back(rhs.name);
 
   if (rhs.payload)
     parts.push_back(Enclose("(", ")", Lower(*rhs.payload), 0, false));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(UnionType) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
   for (const auto& type : rhs.members)
     parts.push_back(Lower(*type));
 
@@ -950,7 +1200,7 @@ LOWER_FN(UnionType) {
 }
 
 LOWER_FN(FunctionType) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   std::vector<NodePtr> params{};
   for (const auto& param : rhs.params) {
@@ -959,28 +1209,29 @@ LOWER_FN(FunctionType) {
 
   parts.push_back(Enclose("(", ")", Punctuate(NewConcat({NewText(","), NewLine()}), params), 0, false));
   parts.push_back(NewLine());
-  parts.push_back(NewText("=>"));
+  parts.push_back("=>");
   parts.push_back(NewLine());
   parts.push_back(Lower(*rhs.result));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(Field) {
-  std::vector<NodePtr> parts{};
-  parts.push_back(FormatName(rhs.name));
+  Parts parts{};
+  parts.push_back(rhs.name);
   if (rhs.optional)
-    parts.push_back(NewText("?"));
-  parts.push_back(NewText(": "));
+    parts.push_back("?");
+  parts.push_back(": ");
   parts.push_back(Lower(*rhs.type));
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(TypeDecl) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
+  LowerDocCommentIfExists(parts, rhs);
 
-  parts.push_back(NewText("type "));
-  parts.push_back(FormatName(rhs.name));
+  parts.push_back("type ");
+  parts.push_back(rhs.name);
 
   if (!rhs.type_params.empty()) {
     std::vector<NodePtr> type_params{};
@@ -995,24 +1246,24 @@ LOWER_FN(TypeDecl) {
                             0, false));
   }
 
-  parts.push_back(NewText(" = "));
+  parts.push_back(" = ");
 
   if (rhs.type)
     parts.push_back(Lower(*rhs.type));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(WhenExpr) {
-  std::vector<NodePtr> parts{};
-  parts.push_back(NewText("when "));
+  Parts parts{};
+  parts.push_back("when ");
 
   if (rhs.condition)
     parts.push_back(Lower(*rhs.condition));
 
   if (rhs.body) {
     if (IsBracedBlock(rhs.body)) {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(Lower(*rhs.body));
     } else {
       parts.push_back(NewIndent(GetTabWidth(), NewConcat({
@@ -1022,21 +1273,21 @@ LOWER_FN(WhenExpr) {
     }
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(IfExpr) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
-  parts.push_back(NewText("if "));
+  parts.push_back("if ");
   parts.push_back(Lower(*rhs.condition));
 
   if (rhs.then_branch) {
     if (IsBracedBlock(rhs.then_branch)) {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(Lower(*rhs.then_branch));
     } else {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(NewIndent(GetTabWidth(), NewConcat({
                                                    NewSoftLine(),
                                                    Lower(*rhs.then_branch),
@@ -1046,20 +1297,20 @@ LOWER_FN(IfExpr) {
 
   if (rhs.else_branch) {
     if (IsBracedBlock(rhs.then_branch)) {
-      parts.push_back(NewText(" else"));
+      parts.push_back(" else");
     } else {
       parts.push_back(NewSoftLine());
-      parts.push_back(NewText("else"));
+      parts.push_back("else");
     }
 
     if (rhs.else_branch->Is<syntax::IfExpr>()) {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(Lower(*rhs.else_branch));
     } else if (IsBracedBlock(rhs.else_branch)) {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(Lower(*rhs.else_branch));
     } else {
-      parts.push_back(NewText(" "));
+      parts.push_back(" ");
       parts.push_back(NewIndent(GetTabWidth(), NewConcat({
                                                    NewSoftLine(),
                                                    Lower(*rhs.else_branch),
@@ -1067,15 +1318,15 @@ LOWER_FN(IfExpr) {
     }
   }
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 LOWER_FN(StringTemplate) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   for (auto i = 0; i < rhs.texts.size(); i++) {
     const auto& text = rhs.texts[i];
-    parts.push_back(NewText(text));
+    parts.push_back(text);
     if (i < rhs.exprs.size()) {
       parts.push_back(NewConcat({
           NewText("{"),
@@ -1136,32 +1387,32 @@ LOWER_FN(SetRule) {
 }
 
 LOWER_FN(UpdateEntry) {
-  std::vector<NodePtr> parts{};
+  Parts parts{};
 
   for (size_t i = 0; i < rhs.path.size(); ++i) {
-    parts.push_back(FormatName(rhs.path[i]));
+    parts.push_back(rhs.path[i]);
     if (i + 1 < rhs.path.size())
-      parts.push_back(NewText("."));
+      parts.push_back(".");
   }
 
   switch (rhs.op) {
     case syntax::UpdateEntry::Op::kAdd:
-      parts.push_back(NewText(" +="));
+      parts.push_back(" +=");
       break;
     case syntax::UpdateEntry::Op::kDiv:
-      parts.push_back(NewText(" /="));
+      parts.push_back(" /=");
       break;
     case syntax::UpdateEntry::Op::kMod:
-      parts.push_back(NewText(" %="));
+      parts.push_back(" %=");
       break;
     case syntax::UpdateEntry::Op::kMul:
-      parts.push_back(NewText(" *="));
+      parts.push_back(" *=");
       break;
     case syntax::UpdateEntry::Op::kSub:
-      parts.push_back(NewText(" -="));
+      parts.push_back(" -=");
       break;
     case syntax::UpdateEntry::Op::kSet:
-      parts.push_back(NewText(":"));
+      parts.push_back(":");
       break;
   }
 
@@ -1170,7 +1421,7 @@ LOWER_FN(UpdateEntry) {
                                                Lower(*rhs.value),
                                            })));
 
-  return NewGroup(NewConcat(parts));
+  return parts;
 }
 
 auto DocumentBuilder::Lower(const syntax::Node& node) -> NodePtr {
@@ -1179,66 +1430,7 @@ auto DocumentBuilder::Lower(const syntax::Node& node) -> NodePtr {
   case syntax::Node::k##Name: \
     return Lower##Name(*node.As<syntax::Name>());
 
-    LOWER(Directive);
-    LOWER(Module);
-    LOWER(Binding);
-    LOWER(UseDecl);
-    LOWER(FnDecl);
-    LOWER(UnitLit);
-    LOWER(NumberLit);
-    LOWER(NoneLit);
-    LOWER(SeqLit);
-    LOWER(StringLit);
-    LOWER(RecordLit);
-    LOWER(TypeDecl);
-    LOWER(VariantType);
-    LOWER(RecordType);
-    LOWER(UnionType);
-    LOWER(NamedType);
-    LOWER(FunctionType);
-    LOWER(NoneType);
-    LOWER(Field);
-    LOWER(Call);
-    LOWER(Param);
-    LOWER(VarRef);
-    LOWER(Member);
-    LOWER(Binary);
-    LOWER(Unary);
-    LOWER(Arg);
-    LOWER(MatchExpr);
-    LOWER(MatchArm);
-    LOWER(LiteralPattern);
-    LOWER(NonePattern);
-    LOWER(WildcardPattern);
-    LOWER(Block);
-    LOWER(Pipe)
-    LOWER(ForExpr);
-    LOWER(Paren);
-    LOWER(MountDecl);
-    LOWER(TypePattern);
-    LOWER(BoolLit);
-    LOWER(Index);
-    LOWER(RangeExpr);
-    LOWER(RangePattern);
-    LOWER(RecordPattern);
-    LOWER(FieldPattern);
-    LOWER(QualifiedType);
-    LOWER(StaticAssert);
-    LOWER(TestDecl);
-    LOWER(ExternDecl);
-    LOWER(IsExpr);
-    LOWER(VariantPattern);
-    LOWER(VariantRef);
-    LOWER(Lambda);
-    LOWER(UiElement);
-    LOWER(WhenExpr);
-    LOWER(IfExpr);
-    LOWER(Placeholder);
-    LOWER(BindingPattern);
-    LOWER(StringTemplate);
-    LOWER(RecordUpdate);
-    LOWER(SetRule);
-    LOWER(UpdateEntry);
+    FOR_EACH_NODE(LOWER)
 
 #undef LOWER
     default:

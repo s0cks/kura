@@ -1,4 +1,4 @@
-// A basic module found at [github](https://github.com)
+// A basic module found on [github](https://github.com/s0cks/kura)
 
 // A basic type of the following:
 // - String
@@ -9,6 +9,7 @@
 // 
 // ```kura
 // let x: MyType = "Hello World"
+// assert(x == "Hello World")
 // ```
 // 
 // ::: note
@@ -17,6 +18,20 @@
 type MyType = String  | Int  | Float
 
 // A basic record type
+// 
+// {.should-fail}
+// ```kura
+// let r: MyRecord = { message: "Hello World", success: false }
+// assert(r.message == "Hello World")
+// assert(r.success)
+// ```
+// 
+// {.skip}
+// ```kura
+// let r: MyRecord = { message: "Hello World", success: true }
+// assert(r.message == "Hello World")
+// assert(r.success)
+// ```
 type MyRecord = {
   message: String,
   success: Bool,

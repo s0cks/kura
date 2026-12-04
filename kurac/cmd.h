@@ -88,7 +88,7 @@ struct CliOptions {
   bool is_test = false;
   bool is_lint = false;
   bool is_info = false;
-  bool is_doc = true;
+  bool is_doc = false;
   bool is_version = false;
   bool is_bench = false;
   bool is_run = false;
@@ -99,6 +99,7 @@ struct CliOptions {
   std::string filter{};
   bool fail_fast = false;
   bool pager = true;
+  bool run_doctests = true;
 
   std::string function{};
   std::vector<std::string> args{};

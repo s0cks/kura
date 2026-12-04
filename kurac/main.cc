@@ -29,6 +29,7 @@
 #include "cli/format.h"
 #include "cmd.h"
 #include "common.h"
+#include "compiler/frontend/doc/doctest_builder.h"
 #include "editorconfig_wrapper.h"
 #include "formatter/formatter.h"
 #include "frontend/parser.h"
@@ -217,14 +218,43 @@ auto main(int argc, char** argv) -> int {
   Module* m = nullptr;
   Parser parser(scope);
 
+  std::unique_ptr<kura::syntax::SyntaxTree> active_tree{};
+  SynthesizedDocTests synth{};
+
   const auto comp_start = std::chrono::high_resolution_clock::now();
-  const auto parse_res = parser.ParseModuleFromFile(opts.filename, &m, opts.is_test, opts.is_bench);
-  if (!parse_res) {
-    std::cerr << "parse error: " << parse_res;
-    return EXIT_FAILURE;
+
+  if (opts.is_test && opts.run_doctests) {
+    const auto host_tree = ParseTree(opts.filename);
+    if (!host_tree || !host_tree->IsValid()) {
+      std::cerr << "parse error in `" << opts.filename << "`\n";
+      return EXIT_FAILURE;
+    }
+
+    synth = BuildSynthesizedDocTests(*host_tree, opts.filter);
+    if (synth.total_cases == 0 && synth.fail_cases == 0) {
+      std::cout << "no doctests found in `" << opts.filename << "`\n";
+      return EXIT_SUCCESS;
+    }
+
+    active_tree = kura::syntax::ParseText(opts.filename, synth.source);
+    if (!active_tree || !active_tree->IsValid()) {
+      std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";
+      return EXIT_FAILURE;
+    }
+
+    const auto parse_res = parser.ParseModuleFromTree(*active_tree, &m, /*is_test=*/true, /*is_bench=*/false);
+    if (!parse_res) {
+      std::cerr << "parse error: " << parse_res;
+      return EXIT_FAILURE;
+    }
+  } else {
+    const auto parse_res = parser.ParseModuleFromFile(opts.filename, &m, opts.is_test, opts.is_bench);
+    if (!parse_res) {
+      std::cerr << "parse error: " << parse_res;
+      return EXIT_FAILURE;
+    }
   }
 
-  // `kurac check` stops after IR analysis
   if (!opts.is_run && !opts.is_test && !opts.is_bench && !opts.emit_llvm && !opts.is_lint && opts.emit_object.empty() &&
       opts.emit_header.empty()) {
     return RunCheck(m, opts) ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -285,13 +315,16 @@ auto main(int argc, char** argv) -> int {
       std::cerr << "error: " << error << '\n';
       return EXIT_FAILURE;
     }
+
     if (!opts.emit_llvm && !opts.is_run && !opts.is_test && !opts.is_bench)
       return EXIT_SUCCESS;
   }
+
   if (opts.emit_llvm) {
     module->print(llvm::outs(), nullptr);
     return EXIT_SUCCESS;
   }
+
   auto jit = Jit::Create(&error);
   if (jit) {
     for (const auto& name : opts.libraries) {
@@ -300,16 +333,19 @@ auto main(int argc, char** argv) -> int {
         std::cerr << "error: can't find library -l" << name << '\n';
         return EXIT_FAILURE;
       }
+
       if (!jit->LoadLibrary(path, &error)) {
         std::cerr << "error: " << error << '\n';
         return EXIT_FAILURE;
       }
     }
   }
+
   if (!jit || !jit->Add(std::move(module), std::move(ctx), &error) || !jit->Initialize(&error)) {
     std::cerr << "error: " << error << '\n';
     return EXIT_FAILURE;
   }
+
   const auto comp_end = std::chrono::high_resolution_clock::now();
   const auto comp_dur = std::chrono::duration_cast<std::chrono::milliseconds>(comp_end - comp_start);
   std::cout << "compilation finished in " << comp_dur.count() << "ms\n";
@@ -321,14 +357,17 @@ auto main(int argc, char** argv) -> int {
 
   // ── kurac test ────────────────────────────────────────────────────────────
   if (opts.is_test) {
-    const auto tree = ParseTree(opts.filename);  // TODO(@s0cks): double parse
-    kura_rt_set_source(&tree->GetSource());
+    if (!active_tree)
+      active_tree = ParseTree(opts.filename);
+
+    kura_rt_set_source(&active_tree->GetSource());
 
     uint64_t failed = 0;
     if (!jit->RunTests(opts.filter.empty() ? nullptr : opts.filter.c_str(), opts.fail_fast, &failed, &error)) {
       std::cerr << "error: " << error << '\n';
       return EXIT_FAILURE;
     }
+
     return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
@@ -339,6 +378,7 @@ auto main(int argc, char** argv) -> int {
       std::cerr << "error: " << error << '\n';
       return EXIT_FAILURE;
     }
+
     return over_budget == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
@@ -346,16 +386,19 @@ auto main(int argc, char** argv) -> int {
   std::vector<rt::KuraValue> args{};
   for (const auto& arg : opts.args)
     args.push_back(ParseArgument(arg));
+
   if (!CheckArguments(m, graphs, opts.function, args, &error)) {
     std::cerr << "error: " << error << '\n';
     return EXIT_FAILURE;
   }
+
   const auto exec_start = std::chrono::high_resolution_clock::now();
   rt::KuraValue result{};
   if (!jit->Call(opts.function, args, &result, &error)) {
     std::cerr << "error: " << error << '\n';
     return EXIT_FAILURE;
   }
+
   const auto exec_end = std::chrono::high_resolution_clock::now();
   const auto exec_dur = std::chrono::duration_cast<std::chrono::microseconds>(exec_end - exec_start);
 #ifdef KURA_HAS_HEADLESS_RENDERER
@@ -378,20 +421,24 @@ auto main(int argc, char** argv) -> int {
                      "\n";
         continue;
       }
+
       if (command.kind == renderer::Command::Kind::kFillRect) {
         std::cout << "fill-rect x=" << command.rect.x << " y=" << command.rect.y << " w=" << command.rect.width
                   << " h=" << command.rect.height << '\n';
       }
     }
   }
+
   if (headless.GetFrameCount() > 0) {
     std::cout << "rendered " << headless.GetFrameCount() << " frame(s), " << headless.GetCommands().size()
               << " draw command(s) in the last one\n";
   }
+
 #endif  // KURA_HAS_HEADLESS_RENDERER
   if (result.tag != rt::kTagInvalid)
     std::cout << "=> " << rt::Format(result) << "  (" << exec_dur.count() << "us)\n";
   else
     std::cout << "finished in " << exec_dur.count() << "us\n";
+
   return EXIT_SUCCESS;
 }

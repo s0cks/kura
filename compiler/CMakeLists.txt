@@ -8,7 +8,8 @@ add_subdirectory(dom)
 target_link_libraries(kura-compiler
   PUBLIC kurart
          kura-syntax
-         kura-tracing)
+         kura-tracing
+         djot)
 
 #TODO(@s0cks): this is pretty stupid
 # add_library(kura-heap-abi-check OBJECT
