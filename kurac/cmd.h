@@ -2,10 +2,15 @@
 #define KURA_CMD_H
 
 #include <argparse/argparse.hpp>
+#include <cstdarg>
 #include <string>
 #include <vector>
 
 #include "cli/format.h"
+
+namespace kura {
+class Module;
+}
 
 namespace kura::cmd {
 struct CliOptions {
@@ -36,6 +41,7 @@ struct CliOptions {
   bool is_test = false;
   bool is_lint = false;
   bool is_info = false;
+  bool is_doc = true;
   bool is_version = false;
   bool is_bench = false;
   bool is_run = false;
@@ -53,9 +59,9 @@ struct CliOptions {
   cli::Format format = cli::Format::kPretty;
 };
 
-#define DECLARE_COMMAND(Name)                                                 \
+#define DECLARE_COMMAND(Name, ...)                                            \
   void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts); \
-  auto Run##Name(CliOptions& opts) -> int;
+  auto Run##Name(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int;
 
 DECLARE_COMMAND(Info);
 DECLARE_COMMAND(Version);
@@ -67,6 +73,7 @@ DECLARE_COMMAND(Test);
 DECLARE_COMMAND(Build);
 DECLARE_COMMAND(Bench);
 DECLARE_COMMAND(Check);
+DECLARE_COMMAND(Doc);
 #undef DECLARE_COMMAND
 
 static inline void RegisterPagerArgs(argparse::ArgumentParser& cmd, CliOptions& opts) {
@@ -120,8 +127,8 @@ static inline void RegisterCommonArgs(argparse::ArgumentParser& cmd, CliOptions&
 }
 }  // namespace kura::cmd
 
-#define COMMAND_FN(Name)   auto Run##Name(CliOptions& opts) -> int
+#define COMMAND_FN(Name, ...) auto Run##Name(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int
 
-#define COMMAND_ARGS(Name) void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts)
+#define COMMAND_ARGS(Name)    void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts)
 
 #endif  // KURA_CMD_H

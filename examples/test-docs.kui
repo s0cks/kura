@@ -1,0 +1,10 @@
+// A basic module
+
+// A basic numeric or string type
+type MyType = String  | Int  | Float
+
+// A basic record type
+type MyRecord = {
+  message: String,
+  success: Bool,
+}

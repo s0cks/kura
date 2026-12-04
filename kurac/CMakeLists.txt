@@ -8,6 +8,7 @@ add_executable(kurac
   cmd_bench.cc
   cmd_build.cc
   cmd_check.cc
+  cmd_doc.cc
   cmd_explain.cc
   cmd_format.cc
   cmd_info.cc

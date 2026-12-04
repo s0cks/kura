@@ -55,6 +55,10 @@ class SyntaxTree {
     return comments_;
   }
 
+  auto GetComments() -> std::vector<Span>& {
+    return comments_;
+  }
+
   auto GetDiagnostics() -> DiagnosticList& {
     return diagnostics_;
   }

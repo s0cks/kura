@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -90,7 +91,8 @@ namespace kura::syntax {
   V(StaticAssert)        \
   V(RecordPattern)       \
   V(FieldPattern)        \
-  V(RangePattern)
+  V(RangePattern)        \
+  V(DocComment)
 // clang-format on
 
 class Node;
@@ -208,6 +210,36 @@ void VisitAll(const NodeFn& fn, const std::vector<T*>& nodes) {
 }
 }  // namespace detail
 
+struct DocComment : Node {
+  DEFINE_NODE(DocComment);
+  std::vector<Span> lines{};
+
+  [[nodiscard]] auto IsEmpty() const -> bool {
+    return lines.empty();
+  }
+
+  [[nodiscard]] auto GetText(const SourceFile& source) const -> std::string {
+    std::stringstream ss{};
+    for (const auto& span : lines) {
+      std::string_view line = source.GetText(span);
+      if (line.starts_with("//"))
+        line.remove_prefix(2);
+      if (line.starts_with(' '))
+        line.remove_prefix(1);
+      if (line.empty())
+        continue;
+
+      ss << line << '\n';
+    }
+
+    return ss.str();
+  }
+};
+
+#define DEFINE_DECL_NODE(Name) \
+  DEFINE_NODE(Name)            \
+  DocComment doc{};
+
 // A stand-in for something that did not parse: an item, a type, an expression
 // or a pattern. It covers the tokens that were skipped.
 struct Error : Node {
@@ -268,7 +300,7 @@ struct Field : Node {
 };
 
 struct Module : Node {
-  DEFINE_NODE(Module)
+  DEFINE_DECL_NODE(Module);
   std::vector<Node*> items{};
 
   void ForEachChild(const NodeFn& fn) const override {
@@ -278,7 +310,7 @@ struct Module : Node {
 
 // `type Name<T, U> = ...`
 struct TypeDecl : Node {
-  DEFINE_NODE(TypeDecl)
+  DEFINE_DECL_NODE(TypeDecl);
   std::vector<Node*> directives{};
   Name name{};
   std::vector<Name> type_params{};
@@ -295,7 +327,7 @@ struct TypeDecl : Node {
 // A body written without braces may start with any number of `set` rules and
 // ends with one expression; a `let` needs a braced body.
 struct FnDecl : Node {
-  DEFINE_NODE(FnDecl)
+  DEFINE_DECL_NODE(FnDecl);
   std::vector<Node*> directives{};
   Name name{};
   std::vector<Node*> params{};     // Param
@@ -313,7 +345,7 @@ struct FnDecl : Node {
 };
 
 struct BenchmarkDecl : Node {
-  DEFINE_NODE(BenchmarkDecl);
+  DEFINE_DECL_NODE(BenchmarkDecl);
   std::vector<Node*> directives{};
   std::string name{};
   Node* param = nullptr;
@@ -326,7 +358,7 @@ struct BenchmarkDecl : Node {
 };
 
 struct TestDecl : Node {
-  DEFINE_NODE(TestDecl)
+  DEFINE_DECL_NODE(TestDecl);
   std::vector<Node*> directives{};
   std::string name{};
   Node* body = nullptr;
@@ -359,7 +391,7 @@ struct Assert : Node {
 
 // `extern "symbol" fn name(params, ...): Result => body`
 struct ExternDecl : Node {
-  DEFINE_NODE(ExternDecl)
+  DEFINE_DECL_NODE(ExternDecl);
   std::vector<Node*> directives{};
   bool has_symbol = false;
   Span symbol_span{};
@@ -380,7 +412,7 @@ struct ExternDecl : Node {
 
 // `use "header.h" as alias`
 struct UseDecl : Node {
-  DEFINE_NODE(UseDecl)
+  DEFINE_DECL_NODE(UseDecl);
   std::vector<Node*> directives{};
   bool has_header = false;
   Span header_span{};
@@ -398,7 +430,7 @@ struct UseDecl : Node {
 // and view are folded into this file's own (see module/mount.h); until that
 // happens, this declaration is all there is.
 struct MountDecl : Node {
-  DEFINE_NODE(MountDecl)
+  DEFINE_DECL_NODE(MountDecl);
   std::vector<Node*> directives{};
   Name alias{};
 
@@ -412,7 +444,7 @@ struct MountDecl : Node {
 // `let { a, b: c, ...rest } = value` destructures: `pattern` is then a
 // RecordPattern and `name` is missing.
 struct Binding : Node {
-  DEFINE_NODE(Binding)
+  DEFINE_DECL_NODE(Binding);
   std::vector<Node*> directives{};
   bool is_let = true;
   Name name{};

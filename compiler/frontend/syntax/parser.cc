@@ -10,6 +10,99 @@
 
 namespace kura::syntax {
 namespace {
+static inline auto IsIgnoreDirectiveComment(std::string_view rhs) -> bool {
+  if (rhs.starts_with("//"))
+    rhs.remove_prefix(2);
+  while (!rhs.empty() && (rhs.front() == ' ' || rhs.front() == '\t'))
+    rhs.remove_prefix(1);
+  return rhs.starts_with("kura-ignore") || rhs.starts_with("NOLINT");
+}
+
+static inline auto GetNodeDoc(Node* rhs) -> DocComment* {
+#define DEFINE_CASE(Name)        \
+  if (auto* n = rhs->As<Name>()) \
+    return &n->doc;
+
+  DEFINE_CASE(Module);
+  DEFINE_CASE(TypeDecl);
+  DEFINE_CASE(BenchmarkDecl);
+  DEFINE_CASE(TestDecl);
+  DEFINE_CASE(FnDecl);
+  DEFINE_CASE(ExternDecl);
+  DEFINE_CASE(Binding);
+  DEFINE_CASE(UseDecl);
+  DEFINE_CASE(MountDecl);
+#undef DEFINE_CASE
+  return nullptr;
+}
+
+void AttachDocComments(const SourceFile& source, const std::vector<Span>& comments, Module* m) {
+  if (comments.empty()) {
+    return;
+  }
+
+  struct CommentGroup {
+    std::vector<Span> lines{};
+    uint32_t start_line = 0;
+    uint32_t end_line = 0;
+  };
+
+  std::vector<CommentGroup> groups;
+  for (const auto& span : comments) {
+    std::string_view raw = source.GetText(span);
+    // Find the actual `//` start in case the lexer's comment span includes leading whitespace/newlines
+    const size_t slash_pos = raw.find("//");
+    if (slash_pos == std::string_view::npos) {
+      continue;
+    }
+    const Span trimmed_span(span.begin + static_cast<uint32_t>(slash_pos), span.end);
+
+    if (IsIgnoreDirectiveComment(source.GetText(trimmed_span))) {
+      continue;
+    }
+
+    const uint32_t line = source.GetPosition(trimmed_span.begin).line;
+    if (!groups.empty() && groups.back().end_line + 1 == line) {
+      groups.back().lines.push_back(trimmed_span);
+      groups.back().end_line = line;
+    } else {
+      groups.push_back(CommentGroup{.lines = {trimmed_span}, .start_line = line, .end_line = line});
+    }
+  }
+
+  if (groups.empty())
+    return;
+
+  uint32_t first = UINT32_MAX;
+  for (const auto* item : m->items) {
+    if (!item->Is<Error>()) {
+      first = source.GetPosition(item->span.begin).line;
+      break;
+    }
+  }
+
+  size_t gidx = 0;
+  if (groups[0].end_line + 1 < first) {
+    m->doc.lines = std::move(groups[0].lines);
+    gidx = 1;
+  }
+
+  for (auto* item : m->items) {
+    if (item->Is<Error>())
+      continue;
+
+    const uint32_t item_line = source.GetPosition(item->span.begin).line;
+    while (gidx < groups.size() && groups[gidx].end_line + 1 < item_line)
+      gidx++;
+
+    if (gidx < groups.size() && groups[gidx].end_line + 1 == item_line) {
+      if (auto* doc = GetNodeDoc(item))
+        doc->lines = std::move(groups[gidx].lines);
+      gidx++;
+    }
+  }
+}
+
 bool IsKebabCase(std::string_view str) {
   if (str.empty()) {
     return false;
@@ -2975,6 +3068,7 @@ class TreeBuilder {
     tree->comments_ = std::move(lexed.comments);
     TreeBuilder(*tree, options).Run();
     CoverChildren(const_cast<Module*>(tree->root_));
+    AttachDocComments(tree->GetSource(), tree->GetComments(), const_cast<Module*>(tree->root_));
 
     SuppressionSet suppressions{};
     ParseSuppressionRuleComments(tree->GetSource(), tree->GetComments(), suppressions, tree->diagnostics_);

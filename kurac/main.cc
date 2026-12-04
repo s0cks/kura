@@ -109,7 +109,8 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
   V(Format, fmt)               \
   V(Explain, explain)          \
   V(Info, info)                \
-  V(Version, version)
+  V(Version, version)          \
+  V(Doc, doc)
 
 #define REGISTER_SUBCOMMAND(Name, Subcommand)             \
   argparse::ArgumentParser Subcommand##_cmd(#Subcommand); \
@@ -147,6 +148,8 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
     // check mode
   } else if (program.is_subcommand_used("info")) {
     opts.is_info = true;
+  } else if (program.is_subcommand_used("doc")) {
+    opts.is_doc = true;
   } else if (program.is_subcommand_used("version")) {
     opts.is_version = true;
   } else if (program.is_subcommand_used("lint")) {
@@ -207,6 +210,8 @@ auto main(int argc, char** argv) -> int {
     return RunLint(opts);
   else if (opts.is_format)
     return RunFormat(opts);
+  else if (opts.is_doc)
+    return RunDoc(opts);
 
   LocalScope* scope = LocalScope::New();
   Module* m = nullptr;
