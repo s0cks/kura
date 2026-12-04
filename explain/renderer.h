@@ -28,6 +28,7 @@
 #include "explain/index.h"
 
 namespace kura::explain {
+using namespace djot;
 
 inline size_t detect_terminal_width() {
   if (const char* cols = std::getenv("COLUMNS")) {

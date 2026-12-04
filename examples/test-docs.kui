@@ -1,6 +1,19 @@
-// A basic module
+// A basic module found at [github](https://github.com)
 
-// A basic numeric or string type
+// A basic type of the following:
+// - String
+// - Int
+// - Float
+// 
+// # Usage
+// 
+// ```kura
+// let x: MyType = "Hello World"
+// ```
+// 
+// ::: note
+// This is a basic type
+// :::
 type MyType = String  | Int  | Float
 
 // A basic record type

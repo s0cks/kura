@@ -6,7 +6,7 @@
 
 #include "djot.h"
 
-namespace {
+namespace djot {
 
 // Owned representation of a single SAX callback event
 struct RecordedEvent {
@@ -259,4 +259,4 @@ TEST_F(DjotParserTest, NullCallbacksDoNotCrash) {
   EXPECT_NO_FATAL_FAILURE(DjotParse(doc.data(), doc.size(), &cfg, nullptr));
 }
 
-}  // namespace
+}  // namespace djot

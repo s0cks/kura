@@ -13,6 +13,53 @@ class Module;
 }
 
 namespace kura::cmd {
+#define FOR_EACH_DOC_FORMAT(V) \
+  V(Djot)                      \
+  V(Markdown)                  \
+  V(Html)                      \
+  V(Typst)
+
+enum class DocFormat {
+#define DEFINE_KIND(Name) k##Name,
+  FOR_EACH_DOC_FORMAT(DEFINE_KIND)
+#undef DEFINE_KIND
+};
+
+static inline auto Name(const DocFormat& rhs) -> std::string_view {
+  switch (rhs) {
+#define DEFINE_TOSTRING(Name) \
+  case DocFormat::k##Name:    \
+    return #Name;
+
+    FOR_EACH_DOC_FORMAT(DEFINE_TOSTRING)
+#undef DEFINE_TOSTRING
+
+    default:
+      return "Unknown";
+  }
+}
+
+static inline auto operator<<(std::ostream& stream, const DocFormat& rhs) -> std::ostream& {
+  return stream << Name(rhs);
+}
+
+static inline auto ParseDocFormat(std::string rhs) -> std::optional<DocFormat> {
+  std::transform(rhs.begin(), rhs.end(), rhs.begin(), [](const char c) {
+    return std::tolower(c);
+  });
+
+  if (rhs == "djot")
+    return DocFormat::kDjot;
+  else if (rhs == "markdown" || rhs == "md")
+    return DocFormat::kMarkdown;
+  else if (rhs == "html")
+    return DocFormat::kHtml;
+  else if (rhs == "typst")
+    return DocFormat::kTypst;
+
+  return std::nullopt;
+}
+
 struct CliOptions {
   std::string error_code{};
   std::string filename{};
@@ -57,6 +104,7 @@ struct CliOptions {
   std::vector<std::string> args{};
 
   cli::Format format = cli::Format::kPretty;
+  DocFormat doc_format = DocFormat::kMarkdown;
 };
 
 #define DECLARE_COMMAND(Name, ...)                                            \

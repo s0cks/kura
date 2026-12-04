@@ -1,5 +1,6 @@
 find_package(jansson CONFIG REQUIRED)
 find_package(argparse CONFIG REQUIRED)
+find_package(re2 CONFIG REQUIRED)
 
 pkg_check_modules(EDITORCONFIG QUIET IMPORTED_TARGET editorconfig)
 
@@ -24,6 +25,7 @@ target_link_libraries(kurac
          kura-util
          kura-build-info
          kura-linter
+         re2::re2
          argparse::argparse
          jansson::jansson)
 

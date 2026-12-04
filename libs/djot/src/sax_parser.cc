@@ -1,8 +1,6 @@
-#include <stddef.h>
-#include <string.h>
-
 #include "djot.h"
 
+namespace djot {
 static inline bool djot_is_block_attr(const char* line, size_t len, const char** inner, size_t* inner_len) {
   while (len > 0 && (*line == ' ' || *line == '\t')) {
     line++;
@@ -93,20 +91,27 @@ static inline void djot_parse_inline(const DjotParserConfig* h, const char* s, s
           }
         }
 
-        // 2b. Link: [label](url)
-        if (next_ch == '(') {
-          const char* url = close_b + 2;
-          const char* close_paren = (const char*)memchr(url, ')', len - (size_t)(url - s));
-          if (close_paren) {
+        // 2b. Link: [label](url) OR [label][ref] / [ref][]
+        if (next_ch == '(' || next_ch == '[') {
+          const char close_delim = (next_ch == '(') ? ')' : ']';
+          const char* target = close_b + 2;
+          const char* close_target = (const char*)memchr(target, close_delim, len - (size_t)(target - s));
+          if (close_target) {
             djot_emit_text(h, s + text_start, i - text_start, data);
-            DjotEvent ev = {.kind = kDjotLink, .level = 0, .arg = url, .arg_len = (size_t)(close_paren - url)};
+            // Prefix reference targets with '\x01' (or check `next_ch == '['`) so `OnEnter` sets `reference_label`
+            DjotEvent ev = {
+                .kind = kDjotLink,
+                .level = (next_ch == '[') ? 1 : 0,  // level == 1 signals reference/intra-doc link!
+                .arg = target,
+                .arg_len = (size_t)(close_target - target),
+            };
             if (h->on_enter)
               h->on_enter(&ev, data);
             djot_parse_inline(h, s + i + 1, (size_t)(close_b - (s + i + 1)), data);
             if (h->on_exit)
               h->on_exit(&ev, data);
 
-            i = (size_t)(close_paren - s) + 1;
+            i = (size_t)(close_target - s) + 1;
             text_start = i;
             continue;
           }
@@ -184,6 +189,7 @@ static inline void djot_close_inline_blocks(const DjotParserConfig* h, bool* in_
 }
 
 bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h, void* data) {
+  size_t line_num = 1;
   DjotEvent doc_ev = {.kind = kDjotDocument};
   DjotEvent code_ev = {.kind = kDjotCodeBlock};
   DjotEvent div_ev = {.kind = kDjotDiv};
@@ -211,6 +217,10 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
     const char* nl = (const char*)memchr(line, '\n', doc_len - pos);
     size_t len = nl ? (size_t)(nl - line) : (doc_len - pos);
     pos += nl ? (len + 1) : len;
+
+    const size_t curr_line = line_num;
+    if (nl)
+      line_num++;
 
     if (len > 0 && line[len - 1] == '\r')
       len--;
@@ -256,6 +266,7 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
         pending_attr = NULL;
         pending_attr_len = 0;
 
+        code_ev.level = curr_line;
         if (h->on_enter)
           h->on_enter(&code_ev, data);
       } else {
@@ -455,3 +466,4 @@ bool DjotParse(const char* doc, const size_t doc_len, const DjotParserConfig* h,
 
   return true;
 }
+}  // namespace djot

@@ -2,11 +2,13 @@
 #include <fstream>
 #include <memory>
 #include <rang.hpp>
+#include <re2/re2.h>
 #include <type_traits>
 
 #include "cmd.h"
 #include "common.h"
 #include "compiler/frontend/syntax/parser.h"
+#include "djot.h"
 #include "frontend/syntax/ast.h"
 #include "runtime/module.h"
 #include "util/pretty_stream.h"
@@ -50,6 +52,11 @@ concept HasName = requires(const T value) {
   { value.name } -> NameLike;
 };
 
+template <typename T>
+concept HasAlias = requires(const T value) {
+  { value.alias } -> std::convertible_to<const kura::syntax::Name&>;
+};
+
 template <NameLike N>
 static inline auto Name(const N& rhs) -> std::string_view {
   if constexpr (std::convertible_to<N, std::string_view>) {
@@ -59,54 +66,172 @@ static inline auto Name(const N& rhs) -> std::string_view {
   }
 }
 
-template <typename T>
-concept HasAlias = requires(const T value) {
-  { value.alias } -> std::convertible_to<const kura::syntax::Name&>;
-};
-
 template <typename N>
 concept Documentable = HasDocComment<N> && (HasName<N> || HasAlias<N>);
 
-static inline void PrintDocs(std::ostream& stream, const SourceFile& source, kura::Indent& indent,
-                             const DocComment& dc) {
-  kura::IndentScope scope(indent);
-  stream << indent << dc.GetText(source);
+using Filter = std::unique_ptr<RE2>;
+
+struct DocPrinter {
+  std::ostream& stream;
+  const SourceFile& source;
+
+  DocPrinter(std::ostream& st, const SourceFile& so) :
+    stream(st),
+    source(so) {}
+  virtual ~DocPrinter() = default;
+
+  virtual void Print(const DocComment& rhs) const = 0;
+};
+
+using Printer = std::unique_ptr<DocPrinter>;
+
+#define DEFINE_PRINTER(Name)                                                            \
+  struct Name##Printer : DocPrinter {                                                   \
+    Name##Printer(std::ostream& stream, const SourceFile& source) :                     \
+      DocPrinter(stream, source) {}                                                     \
+    static inline auto New(std::ostream& stream, const SourceFile& source) -> Printer { \
+      return std::make_unique<Name##Printer>(stream, source);                           \
+    }                                                                                   \
+    void Print(const DocComment& rhs) const override;                                   \
+  };
+
+FOR_EACH_DOC_FORMAT(DEFINE_PRINTER);
+#undef DEFINE_PRINTER
+
+#define PRINT_FN(Name) void Name##Printer::Print(const DocComment& rhs) const
+
+PRINT_FN(Djot) {
+  stream << rhs.GetText(source);
 }
 
+PRINT_FN(Markdown) {
+  const auto code = rhs.GetText(source);
+  const auto doc = djot::ParseToTree(code);
+  djot::MarkdownOptions options{
+      .base_indent_level = 1,
+  };
+  stream << djot::ToMarkdown(doc, options);
+}
+
+PRINT_FN(Html) {
+  const auto code = rhs.GetText(source);
+  const auto doc = djot::ParseToTree(code);
+  djot::HtmlOptions options{
+      .base_indent_level = 1,
+  };
+  stream << djot::ToHtml(doc, options);
+}
+
+PRINT_FN(Typst) {
+  const auto code = rhs.GetText(source);
+  const auto doc = djot::ParseToTree(code);
+  djot::TypstOptions options{
+      .base_indent_level = 1,
+  };
+  stream << djot::ToTypst(doc, options);
+}
+
+static inline auto NewFilter(std::string_view rhs) -> std::unique_ptr<RE2> {
+  if (rhs.empty())
+    return nullptr;
+
+  std::unique_ptr<RE2> re = std::make_unique<RE2>(rhs, RE2::Quiet);
+  if (!re->ok())
+    return nullptr;
+  return re;
+}
+
+static inline auto NewPrinter(const kura::cmd::DocFormat format, std::ostream& stream, const SourceFile& source)
+    -> Printer {
+  switch (format) {
+#define DEFINE_CASE(Name)             \
+  case kura::cmd::DocFormat::k##Name: \
+    return Name##Printer::New(stream, source);
+
+    FOR_EACH_DOC_FORMAT(DEFINE_CASE)
+#undef DEFINE_CASE
+  }
+};
+
+struct PrintContext {
+  Printer printer;
+  Filter filter = nullptr;
+
+  auto operator<<(const std::string_view& rhs) const -> const PrintContext& {
+    printer->stream << rhs;
+    return *this;
+  }
+
+  auto operator<<(const DocComment& rhs) const -> const PrintContext& {
+    printer->Print(rhs);
+    return *this;
+  }
+};
+
 template <Documentable N>
-static inline void PrintDocs(std::ostream& stream, const SourceFile& source, kura::Indent& indent, const N& rhs) {
+static inline void PrintDocs(const PrintContext& ctx, const N& rhs) {
   if (rhs.doc.IsEmpty())
     return;
 
-  kura::IndentScope scope(indent);
   if constexpr (HasName<N>) {
-    stream << indent << Name(rhs.name) << ":\n";
+    ctx << Name(rhs.name) << ":\n";
   } else {
-    stream << indent << rhs.alias.text << ":\n";
+    ctx << rhs.alias.text << ":\n";
   }
-
-  PrintDocs(stream, source, indent, rhs.doc);
+  ctx << rhs.doc;
+  ctx << "\n";
 }
 
 template <Documentable N>
-static inline void PrintAllDocs(std::ostream& stream, const SourceFile& source, kura::Indent& indent, const Module& m) {
-  kura::IndentScope scope(indent);
+static inline auto MatchesFilter(const PrintContext& ctx, const N& node) -> bool {
+  if (!ctx.filter)
+    return true;
+
+  std::string_view name{};
+  if constexpr (HasName<N>) {
+    name = Name(node.name);
+  } else {
+    name = node.alias.text;
+  }
+
+  return RE2::FullMatch(name, *ctx.filter);
+}
+
+template <Documentable N>
+static inline void PrintAllDocs(const PrintContext& ctx, const Module& m) {
   bool seen = false;
   for (const auto& item : m.items) {
     if (const auto* t = item->As<N>()) {
-      PrintDocs(stream, source, indent, *t);
+      if (!MatchesFilter(ctx, *t))
+        continue;
+
+      PrintDocs(ctx, *t);
       seen = true;
     }
   }
 
   if (seen)
-    stream << "\n";
+    ctx << "\n";
 }
 }  // namespace
 
 namespace kura::cmd {
 COMMAND_ARGS(Doc) {
   RegisterCommonArgs(cmd, opts);
+  // clang-format off
+  cmd.add_argument("-f", "--filter")
+      .help("Filter")
+      .default_value(std::string{})
+      .store_into(opts.filter);
+  // clang-format on
+  cmd.add_argument("-f", "--format")
+      .default_value("md")
+      .choices("djot", "markdown", "md", "html", "typst")
+      .action([&opts](const std::string& value) {
+        const auto format = ParseDocFormat(value);
+        if (format)
+          opts.doc_format = format.value();
+      });
 }
 
 COMMAND_FN(Doc) {
@@ -127,21 +252,22 @@ COMMAND_FN(Doc) {
   if (!m)
     return EXIT_FAILURE;
 
-  Indent indent{};
   std::ostream& stream = std::cout;
-  stream << source.GetName() << ":\n";
-  if (!m->doc.IsEmpty()) {
-    IndentScope scope(indent);
-    stream << indent << m->doc.GetText(source);
-    stream << "\n";
-  }
+  PrintContext ctx = {
+      .printer = NewPrinter(opts.doc_format, stream, source),
+      .filter = NewFilter(opts.filter),
+  };
 
-  PrintAllDocs<MountDecl>(stream, source, indent, *m);
-  PrintAllDocs<Binding>(stream, source, indent, *m);
-  PrintAllDocs<TypeDecl>(stream, source, indent, *m);
-  PrintAllDocs<FnDecl>(stream, source, indent, *m);
-  PrintAllDocs<TestDecl>(stream, source, indent, *m);
-  PrintAllDocs<BenchmarkDecl>(stream, source, indent, *m);
+  ctx << source.GetName() << ":\n";
+  if (!m->doc.IsEmpty())
+    ctx << m->doc << "\n";
+
+  PrintAllDocs<MountDecl>(ctx, *m);
+  PrintAllDocs<Binding>(ctx, *m);
+  PrintAllDocs<TypeDecl>(ctx, *m);
+  PrintAllDocs<FnDecl>(ctx, *m);
+  PrintAllDocs<TestDecl>(ctx, *m);
+  PrintAllDocs<BenchmarkDecl>(ctx, *m);
   std::cout << std::endl;
   return EXIT_SUCCESS;
 }
