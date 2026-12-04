@@ -3,16 +3,23 @@
 
 #include <argparse/argparse.hpp>
 #include <cstdarg>
+#include <rang.hpp>
 #include <string>
 #include <vector>
 
 #include "cli/format.h"
+#include "util/pretty_stream.h"
 
 namespace kura {
 class Module;
 }
 
 namespace kura::cmd {
+class CommandError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
 #define FOR_EACH_DOC_FORMAT(V) \
   V(Djot)                      \
   V(Markdown)                  \
@@ -176,8 +183,25 @@ static inline void RegisterCommonArgs(argparse::ArgumentParser& cmd, CliOptions&
 }
 }  // namespace kura::cmd
 
-#define COMMAND_FN(Name, ...) auto Run##Name(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int
+#define COMMAND_FN(Name, ...)                                                                           \
+  auto Run##Name##Command(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int;                          \
+  auto Run##Name(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int {                                  \
+    int code = EXIT_FAILURE;                                                                            \
+    try {                                                                                               \
+      code = Run##Name##Command(opts __VA_OPT__(, ) __VA_ARGS__);                                       \
+    } catch (const CommandError& ex) {                                                                  \
+      std::cerr << "\n";                                                                                \
+      std::cerr << "  ";                                                                                \
+      std::cerr << rang::style::bold << rang::fg::red << nf::kError << " error: " << rang::style::reset \
+                << rang::fg::reset;                                                                     \
+      std::cerr << ex.what();                                                                           \
+      std::cerr << std::endl;                                                                           \
+      return EXIT_FAILURE;                                                                              \
+    }                                                                                                   \
+    return code;                                                                                        \
+  }                                                                                                     \
+  auto Run##Name##Command(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int
 
-#define COMMAND_ARGS(Name)    void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts)
+#define COMMAND_ARGS(Name) void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts)
 
 #endif  // KURA_CMD_H

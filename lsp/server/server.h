@@ -6,11 +6,11 @@
 #include <uv.h>
 #include <vector>
 
+#include "frontend/module/module.h"
 #include "lsp/code_action.h"
 #include "lsp/diagnostic.h"
 #include "lsp/document.h"
 #include "lsp/error.h"
-#include "frontend/module/module.h"
 #include "lsp/modules.h"
 #include "lsp/server/response.h"
 #include "lsp/server/router.h"

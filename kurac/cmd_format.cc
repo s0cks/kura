@@ -27,7 +27,11 @@ static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::
 namespace kura::cmd {
 COMMAND_ARGS(Format) {
   cmd.add_description("Format a file");
-  RegisterCommonArgs(cmd, opts);
+  // clang-format off
+  cmd.add_argument("file")
+    .help("the kura source file (.kui)")
+    .store_into(opts.filename);
+  // clang-format on
 #ifdef KURA_HAS_EDITORCONFIG
   RegisterEditorconfigArgs(cmd, opts);
 #endif  // KURA_HAS_EDITORCONFIG
@@ -67,16 +71,8 @@ COMMAND_FN(Format) {
 
   fmt::ParseConfig(config);
   const auto tree = ParseSyntaxTreeFromFile(opts.filename);
-  if (!tree || !tree->IsValid()) {
-    std::cerr << "\n";
-    std::cerr << "  ";
-    std::cerr << rang::style::bold << rang::fg::red << nf::kError << " error: " << rang::style::reset
-              << rang::fg::reset;
-    std::cerr << "failed to parse `" << opts.filename << "`\n";
-    std::cerr << std::endl;
-    // TODO(@s0cks): dump error
-    return EXIT_FAILURE;
-  }
+  if (!tree || !tree->IsValid())
+    throw CommandError(std::format("failed to parse: {}", opts.filename));  // TODO(@s0cks): dump error
 
   fmt::Formatter::Format(std::cout, (*tree), std::move(config));
   return EXIT_SUCCESS;

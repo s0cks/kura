@@ -15,16 +15,19 @@ COMMAND_ARGS(Test) {
       .flag()
       .store_into(opts.fail_fast);
   // clang-format off
-  auto& docs_group = cmd.add_group("docs");
-  docs_group.add_argument("--docs")
-    .help("Include doctests")
+  auto& docs_group = cmd.add_mutually_exclusive_group();
+  docs_group.add_argument("--doctests")
+    .help("run doctests (default)")
     .flag()
-    .store_into(opts.run_doctests);
-  docs_group.add_argument("--skip-docs")
-    .help("Skip doctests")
+    .action([&opts](const auto&) {
+      opts.run_doctests = true;
+    });
+  docs_group.add_argument("--skip-doctests")
+    .help("do not run doctests")
     .flag()
-    .implicit_value(false)
-    .store_into(opts.run_doctests);
+    .action([&opts](const auto&) {
+      opts.run_doctests = false;
+    });
   // clang-format on
 }
 

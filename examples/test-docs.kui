@@ -4,28 +4,28 @@
 // - String
 // - Int
 // - Float
-// 
+//
 // # Usage
-// 
+//
 // ```kura
 // let x: MyType = "Hello World"
 // assert(x == "Hello World")
 // ```
-// 
+//
 // ::: note
 // This is a basic type
 // :::
 type MyType = String  | Int  | Float
 
 // A basic record type
-// 
+//
 // {.should-fail}
 // ```kura
 // let r: MyRecord = { message: "Hello World", success: false }
 // assert(r.message == "Hello World")
 // assert(r.success)
 // ```
-// 
+//
 // {.skip}
 // ```kura
 // let r: MyRecord = { message: "Hello World", success: true }
