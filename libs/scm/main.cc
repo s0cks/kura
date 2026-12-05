@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <llvm/Config/llvm-config.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/PassManager.h>
 #include <llvm/IR/Verifier.h>
@@ -9,6 +10,7 @@
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/TargetSelect.h>
+#include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Target/TargetOptions.h>
 #include <llvm/TargetParser/Host.h>
@@ -24,24 +26,32 @@ auto EmitRulesObjectFile(llvm::Module& mod, const std::string& output_obj_path, 
   llvm::InitializeNativeTarget();
   llvm::InitializeNativeTargetAsmPrinter();
 
-  // Replace lines 26-41 with:
+  // The Triple-based overloads arrived in LLVM 21 (the project supports 20 and 22).
   llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
-  mod.setTargetTriple(triple);
-
   std::string lookup_err;
+#if LLVM_VERSION_MAJOR >= 21
+  mod.setTargetTriple(triple);
   const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, lookup_err);
+#else
+  mod.setTargetTriple(triple.str());
+  const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple.str(), lookup_err);
+#endif
   if (!target) {
     err_out = lookup_err;
     return false;
   }
 
   llvm::TargetOptions opt;
+#if LLVM_VERSION_MAJOR >= 21
   auto tm =
       std::unique_ptr<llvm::TargetMachine>(target->createTargetMachine(triple, "generic", "", opt, llvm::Reloc::PIC_));
+#else
+  auto tm = std::unique_ptr<llvm::TargetMachine>(
+      target->createTargetMachine(triple.str(), "generic", "", opt, llvm::Reloc::PIC_));
+#endif
 
   mod.setDataLayout(tm->createDataLayout());
 
-  mod.print(llvm::errs(), nullptr);
   if (llvm::verifyModule(mod, &llvm::errs())) {
     err_out = "LLVM IR verification failed";
     return false;
@@ -85,17 +95,38 @@ static auto ReadFile(const fs::path& p) -> std::string {
 }
 
 int main(int argc, char** argv) {
-  if (argc < 4) {
-    std::cerr << "usage: kura-scmc <output.o> <prelude.scm> <rule1.scm> [rule2.scm ...]\n";
+  // usage: kura-scmc [--ir <file.ll>] [--prefix <name>] <output.o> <input.scm>...
+  std::string ir_path;
+  std::string prefix = "kura_lint_rules";
+  std::vector<std::string> positional;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--ir" && i + 1 < argc) {
+      ir_path = argv[++i];
+    } else if (arg == "--prefix" && i + 1 < argc) {
+      prefix = argv[++i];
+    } else {
+      positional.push_back(arg);
+    }
+  }
+
+  if (positional.size() < 2) {
+    std::cerr << "usage: kura-scmc [--ir <file.ll>] [--prefix <name>] <output.o> <input.scm> [input.scm ...]\n"
+              << "  emits <prefix>_unit (a scm::CompiledUnit) for SchemeState::LoadUnit()\n";
     return 1;
   }
 
-  const std::string out_obj = argv[1];
+  const std::string out_obj = positional[0];
   scm::SchemeState state{};
 
   std::vector<scm::Value> all_forms;
-  for (int i = 2; i < argc; ++i) {
-    std::string src = ReadFile(argv[i]);
+  for (size_t i = 1; i < positional.size(); ++i) {
+    if (!fs::exists(positional[i])) {
+      std::cerr << "kura-scmc error: no such file: " << positional[i] << "\n";
+      return 1;
+    }
+
+    std::string src = ReadFile(positional[i]);
     scm::Reader reader(state, src);
     while (true) {
       scm::Value form = reader.Read();
@@ -105,14 +136,27 @@ int main(int argc, char** argv) {
     }
   }
 
-  scm::ClosureConverter cc(state);
-  auto hoisted = cc.CompileTopLevel(all_forms, "kura_lint_rules_init");
+  scm::CoreProgram program;
+  try {
+    scm::ClosureConverter cc(state);
+    program = cc.CompileTopLevel(all_forms, prefix + "_init");
+  } catch (const scm::ConvertError& e) {
+    std::cerr << "kura-scmc error: " << e.what() << "\n";
+    return 1;
+  }
 
   auto lctx = std::make_unique<llvm::LLVMContext>();
-  auto mod = std::make_unique<llvm::Module>("kura_lint_rules", *lctx);
+  auto mod = std::make_unique<llvm::Module>(prefix, *lctx);
 
-  scm::SchemeLlvmEmitter emitter(state, *lctx, *mod);
-  emitter.EmitAll(hoisted);
+  scm::SchemeLlvmEmitter emitter(state, *lctx, *mod, prefix);
+  emitter.EmitProgram(program);
+
+  if (!ir_path.empty()) {
+    std::error_code ec;
+    llvm::raw_fd_ostream ir(ir_path, ec, llvm::sys::fs::OF_Text);
+    if (!ec)
+      mod->print(ir, nullptr);
+  }
 
   std::string err;
   if (!EmitRulesObjectFile(*mod, out_obj, err)) {

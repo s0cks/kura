@@ -135,6 +135,12 @@ auto Reader::Read() -> Value {
     return Value::Eof();
 
   char c = src_[pos_];
+  if (c == ')' || c == ']') {
+    // stray closer: skip it instead of spinning on an empty atom forever
+    ++pos_;
+    return Read();
+  }
+
   if (c == '(')
     return ReadList(')');
   else if (c == '[')

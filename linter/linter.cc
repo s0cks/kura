@@ -1,5 +1,6 @@
 #include "linter/linter.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -8,7 +9,6 @@
 #include <map>
 #include <memory>
 #include <print>
-#include <zstd.h>
 
 #include "compiler/frontend/span.h"
 #include "compiler/frontend/syntax/diagnostic.h"
@@ -267,88 +267,44 @@ static inline void WriteDiagnosticsToLast(const std::filesystem::path& p, const 
   }
 }
 
-namespace detail {
-namespace prelude {
-auto decompress(std::string& storage) -> bool {
-  auto blob = compressed();
-  const size_t total_size = uncompressed_size();
-  storage.resize(total_size);
-  const size_t rc = ZSTD_decompress(storage.data(), total_size, blob.data(), blob.size());
-  return !ZSTD_isError(rc);
-}
-}  // namespace prelude
-
-namespace rules {
-auto decompress(std::string& storage) -> bool {
-  auto blob = compressed();
-  const size_t total_size = uncompressed_size();
-  storage.resize(total_size);
-  const size_t rc = ZSTD_decompress(storage.data(), total_size, blob.data(), blob.size());
-  return !ZSTD_isError(rc);
-}
-
-void LoadAll(scm::SchemeState& state, std::vector<RegisteredRule>& rules) {
-  std::string storage{};
-  if (!decompress(storage)) {
-    std::cerr << "failed to decompress" << std::endl;
-    return;
-  }
-
-  for (const auto& rule : rule_index()) {
-    std::cout << "loading: " << rule << std::endl;
-    const std::string_view view = std::string_view(storage).substr(rule.offset, rule.length);
-    scm::Reader reader(state, view);
-    scm::Value last_result = scm::Value::Void();
-    while (true) {
-      scm::Value form = reader.Read();
-      if (form.IsEof())
-        break;
-
-      last_result = state.Eval(form, state.GlobalEnv());
-    }
-  }
-}
-}  // namespace rules
-}  // namespace detail
+// Emitted by kura-scmc from linter/prelude.scm + linter/rules/*.scm
+extern "C" const scm::CompiledUnit kura_lint_rules_unit;
 
 void Linter::Lint(SyntaxTree& tree) noexcept {
   const auto last = GetLastErrorCodePath();
   const auto& source = tree.GetSource();
   state_.SetCurrentSource(&tree.GetSource());
-  detail::rules::LoadAll(state_, rules_);
 
   auto& diagnostics = tree.GetDiagnostics();
   state_.RegisterDiagnosticBuiltins(diagnostics);
 
   std::vector<const syntax::Node*> stack{tree.GetRoot()};
+  std::vector<const syntax::Node*> children;
   while (!stack.empty()) {
     const syntax::Node* node = stack.back();
     stack.pop_back();
 
-    const scm::Symbol kind_sym = state_.Intern(node->GetKindName());
-    const scm::Value node_val = scm::Value::FromNode(node);
-
-    for (const auto& rule : rules_) {
-      if (std::find(rule.node_kinds.begin(), rule.node_kinds.end(), kind_sym) != rule.node_kinds.end()) {
-        scm::Value call_expr = state_.Cons(rule.proc, state_.Cons(node_val, scm::Value::Nil()));
-        state_.Eval(call_expr, state_.GlobalEnv());
-      }
+    const scm::Value args[] = {scm::Value::FromNode(node)};
+    for (const RegisteredRule* rule : RulesFor(*node)) {
+      // Everything a rule allocates is garbage once it returns; diagnostics
+      // are copied out by emit-diag-impl!.
+      scm::SchemeState::ScopedScratch scratch(state_);
+      state_.Apply(rule->proc, args);
     }
 
-    std::vector<const syntax::Node*> children;
+    children.clear();
     node->ForEachChild([&children](const syntax::Node* child) {
       children.push_back(child);
     });
 
-    for (size_t i = children.size(); i > 0; --i) {
+    for (size_t i = children.size(); i > 0; --i)
       stack.push_back(children[i - 1]);
-    }
+  }
 
-    if (diagnostics.empty()) {
-      std::error_code ex{};
-      std::filesystem::remove(last, ex);
-      return;
-    }
+  if (diagnostics.empty()) {
+    std::error_code ex{};
+    std::filesystem::remove(last, ex);
+    return;
   }
 
   WriteDiagnosticsToLast(last, source, diagnostics);
@@ -372,6 +328,26 @@ void Linter::Lint(SyntaxTree& tree) noexcept {
   }
 }
 
+auto Linter::RulesFor(const syntax::Node& node) -> const std::vector<const RegisteredRule*>& {
+  const auto kind = static_cast<size_t>(node.GetKind());
+  if (kind >= by_kind_.size()) {
+    by_kind_.resize(kind + 1);
+    resolved_.resize(kind + 1, false);
+  }
+
+  // Resolved the first time a kind is seen: rules are fixed after construction.
+  if (!resolved_[kind]) {
+    const scm::Symbol kind_sym = state_.Intern(node.GetKindName());
+    for (const auto& rule : rules_) {
+      if (std::find(rule.node_kinds.begin(), rule.node_kinds.end(), kind_sym) != rule.node_kinds.end())
+        by_kind_[kind].push_back(&rule);
+    }
+    resolved_[kind] = true;
+  }
+
+  return by_kind_[kind];
+}
+
 Linter::Linter(cli::Format format) :
   format_(format),
   state_() {
@@ -387,8 +363,8 @@ Linter::Linter(cli::Format format) :
     rules_.push_back(RegisteredRule{rule_name, std::move(kinds), proc});
     return scm::Value::Void();
   });
-  std::string prelude{};
-  detail::prelude::decompress(prelude);
-  state_.RegisterPrelude(prelude);
+
+  // Defines the prelude + every rule; each rule registers itself via make-rule!
+  state_.LoadUnit(kura_lint_rules_unit);
 }
 }  // namespace kura::lint

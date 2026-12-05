@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -16,9 +17,12 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
 #include <memory>
+#include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <variant>
@@ -44,8 +48,16 @@ class Arena {
     size_t used = 0;
   };
 
+  struct Finalizer {
+    void* obj;
+    void (*fn)(void*);
+  };
+
   size_t block_size_ = kDefaultBlockSize;
   std::vector<Block> blocks_{};
+  std::vector<Finalizer> finalizers_{};
+
+  void RunFinalizers();
 
  public:
   explicit Arena(const size_t block_size = kDefaultBlockSize);
@@ -59,7 +71,13 @@ class Arena {
   template <typename T, typename... Args>
   auto New(Args&&... args) -> T* {
     void* ptr = Allocate(sizeof(T), alignof(T));
-    return new (ptr) T(std::forward<Args>(args)...);
+    T* obj = new (ptr) T(std::forward<Args>(args)...);
+    if constexpr (!std::is_trivially_destructible_v<T>) {
+      finalizers_.push_back({obj, [](void* p) {
+                               static_cast<T*>(p)->~T();
+                             }});
+    }
+    return obj;
   }
 
   auto InternString(std::string_view rhs) -> std::string_view {
@@ -102,6 +120,7 @@ struct Value {
     IMM(Nil, 2),
     IMM(Eof, 3),
     IMM(Void, 4),
+    IMM(Unbound, 5),
 #undef IMM
   };
 
@@ -115,6 +134,7 @@ struct Value {
   DEFINE_NEW(Nil);
   DEFINE_NEW(Eof);
   DEFINE_NEW(Void);
+  DEFINE_NEW(Unbound);
 #undef DEFINE_NEW
 
   static inline constexpr auto Bool(const bool rhs) -> Value {
@@ -186,6 +206,10 @@ struct Value {
   friend constexpr auto operator==(const Value& lhs, const Value& rhs) -> bool {
     return lhs.raw == rhs.raw;
   }
+
+  friend constexpr auto operator!=(const Value& lhs, const Value& rhs) -> bool {
+    return lhs.raw != rhs.raw;
+  }
 };
 
 enum class ObjKind : uint8_t {
@@ -237,6 +261,9 @@ struct StringObj : HeapObj {
 
 struct Env {
   Env* parent = nullptr;
+  // The global env is a dense table indexed by Symbol, so global lookups (the
+  // hot path for compiled code) are O(1).
+  bool is_global = false;
 
   struct Binding {
     Symbol name;
@@ -244,12 +271,20 @@ struct Env {
   };
 
   std::vector<Binding> bindings{};
+  std::vector<Value> dense{};
 
   explicit Env(Env* p = nullptr) :
     parent(p) {}
   ~Env() = default;
 
   void Define(Symbol sym, Value val) {
+    if (is_global) {
+      if (sym >= dense.size())
+        dense.resize(static_cast<size_t>(sym) + 1, Value::Unbound());
+      dense[sym] = val;
+      return;
+    }
+
     for (auto& b : bindings) {
       if (b.name == sym) {
         b.value = val;
@@ -262,6 +297,12 @@ struct Env {
 
   auto Lookup(Symbol sym) const -> Value {
     for (const Env* e = this; e != nullptr; e = e->parent) {
+      if (e->is_global) {
+        if (sym < e->dense.size() && e->dense[sym] != Value::Unbound())
+          return e->dense[sym];
+        continue;
+      }
+
       for (const auto& b : e->bindings) {
         if (b.name == sym)
           return b.value;
@@ -273,6 +314,14 @@ struct Env {
 
   auto Set(Symbol sym, Value val) -> bool {
     for (Env* e = this; e != nullptr; e = e->parent) {
+      if (e->is_global) {
+        if (sym < e->dense.size() && e->dense[sym] != Value::Unbound()) {
+          e->dense[sym] = val;
+          return true;
+        }
+        continue;
+      }
+
       for (auto& b : e->bindings) {
         if (b.name == sym) {
           b.value = val;
@@ -376,6 +425,24 @@ static inline auto ExtractSpan(Value v) -> kura::Span {
   return kura::Span{};
 }
 
+using CompiledFn = uint64_t (*)(SchemeState* state, const uint64_t* captures, const uint64_t* args, uint32_t argc);
+
+// Descriptor emitted by kura-scmc into the object file (one per unit). The
+// compiled code never bakes in Symbol ids or heap pointers: instead it reads
+// them from `symbol_ids` / `literals`, which LoadUnit() fills in at load time.
+struct CompiledUnit {
+  static constexpr uint32_t kAbiVersion = 1;
+
+  uint32_t abi_version;
+  uint32_t num_symbols;
+  const char* const* symbol_names;
+  uint32_t* symbol_ids;
+  uint32_t num_literals;
+  const char* const* literal_src;
+  uint64_t* literals;
+  CompiledFn init;
+};
+
 class SchemeState {
   friend class SchemeTest;
 
@@ -388,6 +455,7 @@ class SchemeState {
   std::vector<std::string_view> id_to_sym_{};
   Env* global_env_ = nullptr;
   AstReflector* reflector_ = nullptr;
+  uint64_t tail_args_[32] = {};
 
 #define DEFINE_SYMBOL_FIELD(Name) Symbol sym_##Name##_;
 
@@ -458,6 +526,24 @@ class SchemeState {
     return Value::FromObj(active_arena_->New<SpanObj>(s));
   }
 
+  static constexpr uint32_t kMaxTailArgs = 32;
+
+  // Scratch space for compiled tail calls: args are written here (never to the
+  // caller's stack frame, which is gone by the time the callee runs) and the
+  // callee copies its params out on entry.
+  auto TailBuffer() -> uint64_t* {
+    return tail_args_;
+  }
+
+  auto MakeTable() -> Value;
+
+  // Calls any callable value (builtin, interpreted closure, compiled closure).
+  auto Apply(Value proc, std::span<const Value> args) -> Value;
+
+  // Resolves the unit's symbols and literals against this state, then runs its
+  // top-level code (which defines the unit's globals).
+  auto LoadUnit(const CompiledUnit& unit) -> Value;
+
   auto AppendLists(Value a, Value b) -> Value;
   void DefineBuiltin(std::string_view name, BuiltinFn fn);
   auto Intern(std::string_view name) -> Symbol;
@@ -491,6 +577,16 @@ class Reader {
   auto Read() -> Value;
 };
 
+// Thrown by ClosureConverter for malformed or unsupported source forms.
+class ConvertError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+// Renders a datum as text that Reader can read back (used to serialize quoted
+// literals into the object file).
+auto DatumToString(const SchemeState& state, Value v) -> std::string;
+
 enum class VarKind : uint8_t { kParam, kLocal, kCapture, kGlobal };
 
 struct VarRefInfo {
@@ -502,8 +598,11 @@ struct VarRefInfo {
 struct CoreExpr;
 using CoreExprPtr = std::unique_ptr<CoreExpr>;
 
+// Either an immediate (lit_index < 0, `raw_val` is position independent) or an
+// index into the unit's literal table.
 struct LitExpr {
-  uint64_t raw_val;
+  uint64_t raw_val = 0;
+  int32_t lit_index = -1;
 };
 
 struct RefExpr {
@@ -531,10 +630,11 @@ struct LetBinding {
 struct LetExpr {
   std::vector<LetBinding> bindings;
   CoreExprPtr body;
+  bool recursive = false;  // internal defines: closures may refer to the group
 };
 
 struct CaseArm {
-  std::vector<uint64_t> datums;
+  std::vector<LitExpr> datums;
   CoreExprPtr body;
 };  // empty datums = else
 
@@ -547,6 +647,7 @@ struct CallExpr {
   CoreExprPtr callee;
   std::vector<CoreExprPtr> args;
   bool is_tail = false;
+  bool self_tail = false;  // tail call to the enclosing lambda: becomes a loop
 };
 
 struct ClosureExpr {
@@ -561,6 +662,7 @@ struct CoreExpr {
 struct HoistedLambda {
   uint32_t id;
   std::string symbol_name;
+  Symbol name = kInvalidSymbol;  // the `define`d name, if any
   std::vector<Symbol> params;
   Symbol rest_param = kInvalidSymbol;
   std::vector<Symbol> captures;
@@ -568,14 +670,29 @@ struct HoistedLambda {
   CoreExprPtr body;
 };
 
+struct CoreProgram {
+  std::vector<HoistedLambda> lambdas{};
+  std::vector<Value> literals{};
+  // Top-level `(define (f ...) ...)` that is defined exactly once: calls to it
+  // can be direct (and inlined by LLVM). Maps global name -> lambda id.
+  std::unordered_map<Symbol, uint32_t> known_fns{};
+  // Every global name the unit defines; builtin-primitive inlining is disabled
+  // for these.
+  std::unordered_set<Symbol> defined_globals{};
+};
+
 class ClosureConverter {
   SchemeState& vm_;
-  std::vector<HoistedLambda> lambdas_{};
+  CoreProgram prog_{};
   uint64_t tmp_counter_ = 0;
+  std::unordered_map<Symbol, uint32_t> def_count_{};
+  std::unordered_map<uint64_t, int32_t> literal_idx_{};
 
   struct LexicalScope {
     LexicalScope* parent = nullptr;
     uint32_t lambda_id = 0;
+    Symbol self_name = kInvalidSymbol;
+    bool global_self = false;  // self_name is a once-defined top-level fn
     std::unordered_map<Symbol, uint32_t> params{};
     std::unordered_map<Symbol, uint32_t> locals{};
     std::vector<Symbol> captures{};
@@ -592,21 +709,22 @@ class ClosureConverter {
     return std::make_unique<CoreExpr>(CoreExpr{CallExpr{std::move(callee), std::move(args), is_tail}});
   }
 
+  [[noreturn]] void Fail(const std::string& msg, Value form) const;
+  auto MakeLit(Value v) -> LitExpr;
+  void CountDefines(Value form);
+  auto ConvertLambda(Value params, Value body, LexicalScope* scope, Symbol name) -> CoreExprPtr;
+  auto ConvertLet(Value args, LexicalScope* scope, bool is_tail, bool sequential) -> CoreExprPtr;
   auto ConvertQuasiquote(const Value form, LexicalScope* scope, const int depth) -> CoreExprPtr;
 
  public:
   explicit ClosureConverter(SchemeState& vm) :
     vm_(vm) {}
 
-  auto TakeLambdas() -> std::vector<HoistedLambda> {
-    return std::move(lambdas_);
-  }
-
   auto Convert(Value expr, LexicalScope* scope, bool is_tail) -> CoreExprPtr;
   auto ConvertBegin(Value forms, LexicalScope* scope, bool is_tail) -> CoreExprPtr;
   auto ConvertSequence(std::span<const Value> forms, LexicalScope* scope, const bool is_tail) -> CoreExprPtr;
   auto CompileTopLevel(std::span<const Value> top_forms, const std::string_view entry_name = "kura_lint_rules_init")
-      -> std::vector<HoistedLambda>;
+      -> CoreProgram;
 };
 
 class SchemeLlvmEmitter {
@@ -615,6 +733,7 @@ class SchemeLlvmEmitter {
   llvm::LLVMContext& lctx_;
   llvm::Module& mod_;
   llvm::IRBuilder<> builder_;
+  std::string prefix_;
 
   llvm::Type* i64_ty_;
   llvm::Type* i32_ty_;
@@ -624,16 +743,34 @@ class SchemeLlvmEmitter {
   // Runtime function declarations
   llvm::FunctionCallee rt_make_closure_;
   llvm::FunctionCallee rt_call_;
+  llvm::FunctionCallee rt_call_global_;
   llvm::FunctionCallee rt_tail_call_;
+  llvm::FunctionCallee rt_tail_buffer_;
   llvm::FunctionCallee rt_global_get_;
   llvm::FunctionCallee rt_global_set_;
+  llvm::FunctionCallee rt_cons_;
+  llvm::FunctionCallee rt_make_rest_;
+  llvm::FunctionCallee rt_arity_error_;
+  llvm::FunctionCallee rt_closure_patch_;
+
+  // Per-unit tables (filled at load time by SchemeState::LoadUnit)
+  const CoreProgram* prog_ = nullptr;
+  std::vector<Symbol> unit_syms_{};
+  std::unordered_map<Symbol, uint32_t> sym_index_{};
+  llvm::ArrayType* symids_ty_ = nullptr;
+  llvm::GlobalVariable* symids_gv_ = nullptr;
+  llvm::ArrayType* lits_ty_ = nullptr;
+  llvm::GlobalVariable* lits_gv_ = nullptr;
 
   // Per-function emission state
+  const HoistedLambda* cur_lam_ = nullptr;
   llvm::Function* cur_fn_ = nullptr;
+  llvm::BasicBlock* loop_bb_ = nullptr;
   llvm::Value* arg_ctx_ = nullptr;
   llvm::Value* arg_captures_ = nullptr;
   llvm::Value* arg_args_ = nullptr;
   llvm::Value* arg_argc_ = nullptr;
+  std::vector<llvm::AllocaInst*> param_slots_{};
   std::vector<llvm::AllocaInst*> local_slots_{};
   std::vector<llvm::Function*> compiled_fns_{};
 
@@ -645,18 +782,27 @@ class SchemeLlvmEmitter {
     return llvm::ConstantInt::get(i32_ty_, v);
   }
 
+  void CollectSymbols(const CoreExpr& e);
+  auto SymId(Symbol compile_sym) -> llvm::Value*;
+  auto LitValue(const LitExpr& lit) -> llvm::Value*;
+  auto EntryAlloca(llvm::Type* ty, uint32_t count, const char* name) -> llvm::AllocaInst*;
+  auto BoolValue(llvm::Value* i1) -> llvm::Value*;
   auto EmitVarLoad(const VarRefInfo& var) -> llvm::Value*;
+  auto EmitCall(const CallExpr& call) -> llvm::Value*;
+  auto EmitPrimitive(std::string_view name, std::span<llvm::Value* const> args) -> llvm::Value*;
+  auto EmitArgBuffer(std::span<llvm::Value* const> args) -> llvm::Value*;
+  auto EmitTailCall(llvm::Value* callee, std::span<llvm::Value* const> args) -> llvm::Value*;
 
  public:
-  SchemeLlvmEmitter(SchemeState& state, llvm::LLVMContext& lctx, llvm::Module& mod);
+  SchemeLlvmEmitter(SchemeState& state, llvm::LLVMContext& lctx, llvm::Module& mod,
+                    std::string unit_prefix = "kura_lint_rules");
   ~SchemeLlvmEmitter() = default;
 
-  void EmitAll(std::span<const HoistedLambda> lambdas);
+  // Emits every lambda plus the `<prefix>_unit` descriptor (a CompiledUnit).
+  void EmitProgram(const CoreProgram& program);
   void EmitLambda(const HoistedLambda& lam);
   auto EmitExpr(const CoreExpr& expr) -> llvm::Value*;
 };
-
-using CompiledFn = uint64_t (*)(SchemeState* state, const uint64_t* captures, const uint64_t* args, uint32_t argc);
 
 struct CompiledClosure : HeapObj {
   CompiledFn fn;
@@ -676,6 +822,13 @@ uint64_t kura_rt_make_closure(scm::SchemeState* state, scm::CompiledFn fn, const
                               uint32_t num_captures);
 uint64_t kura_rt_call(scm::SchemeState* state, uint64_t callee, const uint64_t* args, uint32_t argc);
 uint64_t kura_rt_tail_call(scm::SchemeState* state, const uint64_t* callee_box, const uint64_t* args, uint32_t argc);
+uint64_t kura_rt_call_global(scm::SchemeState* state, uint32_t sym_id, const uint64_t* args, uint32_t argc);
+uint64_t* kura_rt_tail_buffer(scm::SchemeState* state);
+uint64_t kura_rt_cons(scm::SchemeState* state, uint64_t car, uint64_t cdr);
+uint64_t kura_rt_make_rest(scm::SchemeState* state, const uint64_t* args, uint32_t nfixed, uint32_t argc);
+uint64_t kura_rt_arity_error(scm::SchemeState* state, const char* name, uint32_t expected, uint32_t got,
+                             uint32_t has_rest);
+void kura_rt_closure_patch(uint64_t closure, uint32_t idx, uint64_t val);
 uint64_t kura_rt_global_get(scm::SchemeState* state, uint32_t sym_id);
 void kura_rt_global_set(scm::SchemeState* state, uint32_t sym_id, uint64_t val);
 }  // extern "C"

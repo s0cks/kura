@@ -32,6 +32,12 @@ struct FieldDesc {
   FieldKind kind;
 };
 
+// Counted from the node list itself so adding a node kind can't leave the
+// field table too small (it used to be sized by the then-last kind).
+#define SCM_COUNT_NODE_KIND(Name) +1
+inline constexpr size_t kNumNodeKinds = 0 FOR_EACH_NODE(SCM_COUNT_NODE_KIND);
+#undef SCM_COUNT_NODE_KIND
+
 class AstReflector {
   SchemeState* vm_;
   // Indexed by static_cast<size_t>(Node::Kind)
@@ -50,7 +56,7 @@ class AstReflector {
  public:
   explicit AstReflector(SchemeState* vm) :
     vm_(vm),
-    table_(kura::syntax::Node::kRangePattern + 1) {
+    table_(kNumNodeKinds) {
 #define FIELD(Struct, Member, Kind) \
   Register(kura::syntax::Struct::kKind, #Member, offsetof(kura::syntax::Struct, Member), FieldKind::Kind)
 
@@ -298,7 +304,10 @@ class AstReflector {
     if (node == nullptr)
       return nullptr;
 
-    const auto& map = table_[static_cast<size_t>(node->GetKind())];
+    const auto kind_idx = static_cast<size_t>(node->GetKind());
+    if (kind_idx >= table_.size())
+      return nullptr;
+    const auto& map = table_[kind_idx];
     auto it = map.find(field);
     return it != map.end() ? &it->second : nullptr;
   }

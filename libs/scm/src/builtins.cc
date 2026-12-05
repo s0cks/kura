@@ -97,9 +97,18 @@ void SchemeState::RegisterBuiltins() {
     return out;
   });
 
+  DefineBuiltin("append", [](SchemeState& s, std::span<const Value> args) -> Value {
+    if (args.empty())
+      return Value::Nil();
+    Value out = args.back();
+    for (size_t i = args.size() - 1; i > 0; --i)
+      out = s.AppendLists(args[i - 1], out);
+    return out;
+  });
+
   // ---- Hash Tables (used by collect-todo-fns & cross-node rules) ----
   DefineBuiltin("make-table", [](SchemeState& s, std::span<const Value>) -> Value {
-    return Value::FromObj(s.GetActiveArena()->New<TableObj>());
+    return s.MakeTable();
   });
 
   DefineBuiltin("table-set!", [](SchemeState&, std::span<const Value> args) -> Value {

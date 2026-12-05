@@ -234,6 +234,9 @@ auto SchemeState::Eval(Value expr, Env* env) -> Value {
         expr = Cons(Value::FromSymbol(sym_begin_), clo->body);
         continue;
       }
+
+      if (obj->kind == ObjKind::kCompiledClosure)
+        return Apply(proc, eval_args);
     }
 
     return Value::Void();

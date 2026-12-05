@@ -24,29 +24,16 @@ struct RegisteredRule {
   scm::Value proc;
 };
 
-namespace detail {
-
-namespace rules {
-auto rule_index() -> const std::span<const LinterRule>;
-auto compressed() -> const std::span<const uint8_t>;
-auto uncompressed_size() -> size_t;
-auto decompress(std::string& storage) -> bool;
-}  // namespace rules
-
-namespace prelude {
-auto compressed() -> const std::span<const uint8_t>;
-auto uncompressed_size() -> size_t;
-auto decompress(std::string& storage) -> bool;
-void LoadAll(scm::SchemeState& state, std::vector<RegisteredRule>& rules);
-}  // namespace prelude
-
-}  // namespace detail
-
 class Linter {
  private:
   cli::Format format_ = cli::Format::kPretty;
   scm::SchemeState state_{};
   std::vector<RegisteredRule> rules_{};
+  // rules_ indexed by Node::Kind, resolved lazily (see RulesFor)
+  std::vector<std::vector<const RegisteredRule*>> by_kind_{};
+  std::vector<bool> resolved_{};
+
+  auto RulesFor(const kura::syntax::Node& node) -> const std::vector<const RegisteredRule*>&;
 
  public:
   explicit Linter(cli::Format format);

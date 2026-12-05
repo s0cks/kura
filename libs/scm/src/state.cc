@@ -24,6 +24,127 @@ SchemeState::~SchemeState() {
   delete reflector_;
 }
 
+auto SchemeState::MakeTable() -> Value {
+  return Value::FromObj(active_arena_->New<TableObj>());
+}
+
+auto SchemeState::Apply(Value proc, std::span<const Value> args) -> Value {
+  if (proc.GetTag() != Value::kTagObj || proc.raw == 0)
+    return Value::Void();
+
+  auto* obj = reinterpret_cast<HeapObj*>(proc.raw);
+  const auto argc = static_cast<uint32_t>(args.size());
+  switch (obj->kind) {
+    case ObjKind::kCompiledClosure: {
+      auto* cc = static_cast<CompiledClosure*>(obj);
+      return Value{cc->fn(this, cc->captures, reinterpret_cast<const uint64_t*>(args.data()), argc)};
+    }
+    case ObjKind::kBuiltin:
+      return static_cast<Builtin*>(obj)->fn(*this, args);
+    case ObjKind::kClosure: {
+      auto* clo = static_cast<Closure*>(obj);
+      Env* call_env = active_arena_->New<Env>(clo->env);
+      for (size_t i = 0; i < clo->params.size() && i < args.size(); ++i)
+        call_env->Define(clo->params[i], args[i]);
+      if (clo->rest != kInvalidSymbol) {
+        Value rest_list = Value::Nil();
+        for (size_t i = args.size(); i > clo->params.size(); --i)
+          rest_list = Cons(args[i - 1], rest_list);
+        call_env->Define(clo->rest, rest_list);
+      }
+      return Eval(Cons(Value::FromSymbol(sym_begin_), clo->body), call_env);
+    }
+    default:
+      return Value::Void();
+  }
+}
+
+auto SchemeState::LoadUnit(const CompiledUnit& unit) -> Value {
+  assert(unit.abi_version == CompiledUnit::kAbiVersion);
+  if (unit.abi_version != CompiledUnit::kAbiVersion)
+    return Value::Void();
+
+  for (uint32_t i = 0; i < unit.num_symbols; i++)
+    unit.symbol_ids[i] = Intern(unit.symbol_names[i]);
+
+  // Literals (quoted data, strings) live for the life of the state.
+  Arena* prev = active_arena_;
+  active_arena_ = &persistent_arena_;
+  for (uint32_t i = 0; i < unit.num_literals; i++) {
+    Reader reader(*this, unit.literal_src[i]);
+    unit.literals[i] = reader.Read().raw;
+  }
+
+  const Value result{unit.init(this, nullptr, nullptr, 0)};
+  active_arena_ = prev;
+  return result;
+}
+
+namespace {
+void WriteDatum(const SchemeState& s, Value v, std::string& out) {
+  if (v.IsNil()) {
+    out += "()";
+  } else if (v == Value::True()) {
+    out += "#t";
+  } else if (v == Value::False()) {
+    out += "#f";
+  } else if (v.IsInt()) {
+    out += std::to_string(v.AsInt());
+  } else if (v.IsSymbol()) {
+    out += s.SymbolName(v.AsSymbol());
+  } else if (v.IsPair()) {
+    out += '(';
+    Value cur = v;
+    bool first = true;
+    while (cur.IsPair()) {
+      if (!first)
+        out += ' ';
+      first = false;
+      WriteDatum(s, Car(cur), out);
+      cur = Cdr(cur);
+    }
+    if (!cur.IsNil()) {
+      out += " . ";
+      WriteDatum(s, cur, out);
+    }
+    out += ')';
+  } else if (v.GetTag() == Value::kTagObj && v.raw != 0 &&
+             reinterpret_cast<const HeapObj*>(v.raw)->kind == ObjKind::kString) {
+    out += '"';
+    for (const char c : ExtractString(v)) {
+      switch (c) {
+        case '"':
+          out += "\\\"";
+          break;
+        case '\\':
+          out += "\\\\";
+          break;
+        case '\n':
+          out += "\\n";
+          break;
+        case '\t':
+          out += "\\t";
+          break;
+        case '\r':
+          out += "\\r";
+          break;
+        default:
+          out += c;
+      }
+    }
+    out += '"';
+  } else {
+    out += "#<object>";
+  }
+}
+}  // namespace
+
+auto DatumToString(const SchemeState& state, Value v) -> std::string {
+  std::string out;
+  WriteDatum(state, v, out);
+  return out;
+}
+
 auto SchemeState::AppendLists(Value a, Value b) -> Value {
   if (a.IsNil())
     return b;
