@@ -1,24 +1,18 @@
-// 1. Pre- and post-conditions using `implies`
 fn divide-or-zero(num: Int, den: Int, fallback-zero: Bool): Int
-  // If `fallback-zero` is false, `den` MUST not be zero!
-  requires !fallback-zero implies den != 0
-  // If `den` is zero, the result is guaranteed to be 0;
-  // if both inputs are non-negative, the result is non-negative.
-  ensures den == 0 implies _ == 0
-  ensures (num >= 0 && den > 0) implies _ >= 0
-=>
+  requires(!fallback-zero implies den != 0) 
+  ensures(den == 0 implies _ == 0)
+  ensures((num >= 0 && den > 0) implies _ >= 0)
+  =>
   if den == 0 { 0 } else { num / den }
 
-// 2. Conditional layout / UI invariant
 fn clamp-width(width: Int, max-width: Int, unconstrained: Bool): Int
-  requires !unconstrained implies max-width >= 0
-  ensures !unconstrained implies _ <= max-width
-=>
-  if unconstrained { width }
-  else if width > max-width { max-width }
+  requires(!unconstrained implies max-width >= 0)
+  ensures(!unconstrained implies _ <= max-width)
+  =>
+  if (unconstrained) { width }
+  else if (width > max-width) { max-width }
   else { width }
 
-// 3. Compile-time truth table & short-circuit check (`false implies ...` never evaluates RHS)
 static-assert((true implies true) == true)
 static-assert((true implies false) == false)
 static-assert((false implies true) == true)

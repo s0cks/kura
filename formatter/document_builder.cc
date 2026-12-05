@@ -443,12 +443,19 @@ LOWER_FN(FnDecl) {
     parts.push_back(Lower(*rhs.result));
   }
 
-  for (const auto* contract : rhs.contracts) {
-    parts.push_back(NewHardLine());
-    parts.push_back(NewIndent(GetTabWidth(), Lower(*contract)));
-  }
+  if (!rhs.contracts.empty()) {
+    Parts contract_parts{};
+    for (const auto* contract : rhs.contracts) {
+      contract_parts.push_back(NewHardLine());
+      contract_parts.push_back(Lower(*contract));
+    }
+    contract_parts.push_back(NewHardLine());
+    contract_parts.push_back("=>");
 
-  parts.push_back(" =>");
+    parts.push_back(NewIndent(GetTabWidth(), NewConcat(std::move(contract_parts))));
+  } else {
+    parts.push_back(" =>");
+  }
 
   if (IsBracedBlock(rhs.body)) {
     parts.push_back(" ");
