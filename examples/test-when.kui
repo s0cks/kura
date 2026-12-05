@@ -1,3 +1,9 @@
-fn view(x: Int): Node => when x > 10 {
+type Multi<A, B> = {
+  a: A,
+  b: B,
+}
+
+fn view(x: Int, multi: Multi<Int, String>): Node? =>
+  when x > 10 {
     #text("Hello World")
   }

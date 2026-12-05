@@ -20,6 +20,10 @@ static inline bool IsBracedBlock(const syntax::Node* node) {
 struct Parts {
   NodeList nodes{};
 
+  auto front() const -> const NodeList::value_type& {
+    return nodes.front();
+  }
+
   auto begin() -> NodeList::iterator {
     return nodes.begin();
   }
@@ -1189,19 +1193,25 @@ LOWER_FN(NamedType) {
   if (rhs.args.empty())
     return FormatName(rhs.name);
 
-  std::vector<NodePtr> type_params{};
+  Parts type_params{};
   for (const auto& type : rhs.args)
     type_params.push_back(Lower(*type));
-
-  return NewGroup(NewConcat({
-      FormatName(rhs.name),
-      Enclose("<", ">",
-              Punctuate(NewConcat({
-                            NewText(","),
-                        }),
-                        type_params),
-              0, false),
-  }));
+  if (rhs.is_optional) {
+    return NewConcat({
+        type_params.front(),
+        NewText("?"),
+    });
+  } else {
+    return NewGroup(NewConcat({
+        FormatName(rhs.name),
+        Enclose("<", ">",
+                Punctuate(NewConcat({
+                              NewText(", "),
+                          }),
+                          type_params),
+                0, false),
+    }));
+  }
 }
 
 LOWER_FN(NoneType) {
@@ -1275,7 +1285,7 @@ LOWER_FN(TypeDecl) {
 
     parts.push_back(Enclose("<", ">",
                             Punctuate(NewConcat({
-                                          NewText(","),
+                                          NewText(", "),
                                       }),
                                       type_params),
                             0, false));
