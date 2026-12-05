@@ -5,6 +5,7 @@
 
 (make-rule! 'prefer-when '(IfExpr) 'syntax
   (lambda (expr)
+      ; (print! "Hello World")
     (let ((cond-node (node-field expr 'condition))
           (then-node (node-field expr 'then_branch))
           (else-node (node-field expr 'else_branch)))

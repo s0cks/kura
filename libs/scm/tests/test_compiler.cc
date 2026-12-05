@@ -64,7 +64,6 @@ class CompilerTest : public ::testing::Test {
 
     std::string verify_err;
     llvm::raw_string_ostream os(verify_err);
-    mod->print(llvm::errs(), nullptr);
     EXPECT_FALSE(llvm::verifyModule(*mod, &os)) << verify_err;
 
     llvm::cantFail(jit_->addIRModule(llvm::orc::ThreadSafeModule(std::move(mod), std::move(ctx))));

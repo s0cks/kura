@@ -660,7 +660,7 @@ struct CoreExpr {
 };
 
 struct HoistedLambda {
-  uint32_t id;
+  uint32_t id = 0;
   std::string symbol_name;
   Symbol name = kInvalidSymbol;  // the `define`d name, if any
   std::vector<Symbol> params;

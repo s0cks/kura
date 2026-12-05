@@ -11,13 +11,19 @@ struct Layout {
 };
 
 auto ProbeLayout() -> Layout {
-  return Layout{
-      __builtin_offsetof(Pair, kind),
-      __builtin_offsetof(Pair, car),
-      __builtin_offsetof(Pair, cdr),
-  };
+  Pair probe(Value::Nil(), Value::Nil());
+  const auto* base = reinterpret_cast<const char*>(&probe);
+  return Layout{static_cast<uint64_t>(reinterpret_cast<const char*>(&probe.kind) - base),
+                static_cast<uint64_t>(reinterpret_cast<const char*>(&probe.car) - base),
+                static_cast<uint64_t>(reinterpret_cast<const char*>(&probe.cdr) - base)};
 }
 }  // namespace
+
+// BasicBlock::getTerminator() is not guaranteed to return nullptr for an empty
+// block on every LLVM version (it does on 20, not on 22), so check explicitly.
+auto HasTerminator(const llvm::BasicBlock* bb) -> bool {
+  return !bb->empty() && bb->back().isTerminator();
+}
 
 SchemeLlvmEmitter::SchemeLlvmEmitter(SchemeState& state, llvm::LLVMContext& lctx, llvm::Module& mod,
                                      std::string unit_prefix) :
@@ -279,7 +285,7 @@ auto SchemeLlvmEmitter::EmitExpr(const CoreExpr& expr) -> llvm::Value* {
     return static_cast<llvm::Value*>(llvm::UndefValue::get(i64_ty_));
   };
   const auto closed = [&] {
-    return builder_.GetInsertBlock()->getTerminator() != nullptr;
+    return HasTerminator(builder_.GetInsertBlock());
   };
 
   if (const auto* lit = std::get_if<LitExpr>(&expr.node))
@@ -498,13 +504,12 @@ void SchemeLlvmEmitter::EmitLambda(const HoistedLambda& lam) {
   // branches both tail-called) just get `unreachable`.
   std::vector<llvm::BasicBlock*> open;
   for (auto& bb : *cur_fn_) {
-    if (bb.getTerminator() == nullptr)
+    if (!HasTerminator(&bb))
       open.push_back(&bb);
   }
 
   bool returned = false;
   for (auto* bb : open) {
-    llvm::errs() << "open=" << open.size() << " returned=" << returned << "\n" << *cur_fn_ << "\n";
     llvm::IRBuilder<> b(bb);
     const bool reachable = bb == &cur_fn_->getEntryBlock() || !llvm::pred_empty(bb);
     if (reachable && !returned) {
