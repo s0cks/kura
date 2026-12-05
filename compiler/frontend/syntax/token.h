@@ -13,35 +13,40 @@ namespace kura::syntax {
 // Name, spelling. Fixed tokens spell themselves; the rest are described in
 // angle brackets and rendered as "an identifier" and so on in diagnostics.
 // clang-format off
-#define FOR_EACH_KEYWORD_TOKEN(V)  \
-  V(Let,    "let")                 \
-  V(Fn,     "fn")                  \
-  V(Type,   "type")                \
-  V(If,     "if")                  \
-  V(Else,   "else")                \
-  V(Match,  "match")               \
-  V(For,    "for")                 \
-  V(In,     "in")                  \
-  V(Fold,   "fold")                \
-  V(Use,    "use")                 \
-  V(Mount,  "mount")               \
-  V(As,     "as")                  \
-  V(Extern, "extern")              \
-  V(When,   "when")                \
-  V(Is,     "is")                  \
-  V(StaticAssert, "static-assert") \
-  V(True,   "true")                \
-  V(False,  "false")               \
-  V(None,   "None")                \
-  V(Test, "test")                  \
-  V(Benchmark, "benchmark")        \
-  V(Assert, "assert")              \
-  V(AssertEq, "assert-eq")         \
-  V(AssertNe, "assert-ne")         \
-  V(AssertLt, "assert-lt")         \
-  V(AssertLte, "assert-lte")       \
-  V(AssertGt, "assert-gt")         \
-  V(AssertGte, "assert-gte")
+#define FOR_EACH_KEYWORD_TOKEN(V)      \
+  V(Let,    "let")                     \
+  V(Fn,     "fn")                      \
+  V(Type,   "type")                    \
+  V(If,     "if")                      \
+  V(Else,   "else")                    \
+  V(Match,  "match")                   \
+  V(For,    "for")                     \
+  V(In,     "in")                      \
+  V(Fold,   "fold")                    \
+  V(Use,    "use")                     \
+  V(Mount,  "mount")                   \
+  V(As,     "as")                      \
+  V(Extern, "extern")                  \
+  V(When,   "when")                    \
+  V(Is,     "is")                      \
+  V(StaticAssert, "static-assert")     \
+  V(True,   "true")                    \
+  V(False,  "false")                   \
+  V(None,   "None")                    \
+  V(Test, "test")                      \
+  V(Benchmark, "benchmark")            \
+  V(Assert, "assert")                  \
+  V(AssertEq, "assert-eq")             \
+  V(AssertNe, "assert-ne")             \
+  V(AssertLt, "assert-lt")             \
+  V(AssertLte, "assert-lte")           \
+  V(AssertGt, "assert-gt")             \
+  V(AssertGte, "assert-gte")           \
+  V(Requires, "requires")              \
+  V(Ensures, "ensures")                \
+  V(Implies, "implies")                \
+  V(StaticRequires, "static-requires") \
+  V(StaticEnsures, "static-ensures")
 
 #define FOR_EACH_PUNCTUATION_TOKEN(V) \
   V(BinMinus, "-")                    \

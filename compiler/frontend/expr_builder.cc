@@ -315,9 +315,14 @@ auto ExprBuilder::ActiveSetRules() const -> SetEntries {
   return rules;
 }
 
-auto ExprBuilder::BuildCall(Expr* target, ExprList args) -> Expr* {
+auto ExprBuilder::BuildCall(Expr* target, ExprList args, const syntax::Node* call_site) -> Expr* {
+  if (const auto* load = target->AsLoadLocal()) {
+    const auto fn_name = std::string(load->GetLocal()->GetName()->GetData());
+    if (function_names_.contains(fn_name))
+      CheckCallSiteContracts(call_site, fn_name, args);
+  }
+
   const auto call = CallExpr::New(target, std::move(args));
-  // The rules in force here go with the call: if it is a helper that returns a node, they cascade into its elements.
   if (auto rules = ActiveSetRules(); !rules.empty())
     call->AsCall()->SetInheritedRules(std::move(rules));
   return call;
@@ -414,6 +419,11 @@ auto ExprBuilder::BuildItems() -> void {
     if (function_names_.contains(Qualify(next.name)))
       Error(next.where, "function '" + next.name + "' is already defined");
     next.func = Function::New(Qualify(next.name));
+    if (const auto* fn = item->As<syntax::FnDecl>(); fn && !fn->contracts.empty()) {
+      fn_contracts_[std::string(next.func->GetName()->GetData())] = FnContractSpec{fn, &fn->params, &fn->contracts};
+    } else if (const auto* ext = item->As<syntax::ExternDecl>(); ext && !ext->contracts.empty()) {
+      fn_contracts_[std::string(next.func->GetName()->GetData())] = FnContractSpec{ext, &ext->params, &ext->contracts};
+    }
     if (!GetScope()->CreateLocal(next.func->GetName()))
       Error(next.where, "failed to declare function '" + next.name + "'");
     function_names_.insert(Qualify(next.name));
@@ -422,13 +432,28 @@ auto ExprBuilder::BuildItems() -> void {
       next.func->SetCExport(true);
     }
     if (next.imported) {
-      const auto signature = BuildCSignature(item->As<syntax::ExternDecl>(), next.name);
-      next.func->SetCSignature(signature);
-      next.func->SetDirectives(BuildDirectives(*next.directives));
-      for (const auto directive : next.func->GetDirectives())
+      const auto* ext = item->As<syntax::ExternDecl>();
+      const auto signature = BuildCSignature(ext, next.name);
+      auto directives = BuildDirectives(*next.directives);
+      for (const auto directive : directives)
         signature->pure = signature->pure || directive->name == "pure";
-      m->AddFunction(next.func);
-      continue;
+
+      if (ext->contracts.empty()) {
+        next.func->SetCSignature(signature);
+        next.func->SetDirectives(std::move(directives));
+        m->AddFunction(next.func);
+        continue;
+      }
+
+      // Has contracts: declare the raw C import as `%extern.<qualified_name>`
+      // and let Pass 3 build the checked wrapper under `Qualify(next.name)`.
+      const auto raw_name = "%extern." + Qualify(next.name);
+      auto* raw_func = Function::New(raw_name);
+      raw_func->SetCSignature(signature);
+      raw_func->SetDirectives(std::move(directives));
+      if (!GetScope()->CreateLocal(raw_name))
+        Error(next.where, "failed to declare raw extern function '" + next.name + "'");
+      m->AddFunction(raw_func);
     }
     pending.push_back(std::move(next));
   }
@@ -500,21 +525,62 @@ auto ExprBuilder::BuildItems() -> void {
 
     LocalsScope body_scope(GetOwner());
     current_function_name_ = name;
-    SeqExpr* function_body = nullptr;
-    if (param_patterns.empty()) {
-      function_body = BuildSeq(body);
-    } else {
-      ExprList body_stmts{};
-      for (const auto& [pat, hidden] : param_patterns) {
-        std::vector<StoreLocalExpr*> stores{};
-        Destructure(pat, hidden, stores);
-        for (auto* s : stores)
-          body_stmts.push_back(s);
-      }
 
-      body_stmts.push_back(Build(body));
-      function_body = SeqExpr::New(std::move(body_stmts));
+    const auto* fn_decl = decl->As<syntax::FnDecl>();
+    const auto* ext_decl = decl->As<syntax::ExternDecl>();
+    const auto* contracts = fn_decl ? &fn_decl->contracts : (ext_decl ? &ext_decl->contracts : nullptr);
+
+    ExprList body_stmts{};
+
+    // 1. Destructure tuple/record parameters first so contracts can reference bound parameter names!
+    for (const auto& [pat, hidden] : param_patterns) {
+      std::vector<StoreLocalExpr*> stores{};
+      Destructure(pat, hidden, stores);
+      for (auto* s : stores)
+        body_stmts.push_back(s);
     }
+
+    // 2. Emit `requires` / `static-requires` checks at function entry
+    std::vector<const syntax::ContractClause*> ensures_clauses{};
+    if (contracts != nullptr) {
+      for (const auto* clause : *contracts) {
+        if (clause->Is<syntax::Ensures>()) {
+          ensures_clauses.push_back(clause);
+          continue;
+        }
+        if (auto* check = BuildContractCheck(clause, /*is_ensures=*/false))
+          body_stmts.push_back(check);
+      }
+    }
+
+    // 3. Build function body
+    // 3. Build function body (or synthesize raw extern call if `imported == true`)
+    Expr* raw_body = nullptr;
+    if (imported) {
+      ExprList call_args{};
+      for (const auto& [param_local, _] : func->GetParameters())
+        call_args.push_back(LoadLocalExpr::New(param_local));
+      raw_body = CallExpr::New(LoadExactName(decl, "%extern." + Qualify(name)), std::move(call_args));
+    } else {
+      raw_body = Build(body);
+    }
+
+    // 4. If there are `ensures` / `static-ensures` clauses, bind the body result to `%result`,
+    //    run all `ensures` checks (with `_` bound to `%result`), and return `%result`.
+    if (!ensures_clauses.empty()) {
+      const auto res_name = "%result" + std::to_string(pipe_count_++);
+      const auto res_local = CreateLocal(decl->span, res_name);
+      body_stmts.push_back(StoreLocalExpr::New(res_local, raw_body));
+      for (const auto* clause : ensures_clauses) {
+        if (auto* check = BuildContractCheck(clause, /*is_ensures=*/true, res_name))
+          body_stmts.push_back(check);
+      }
+      body_stmts.push_back(LoadLocalExpr::New(res_local));
+    } else {
+      body_stmts.push_back(raw_body);
+    }
+
+    SeqExpr* function_body = SeqExpr::New(std::move(body_stmts));
 
     if (name == "view") {
       // The View is the root of every view, and it isn't written: what the rules give it is the properties of a
@@ -650,6 +716,90 @@ auto ExprBuilder::BuildItems() -> void {
       }
     }
   }
+}
+
+void ExprBuilder::CheckCallSiteContracts(const syntax::Node* call_site, const std::string& qualified_fn_name,
+                                         const ExprList& args) {
+  const auto found = fn_contracts_.find(qualified_fn_name);
+  if (found == fn_contracts_.end())
+    return;
+
+  const auto& spec = found->second;
+  if (spec.params->size() != args.size())
+    return;  // arity mismatch will be diagnosed by type/call checker
+
+  // Check if there are any Requires / StaticRequires clauses at all
+  bool has_requires = false;
+  for (const auto* clause : *spec.contracts) {
+    if (clause->Is<syntax::Requires>()) {
+      has_requires = true;
+      break;
+    }
+  }
+  if (!has_requires)
+    return;
+
+  LocalsScope call_eval_scope(GetOwner());
+  std::vector<const LocalVariable*> temp_locals{};
+
+  // Bind constant arguments to the callee's parameter names
+  for (size_t i = 0; i < args.size(); ++i) {
+    const auto* param = (*spec.params)[i]->As<syntax::Param>();
+    if (!param || param->pattern != nullptr || param->name.missing)
+      continue;
+
+    if (const auto arg_const = Fold(args[i])) {
+      auto* local = CreateLocal(param->span, param->name.text);
+      constants_[local] = *arg_const;
+      temp_locals.push_back(local);
+    }
+  }
+
+  // Evaluate each Requires / StaticRequires clause with the bound constant arguments
+  for (const auto* clause : *spec.contracts) {
+    if (!clause->Is<syntax::Requires>())
+      continue;
+
+    // Only build/fold if all referenced parameter names are either constants or top-level bindings.
+    // If a runtime parameter is missing from scope, `LoadName` would throw `undefined name`;
+    // catch `BuildError` when `clause->is_static == false` so non-constant runtime args defer to runtime!
+    try {
+      Expr* cond_expr = Build(clause->cond);
+      const auto folded = Fold(cond_expr);
+      if (folded) {
+        if (folded->kind != Constant::kBool) {
+          for (const auto* l : temp_locals)
+            constants_.erase(l);
+          Error(clause->cond, "contract condition must evaluate to a Bool");
+        }
+        if (!folded->boolean) {
+          for (const auto* l : temp_locals)
+            constants_.erase(l);
+          const std::string kind_str = clause->is_static ? "static-requires" : "requires";
+          Error(call_site ? call_site->span : clause->span,
+                kind_str + " contract violated at call site: `" + TextOf(clause->cond) + "`");
+        }
+      } else if (clause->is_static) {
+        for (const auto* l : temp_locals)
+          constants_.erase(l);
+        Error(call_site ? call_site->span : clause->span,
+              "this call violates `static-requires`: `" + TextOf(clause->cond) + "` cannot be proven at compile time");
+      }
+    } catch (const BuildError&) {
+      // A parameter used in `clause->cond` was not a compile-time constant at this call site.
+      if (clause->is_static) {
+        for (const auto* l : temp_locals)
+          constants_.erase(l);
+        Error(call_site ? call_site->span : clause->span,
+              "this call requires compile-time constant arguments to satisfy `static-requires`: `" +
+                  TextOf(clause->cond) + "`");
+      }
+      // For dynamic `requires`, ignore and let the function's entry `AssertExpr` check it at runtime.
+    }
+  }
+
+  for (const auto* l : temp_locals)
+    constants_.erase(l);
 }
 
 auto ExprBuilder::BuildUseDecl(const syntax::UseDecl* ctx) -> UseDecl* {
@@ -1084,11 +1234,19 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
   }
 }
 
+auto ExprBuilder::BuildImplies(const syntax::Binary* val) -> Expr* {
+  const auto lhs = Build(val->lhs);
+  const auto rhs = Build(val->rhs);
+  return BinaryExpr::New(BinaryOp::kBinaryOr, UnaryExpr::New(UnaryOp::kBang, lhs), rhs);
+}
+
 auto ExprBuilder::BuildBinary(const syntax::Binary* binary) -> Expr* {
   if (binary->op == syntax::Binary::kCoalesce)
     return BuildCoalesce(binary);
   if (binary->op == syntax::Binary::kCompose || binary->op == syntax::Binary::kComposeBack)
     return BuildCompose(binary);
+  if (binary->op == syntax::Binary::kImplies)
+    return BuildImplies(binary);
   BinaryOp op;
   switch (binary->op) {
     case syntax::Binary::kAdd:
@@ -1131,10 +1289,10 @@ auto ExprBuilder::BuildBinary(const syntax::Binary* binary) -> Expr* {
       op = BinaryOp::kModulus;
       break;
     case syntax::Binary::kCoalesce:
-      break;  // handled above
     case syntax::Binary::kCompose:
     case syntax::Binary::kComposeBack:
-      break;  // handled above
+    default:
+      break;
   }
   return BinaryExpr::New(op, Build(binary->lhs), Build(binary->rhs));
 }
@@ -2236,6 +2394,12 @@ auto ExprBuilder::Fold(Expr* expr) const -> std::optional<Constant> {
   if (expr->IsBinary()) {
     const auto* binary = expr->AsBinary();
     const auto lhs = Fold(binary->GetLeft());
+    if (lhs && lhs->kind == Constant::kBool) {
+      if (binary->IsBinaryOr() && lhs->boolean)
+        return Constant{.kind = Constant::kBool, .boolean = true};
+      if (binary->IsBinaryAnd() && !lhs->boolean)
+        return Constant{.kind = Constant::kBool, .boolean = false};
+    }
     const auto rhs = Fold(binary->GetRight());
     if (!lhs || !rhs)
       return std::nullopt;
@@ -2245,6 +2409,8 @@ auto ExprBuilder::Fold(Expr* expr) const -> std::optional<Constant> {
         result.boolean = lhs->boolean && rhs->boolean;
       else if (binary->IsBinaryOr())
         result.boolean = lhs->boolean || rhs->boolean;
+      else if (binary->IsImplies())
+        result.boolean = !lhs->boolean || rhs->boolean;
       else if (binary->IsEq())
         result.boolean = lhs->boolean == rhs->boolean;
       else if (binary->IsNeq())
@@ -2330,6 +2496,45 @@ auto ExprBuilder::Fold(Expr* expr) const -> std::optional<Constant> {
   return std::nullopt;
 }
 
+auto ExprBuilder::BuildContractCheck(const syntax::ContractClause* clause, const bool is_ensures,
+                                     const std::string& result_local) -> Expr* {
+  if (is_ensures)
+    pipe_locals_.push_back(result_local);
+
+  Expr* cond = Build(clause->cond);
+
+  if (is_ensures)
+    pipe_locals_.pop_back();
+
+  if (const auto folded = Fold(cond)) {
+    if (folded->kind != Constant::kBool)
+      Error(clause->cond, "contract condition must evaluate to a Bool");
+
+    if (!folded->boolean) {
+      const std::string kind_str = clause->is_static ? (is_ensures ? "static-ensures" : "static-requires")
+                                                     : (is_ensures ? "ensures" : "requires");
+      Error(clause, kind_str + " contract failed at compile time: `" + TextOf(clause->cond) + "`");
+    }
+
+    return nullptr;
+  }
+
+  if (clause->is_static) {
+    const std::string kind_str = is_ensures ? "static-ensures" : "static-requires";
+    Error(clause->cond,
+          "this `" + kind_str + "` condition can't be computed while compiling: it depends on runtime values");
+  }
+
+  // TODO(@s0cks): elide out during release builds
+  const auto pos = tree_.GetSource().GetPosition(clause->span.begin);
+  const std::string kind_str = is_ensures ? "ensures" : "requires";
+  const auto msg = std::format("{}:{}:{}: {} failed: `{}`", tree_.GetSource().GetName(), pos.line + 1, pos.column,
+                               kind_str, TextOf(clause->cond));
+
+  auto* panic_call = CallExpr::New(ResolveBuiltin(clause->span, "panic"), {Literal(String::New(msg))});
+  return IfExpr::New(cond, ToSeq(Literal(None::Get())), ToSeq(panic_call));
+}
+
 // Checked while compiling: the condition must be something the compiler can compute from literals and
 // from the `let`s before it that are themselves computable.
 void ExprBuilder::BuildStaticAssert(const syntax::StaticAssert* assertion) {
@@ -2374,8 +2579,10 @@ auto ExprBuilder::BuildBlock(const syntax::Block* block) -> SeqExpr* {
       a->SetLength(assertion->span.end - assertion->span.begin);
       a->SetFailFast(fail_fast);
       body.push_back(a);
+    } else if (const auto* sassert = stmt->As<syntax::StaticAssert>()) {
+      BuildStaticAssert(sassert);
     } else {
-      BuildStaticAssert(stmt->As<syntax::StaticAssert>());
+      body.push_back(Build(stmt));
     }
   }
   // A block with no final expression has the value None.

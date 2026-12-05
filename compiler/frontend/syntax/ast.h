@@ -92,7 +92,9 @@ namespace kura::syntax {
   V(RecordPattern)       \
   V(FieldPattern)        \
   V(RangePattern)        \
-  V(DocComment)
+  V(DocComment)          \
+  V(Requires)            \
+  V(Ensures)
 // clang-format on
 
 class Node;
@@ -185,15 +187,16 @@ struct Name {
 
 #else
 
-#define DEFINE_NODE(Name_)                            \
+#define _DEFINE_NODE(Name_, Base_)                    \
   static constexpr Kind kKind = k##Name_;             \
   Name_() :                                           \
-    Node(kKind) {}                                    \
+    Base_(kKind) {}                                   \
   static inline auto New(const Span span) -> Name_* { \
     Name_* value = new Name_();                       \
     value->span = std::move(span);                    \
     return value;                                     \
   }
+#define DEFINE_NODE(Name_) _DEFINE_NODE(Name_, Node)
 
 #endif  // KURA_ENABLE_HEAP
 
@@ -266,6 +269,28 @@ struct DocComment : Node {
 // or a pattern. It covers the tokens that were skipped.
 struct Error : Node {
   DEFINE_NODE(Error)
+};
+
+struct ContractClause : Node {
+ protected:
+  explicit ContractClause(Node::Kind kind) :
+    Node(kind) {}
+
+ public:
+  bool is_static = false;
+  Node* cond = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, cond);
+  }
+};
+
+struct Ensures : ContractClause {
+  _DEFINE_NODE(Ensures, ContractClause);
+};
+
+struct Requires : ContractClause {
+  _DEFINE_NODE(Requires, ContractClause);
 };
 
 // ---- declarations -----------------------------------------------------------
@@ -355,12 +380,14 @@ struct FnDecl : Node {
   std::vector<Node*> params{};     // Param
   Node* result = nullptr;          // optional
   std::vector<Node*> set_rules{};  // SetRule, before an unbraced body
+  std::vector<ContractClause*> contracts{};
   Node* body = nullptr;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
     detail::VisitAll(fn, params);
     detail::Visit(fn, result);
+    detail::VisitAll(fn, contracts);
     detail::VisitAll(fn, set_rules);
     detail::Visit(fn, body);
   }
@@ -421,12 +448,14 @@ struct ExternDecl : Node {
   Name c_name{};
   std::vector<Node*> params{};  // Param
   bool variadic = false;
+  std::vector<ContractClause*> contracts{};
   Node* result = nullptr;
   Node* body = nullptr;  // optional
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
     detail::VisitAll(fn, params);
+    detail::VisitAll(fn, contracts);
     detail::Visit(fn, result);
     detail::Visit(fn, body);
   }
@@ -888,7 +917,8 @@ struct Binary : Node {
     kMod,
     kCoalesce,
     kCompose,
-    kComposeBack
+    kComposeBack,
+    kImplies,
   };
   DEFINE_NODE(Binary)
   Op op = kAdd;

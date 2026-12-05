@@ -1,5 +1,11 @@
-fn size(n: Int): Int =>
-  if n > 10 { 3 } else if n > 5 { 2 } else { 1 }
+
+fn size(n: Int): Int => if n > 10 {
+    3
+  } else if n > 5 {
+    2
+  } else {
+    1
+  }
 
 fn test-todo() => ???
 

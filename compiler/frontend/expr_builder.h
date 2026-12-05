@@ -213,6 +213,15 @@ class ExprBuilder {
   uint32_t num_tests_ = 0;
   uint32_t num_benchmarks_ = 0;
 
+  // In expr_builder.h (private section of ExprBuilder):
+  struct FnContractSpec {
+    const syntax::Node* decl = nullptr;
+    const std::vector<syntax::Node*>* params = nullptr;
+    const std::vector<syntax::ContractClause*>* contracts = nullptr;
+  };
+
+  std::unordered_map<std::string, FnContractSpec> fn_contracts_{};
+
   // ---- modules ----
   // The module this tree is, in the graph. Null for a tree that was not loaded through one.
   module::Module* graph_module_ = nullptr;
@@ -254,6 +263,12 @@ class ExprBuilder {
 
   auto BuildBenchmarkBuiltin(const syntax::Node* where, const std::string& name, ExprList args) -> Expr*;
   auto ResolveBuiltin(const Span& where, const std::string& name) -> Expr*;
+
+  auto BuildImplies(const syntax::Binary* binary) -> Expr*;
+  auto BuildContractCheck(const syntax::ContractClause* clause, bool is_ensures, const std::string& result_local = {})
+      -> Expr*;
+  void CheckCallSiteContracts(const syntax::Node* call_site, const std::string& qualified_fn_name,
+                              const ExprList& args);
 
   [[noreturn]] void Error(const Span& where, const std::string& message) const;
   [[noreturn]] void Error(const syntax::Node* where, const std::string& message) const;
@@ -310,7 +325,7 @@ class ExprBuilder {
   auto ToCType(const syntax::Node* where, TypeExpr* type, const bool is_result, const std::string& what) -> CType;
   auto ResolveImport(const syntax::Node* where, const std::string& alias, const std::string& member) -> Expr*;
   auto BuildUnit(const syntax::UnitLit* unit, const bool negate) const -> Object*;
-  auto BuildCall(Expr* target, ExprList args) -> Expr*;
+  auto BuildCall(Expr* target, ExprList args, const syntax::Node* call_site = nullptr) -> Expr*;
   auto BuildPipe(const syntax::Pipe* pipe) -> Expr*;
   auto BuildStagedPipe(const syntax::Pipe* pipe) -> Expr*;
   // `value |> callee(args)`: the call with the value in front of the arguments

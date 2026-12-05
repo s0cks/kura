@@ -443,6 +443,11 @@ LOWER_FN(FnDecl) {
     parts.push_back(Lower(*rhs.result));
   }
 
+  for (const auto* contract : rhs.contracts) {
+    parts.push_back(NewHardLine());
+    parts.push_back(NewIndent(GetTabWidth(), Lower(*contract)));
+  }
+
   parts.push_back(" =>");
 
   if (IsBracedBlock(rhs.body)) {
@@ -683,6 +688,9 @@ LOWER_FN(Binary) {
       break;
     case kura::syntax::Binary::kGe:
       op_str = ">=";
+      break;
+    case kura::syntax::Binary::kImplies:
+      op_str = "implies";
       break;
     default:
       std::cerr << "invalid binary op: " << rhs.op << std::endl;
@@ -939,6 +947,11 @@ LOWER_FN(ExternDecl) {
     parts.push_back(Lower(*rhs.result));
   }
 
+  for (const auto* contract : rhs.contracts) {
+    parts.push_back(NewHardLine());
+    parts.push_back(NewIndent(GetTabWidth(), Lower(*contract)));
+  }
+
   if (rhs.body) {
     parts.push_back(" =>");
     if (IsBracedBlock(rhs.body)) {
@@ -1117,6 +1130,20 @@ LOWER_FN(Block) {
       NewHardLine(),
       NewText("}"),
   }));
+}
+
+LOWER_FN(Requires) {
+  Parts parts{};
+  parts.push_back(rhs.is_static ? "static-requires " : "requires ");
+  parts.push_back(Lower(*rhs.cond));
+  return parts;
+}
+
+LOWER_FN(Ensures) {
+  Parts parts{};
+  parts.push_back(rhs.is_static ? "static-ensures " : "ensures ");
+  parts.push_back(Lower(*rhs.cond));
+  return parts;
 }
 
 LOWER_FN(UseDecl) {

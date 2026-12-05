@@ -19,7 +19,8 @@ namespace kura {
   V(LessThanEqual)            \
   V(BinaryAnd)                \
   V(BinaryOr)                 \
-  V(Pipe)
+  V(Pipe)                     \
+  V(Implies)
 
 enum BinaryOp {
 #define DEFINE_BINARY_OP(Name) k##Name,

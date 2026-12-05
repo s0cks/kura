@@ -353,9 +353,11 @@ class TreeBuilder {
   uint32_t depth_ = 0;
   // Inside a `|>` stage, where `_` is the piped value.
   uint32_t pipe_depth_ = 0;
+  uint32_t contract_ensures_depth_ = 0;
   // Parsing a guard (`pattern if guard => ...`, `for ... if guard => ...`): a `(...)` followed by `=>` is the
   // arrow of the arm or loop, not a lambda.
   bool in_guard_ = false;
+  bool in_contract_clause_ = false;
   bool in_fn_return_type_ = false;
   // Parsing the condition of an `if`, `when` or `match`, where a `{` after `x is Name` starts the block, not a
   // record pattern. Parentheses switch it off: `if (x is Point { x, y }) { ... }`.
@@ -754,6 +756,37 @@ class TreeBuilder {
     Report(DiagnosticCodes::kBadInterpolation, token.span, "a string with `{...}` can't be used " + where,
            "interpolation isn't allowed here")
         .WithHelp("use `\\{` for a literal brace");
+  }
+
+  auto AtContractClause() const -> bool {
+    return Is(K::kRequires) || Is(K::kEnsures) || Is(K::kStaticRequires) || Is(K::kStaticEnsures);
+  }
+
+  void ParseContractClauses(std::vector<ContractClause*>& clauses) {
+    while (AtContractClause()) {
+      const auto begin = Here();
+      const auto kw = Next();
+      const bool is_static = (kw.kind == K::kStaticEnsures || kw.kind == K::kStaticRequires);
+      const bool is_ensures = (kw.kind == K::kEnsures || kw.kind == K::kStaticEnsures);
+
+      ContractClause* clause = nullptr;
+      if (is_ensures) {
+        clause = New<Ensures>(begin);
+        contract_ensures_depth_++;
+      } else {
+        clause = New<Requires>(begin);
+      }
+      clause->is_static = is_static;
+
+      FlagScope contract_scope(in_contract_clause_, true);
+      clause->cond = ParseExpression();
+
+      if (is_ensures)
+        --contract_ensures_depth_;
+
+      clause->span = SpanFrom(begin);
+      clauses.push_back(clause);
+    }
   }
 
   // `allow_pun`: whether `name:` is a pun. Directive arguments are plain values, so `@pure(sqrt, floor)`
@@ -1301,6 +1334,9 @@ class TreeBuilder {
       case K::kPercent:
         *info = {Binary::kMod, 10};
         return true;
+      case K::kImplies:
+        *info = {Binary::kImplies, 4, true};
+        return true;
       default:
         return false;
     }
@@ -1428,6 +1464,7 @@ class TreeBuilder {
   // The arguments of a call, up to and including the `)`. A bare `_` is a placeholder: `add(_, 10)`.
   void ParseArguments(std::vector<Node*>& args, const Span& opener) {
     FlagScope no_guard(in_guard_, false);
+    FlagScope no_contract(in_contract_clause_, false);
     FlagScope no_condition(no_brace_pattern_, false);
     ParseDelimited(K::kRParen, opener, [&] {
       if (Is(K::kUnderscore) && (PeekKind(1) == K::kComma || PeekKind(1) == K::kRParen)) {
@@ -1495,6 +1532,7 @@ class TreeBuilder {
     index->optional = optional;
     {
       FlagScope no_guard(in_guard_, false);
+      FlagScope no_contract(in_contract_clause_, false);
       FlagScope no_condition(no_brace_pattern_, false);
       index->index = ParseExpression();
     }
@@ -1655,6 +1693,7 @@ class TreeBuilder {
     const auto begin = Here();
     const auto open = Next();
     FlagScope no_guard(in_guard_, false);
+    FlagScope no_contract(in_contract_clause_, false);
     FlagScope no_condition(no_brace_pattern_, false);
     auto* seq = New<SeqLit>(begin);
     ForExpr* comprehension = nullptr;
@@ -1724,6 +1763,7 @@ class TreeBuilder {
 
   auto ParseBraced() -> Node* {
     FlagScope no_guard(in_guard_, false);
+    FlagScope no_contract(in_contract_clause_, false);
     FlagScope no_condition(no_brace_pattern_, false);
     if (AtRecordStart())
       return ParseRecordLiteral();
@@ -1931,44 +1971,47 @@ class TreeBuilder {
       block->span = Span(prev_end_, prev_end_);
       return block;
     }
+    const auto flush_prev_expr = [&] {
+      if (block->result != nullptr) {
+        block->statements.push_back(block->result);
+        block->result = nullptr;
+      }
+    };
+
     while (!Is(K::kRBrace) && !AtEof() && !AtItemKeyword()) {
       const auto before = index_;
       auto directives = ParseDirectives();
       if (AtBindingStart()) {
+        flush_prev_expr();
         block->statements.push_back(ParseBinding(std::move(directives)));
       } else if (directives.empty() && Is(K::kAssert)) {
+        flush_prev_expr();
         block->statements.push_back(ParseAssert(allow_assert));
       } else if (directives.empty() && AtSetRule()) {
+        flush_prev_expr();
         if (!allow_set_rules) {
           // TODO(@s0cks): implement disallowing set rules
         }
-
         block->statements.push_back(ParseSetRule());
       } else if (directives.empty() && Is(K::kStaticAssert)) {
+        flush_prev_expr();
         block->statements.push_back(ParseStaticAssert());
-      } else if (block->result == nullptr && (!directives.empty() ? Is(K::kHash) : Peek().Test(kExpressionStart))) {
+      } else if (!directives.empty() ? Is(K::kHash) : Peek().Test(kExpressionStart)) {
+        flush_prev_expr();
         auto* expr = directives.empty() ? ParseExpression() : ParseUiElement(std::move(directives));
         if (DiagnoseAssignToExpression(expr))
           expr = NewError(expr->span.begin);
-        block->result = expr;
-        if (!Is(K::kRBrace) && !AtEof()) {
-          if (Is(K::kComma) && block->statements.empty()) {
-            // `{ 10, }`, `{ get-data(), }`: a record whose entry has no name
-            ReportHere(DiagnosticCodes::kBadRecordEntry,
-                       "`{ ... }` with `" + Text(expr->span) + "` in it is a block, not a record",
-                       "a `,` doesn't belong here")
-                .WithLabel(open.span, "this `{` starts a block because its first entry has no name")
-                .WithHelp("records need a name for every entry, like `{ value: " + Text(expr->span) +
-                          " }`; a block is `{ ... }` holding one expression, with no commas");
-          } else {
-            ReportHere(DiagnosticCodes::kUnexpectedToken,
-                       "expected `}` after the last expression of this block, found " + Found(Peek()),
-                       "the block should have ended here")
-                .WithLabel(open.span, "this `{` starts the block")
-                .WithHelp("a block's value is its last expression, so nothing can follow it");
-          }
+        if (Is(K::kComma) && block->statements.empty()) {
+          // `{ 10, }`, `{ get-data(), }`: a record whose entry has no name
+          ReportHere(DiagnosticCodes::kBadRecordEntry,
+                     "`{ ... }` with `" + Text(expr->span) + "` in it is a block, not a record",
+                     "a `,` doesn't belong here")
+              .WithLabel(open.span, "this `{` starts a block because its first entry has no name")
+              .WithHelp("records need a name for every entry, like `{ value: " + Text(expr->span) +
+                        " }`; a block is `{ ... }` holding expressions, with no commas");
           SkipUntil(K::Set({K::kRBrace}));
         }
+        block->result = expr;
       } else {
         ReportHere(DiagnosticCodes::kUnexpectedToken,
                    "expected a `let` binding, a `set` rule, an expression or `}`, found " + Found(Peek()),
@@ -2310,7 +2353,7 @@ class TreeBuilder {
         return ParseStringExpr();
       case K::kUnderscore: {
         Next();
-        if (pipe_depth_ == 0) {
+        if (pipe_depth_ == 0 && contract_ensures_depth_ == 0) {
           Report(DiagnosticCodes::kPlaceholderOutsideCall, token.span,
                  "`_` can only be used as a whole argument of a call, or inside a `|>` stage", "not allowed here")
               .WithHelp("`add(_, 10)` is a function waiting for its first argument, and `x |> add(_, 10)` fills it in");
@@ -2398,7 +2441,7 @@ class TreeBuilder {
       case K::kHash:
         return ParseUiElement({});
       case K::kLParen: {
-        if (!in_guard_ && LooksLikeLambda())
+        if (!in_guard_ && !in_contract_clause_ && LooksLikeLambda())
           return ParseLambda();
         const auto open = Next();
         FlagScope no_guard(in_guard_, false);
@@ -2803,6 +2846,8 @@ class TreeBuilder {
       decl->result = ParseTypeExpr();
     }
 
+    ParseContractClauses(decl->contracts);
+
     bool is_todo = false;
     if (!Expect(K::kFatArrow)) {
       decl->body = NewMissing();
@@ -2838,10 +2883,12 @@ class TreeBuilder {
       const auto symbol = Next();
       if (HasInterpolation(source_.GetText(symbol.span)))
         ReportInterpolationNotAllowed(symbol, "as a symbol name");
+
       decl->has_symbol = true;
       decl->symbol_span = symbol.span;
       decl->symbol = Unescape(source_.GetText(symbol.span));
     }
+
     Expect(K::kFn);
     decl->c_name = ParseCName("a function name");
     if (Is(K::kLParen)) {
@@ -2850,6 +2897,7 @@ class TreeBuilder {
     } else {
       ExpectedHere("`(`");
     }
+
     if (Accept(K::kColon)) {
       FlagScope ret_type(in_fn_return_type_, true);
       decl->result = ParseTypeExpr();
@@ -2861,8 +2909,12 @@ class TreeBuilder {
           .WithHelp("say what the C function returns, like `extern fn sqrt(x: Float): Float`");
       decl->result = NewMissing();
     }
+
+    ParseContractClauses(decl->contracts);
+
     if (Accept(K::kFatArrow))
       decl->body = ParseExpression();
+
     decl->span = SpanFrom(begin);
     return decl;
   }

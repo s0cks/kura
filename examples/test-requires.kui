@@ -1,0 +1,14 @@
+// ```kura
+// let v = multiply(2, 2)
+// assert(v == 4)
+// ```
+//
+// {.should-fail}
+// ```kura
+// let v = multiply(0, 0)
+// ```
+fn multiply(x: Int, y: Int): Int
+  requires(x >= 1)
+  requires(y >= 1)
+  ensures(_ > 0)
+  => x * y

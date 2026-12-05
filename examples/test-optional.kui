@@ -1,3 +1,4 @@
+
 test "test chaining" {
   let r = { size: { width: 100 } }
   assert(r.size.width == 100)
@@ -10,14 +11,13 @@ test "test chaining" {
   assert((do-nothing() ?? 1) == 1)
 }
 
-fn shorthand(x: Int): String? => if x > 10 {
-  "Done"
+fn shorthand(x: Int): Optional<String> => if x > 10 {
+    "Done"
   } else {
     "Continue"
-    }
+  }
 
-fn shorthand2(x: Int): String? =>
-  when x > 10 {
+fn shorthand2(x: Int): Optional<String> => when x > 10 {
     "Done"
   }
 
