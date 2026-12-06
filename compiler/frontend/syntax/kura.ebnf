@@ -128,10 +128,10 @@ conceptDecl   = 'concept' Name [ '<' Name { ',' Name } '>' ] (
                    `concept Hashable<T> = Eq<T> & Hash<T>`  intersection alias
                    `concept Ord<T>: Eq<T> { ... }`          multi-method concept with bounds *)
 
-lawDecl       = 'law' name [ '(' [ params ] ')' ] '=>' expression ;
+lawDecl       = 'law' name '(' [ params ] ')' '=>' expression ;
                 (* Verified automatically during `kurac test` against every witness of the concept. *)
 
-fnDecl        = 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
+fnDecl        = [ 'ghost' ] 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
                 { contractClause }
                 '=>' ( { setRule } expression | '???' ) ;
 
@@ -189,12 +189,12 @@ testDecl      = 'test' string testBody ;
                 (* the name is a plain string: an interpolated name is an error.
                    A missing name is E0035 "test is missing name". *)
 
-testBody      = '{' { binding | assertStmt | staticAssert | setRule | expression } '}' ;
+testBody      = '{' { assertStmt | binding | setRule | staticAssert | expression | ghostBlock | deferBlock } '}' ;
                 (* same shape as `block`, plus `assert`. An expression, if present, is
                    last. `set` rules currently still parse here: the "disallow set
                    rules in a test" check in the parser is a TODO. *)
 
-assertStmt    = 'assert' '(' expression [ ',' [ string ] ] ')' ;
+assertStmt    = assertion '(' expression [ ',' [ string ] ] ')' ;
                 (* assert(cond)    assert(cond, "message")    assert(cond,)
                    - the message is a string, plain or with interpolation; any other
                      expression parses but reports E0036 "malformed 'assert'"
@@ -322,7 +322,7 @@ member        = name | Name | raw-name | keyword | color ;
 primary       = number | string | 'true' | 'false' | 'None' | unit | color
               | name | Name | '_'                        (* '_' only where the rules above allow *)
               | seq | comprehension
-              | record | recordUpdate | block
+              | record | recordUpdate | block 
               | ifExpr | whenExpr | matchExpr | forExpr
               | lambda
               | '(' expression ')'
@@ -356,9 +356,11 @@ updateEntry   = path ( ':' | '+=' | '-=' | '*=' | '/=' | '%=' ) expression ;
                 (* `x += v` is `x: <record>.x + v`; nested paths change the field in place;
                    a field may be updated once per update; at least one entry *)
 
-block         = '{' { binding | setRule | staticAssert | expression } '}' ;
+block         = '{' { binding | setRule | staticAssert | expression | ghostBlock | deferBlock } '}' ;
                 (* Multiple expressions are allowed; the final expression is the block's value
                    (or `None` if the block ends with a statement). *)
+ghostBlock    = 'ghost' block ;
+deferBlock    = 'defer' block ;
 
 ifExpr        = 'if' condition block 'else' ( ifExpr | block ) ;    (* `else` required *)
 whenExpr      = 'when' condition block ;                 (* None when the condition is false *)

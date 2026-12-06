@@ -102,6 +102,7 @@ export default defineConfig({
             { label: "Modules", slug: "reference/modules" },
             { label: "Directives", slug: "reference/directives" },
             { label: "Tests", slug: "reference/tests" },
+            { label: "Docs & Doctests", slug: "reference/documentation" },
             { label: "Benchmarks", slug: "reference/benchmarks" },
             { label: "C Interop", slug: "reference/c-interop" },
             {

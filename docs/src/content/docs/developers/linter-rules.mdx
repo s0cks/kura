@@ -1,0 +1,326 @@
+---
+title: Linter Rules (Scheme)
+description: Writing lint rules in the rule dialect of Scheme, and the compiler and C++ API behind them.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Lint rules are written in a deliberately small Scheme dialect. Each rule lives in
+`linter/rules/`, shared helpers live in `linter/prelude.scm`, and both are compiled **at build
+time** by `kura-scmc` into one object file that is linked straight into the linter. Nothing is
+parsed or interpreted when `kura lint` runs.
+
+The dialect is only meant to be big enough to define linter rules. It is not a general-purpose
+Scheme (see [What the dialect supports](#what-the-dialect-supports)).
+
+```mermaid
+graph LR
+    Prelude[prelude.scm]
+    Rules["rules/*.scm"]
+    Scmc[kura-scmc]
+    Obj["kura_lint_rules.o<br/>(kura_lint_rules_unit)"]
+    Linter[kura-linter]
+    Walk[Lint: walk the AST]
+
+    Prelude --> Scmc
+    Rules --> Scmc
+    Scmc --> Obj
+    Obj --> Linter
+    Linter -->|"LoadUnit: runs make-rule! per rule"| Walk
+```
+
+## Writing a rule
+
+A rule is a top-level `make-rule!` call. This is a simplified version of `linter/rules/K0060.scm`, the
+rule behind [`K0060`](/kura/explain/K0060):
+
+```scheme
+(define (none-block? node)
+  (and (node-is? node 'Block)
+       (null? (node-field node 'statements))
+       (node-is? (node-field node 'result) 'NoneLit)))
+
+(make-rule! 'prefer-when '(IfExpr) 'syntax
+  (lambda (expr)
+    (let ((else-node (node-field expr 'else_branch)))
+      (when (and else-node (none-block? else-node))
+        (emit-warning!
+          'PreferWhen
+          (node-span expr)
+          "`if` with an `else { None }` branch can be simplified to `when`"
+          "unnecessary `else { None }`"
+          `((help "replace with `when`")))))))
+```
+
+### `make-rule!`
+
+```scheme
+(make-rule! 'name '(NodeKind ...) proc)
+(make-rule! 'name '(NodeKind ...) 'syntax proc)   ; the extra symbol is accepted and ignored
+```
+
+| Argument | Meaning |
+| :--- | :--- |
+| `'name` | A symbol naming the rule. It is only recorded; it doesn't affect dispatch. |
+| `'(NodeKind ...)` | The AST node kinds the rule runs on, spelled as in the node list (`IfExpr`, `FnDecl`, `Module`, ...). |
+| `proc` | A one-argument procedure. It's called with the node. Its return value is ignored. |
+
+How rules run:
+
+- The linter walks the whole tree in **pre-order**, children in source order, and calls every rule
+  registered for a node's kind. Rules for the same kind run in registration order: the prelude
+  first, then the rule files sorted by file name.
+- Each call runs in its own scratch arena that is reset afterwards. Anything a rule allocates
+  (lists, strings, tables) is gone when it returns, so **don't keep values in globals across
+  calls**. Diagnostics are copied out by `emit-diag-impl!`, so emitting them is safe.
+- Top-level forms run once, when the linter is constructed. That's where `make-rule!` registers
+  each rule, and where `define` creates the globals.
+
+## Reading the AST
+
+Nodes are opaque values. You read them through these procedures.
+
+| Procedure | Returns |
+| :--- | :--- |
+| `(node-kind node)` | The node's kind as a symbol, e.g. `'IfExpr`. `#f` if `node` isn't a node. |
+| `(node-is? node kind)` | `#t` if `node` is a node of that kind. Safe on `#f`, so it works on optional fields. (prelude) |
+| `(node-field node 'field)` | The field's value, converted as in the table below. `#f` for an unknown field. |
+| `(node-name node 'field)` | Alias of `node-field`, used for readability on name fields. (prelude) |
+| `(node-name-span node 'field)` | The span of a name field, or `#f` if the field isn't a name. |
+| `(node-missing? node 'field)` | `#t` if a name field was missing in the source (error recovery). `#t` for unknown or non-name fields. |
+| `(node-span node)` | The node's span. |
+| `(node-children node)` | A list of the node's child nodes, in source order. |
+| `(span-text span)` | The source text covered by `span`. |
+
+Field names are the C++ member names of the node (`then_branch`, `else_branch`, `statements`,
+`is_let`, ...). The authoritative list is the field table in `libs/scm/src/reflector.h`. `node-field`
+converts each field by its C++ type:
+
+| Field type | Scheme value |
+| :--- | :--- |
+| node pointer | the node, or `#f` when it's null |
+| `vector` of nodes | a list of nodes |
+| name | a string, or `#f` if the name is missing |
+| `vector` of names | a list of strings (`#f` for missing ones) |
+| `bool` | `#t` / `#f` |
+| string | a string |
+| `vector` of strings | a list of strings |
+| span | a span |
+| integer | an integer |
+| enum (`Arg::Form` and friends) | a symbol such as `'kNamed`, `'kSpread`, `'kPositional`, `'kPun` |
+
+<Aside type="note">
+Because absent node fields are `#f`, guard optional ones before using them, as the rule above does with
+`(and else-node ...)`.
+</Aside>
+
+## Emitting diagnostics
+
+```scheme
+(emit-warning! 'Code span message label [extras])
+(emit-error!   'Code span message label [extras])
+(emit-style!   'Code span message label [extras])
+```
+
+`extras` is optional. It is a single association list; each entry is one of:
+
+| Entry | Effect |
+| :--- | :--- |
+| `(label span "text")` | adds a secondary label at another span |
+| `(help "text")` | adds the `help:` line |
+| `(fix ["description"] (span "replacement") ...)` | adds suggested edits. The optional leading description string is skipped, and each `(span "replacement")` pair is one edit. |
+
+Build `extras` with quasiquote, as in the example above: `` `((help ,msg) (label ,sp "here")) ``.
+
+**The `Code` symbol must equal the `id:` in the matching [explain doc](/kura/developers/explain-docs/)**
+(for example `PreferWhen` in `explain/data/K0060.dj`). The id is also the name of the generated
+C++ diagnostic enumerator. An unknown id doesn't fail the build: it silently becomes diagnostic code `0`.
+
+`(fmt "template {}" arg ...)` builds message strings. Each `{}` takes the next argument, which
+may be a string, a symbol or an integer.
+
+```scheme
+(fmt "call to unimplemented function `{}`" name)
+```
+
+<Aside type="caution">
+The severity of what the user sees comes from which `emit-*!` you call, not from the explain doc's
+`severity:` field, which is only metadata for `kura explain` and the website.
+</Aside>
+
+## The prelude
+
+`linter/prelude.scm` is compiled together with the rules, so everything it defines is available to
+every rule.
+
+| Procedure | Purpose |
+| :--- | :--- |
+| `(member item lst)` | The tail of `lst` starting at the first `equal?` element, or `#f`. |
+| `(for-each fn lst)` | Calls `fn` on each element, in order. |
+| `(fold-left fn acc lst)` | Left fold: `(fn acc element)` for each element. |
+| `(node-is? node kind)`, `(node-name node field)` | See [Reading the AST](#reading-the-ast). |
+| `(emit-warning! ...)`, `(emit-error! ...)`, `(emit-style! ...)` | See [Emitting diagnostics](#emitting-diagnostics). |
+| `(collect-pattern-names pat acc)` | Conses the names bound by a pattern node onto `acc`. |
+| `(walk-with-lexical-scopes root visitor)` | Walks a subtree while tracking which names are shadowed. |
+| `(propagate-lexical-scope node shadowed recurse recurse-children)` | The standard visitor for the walker: it adds the names bound by `FnDecl`, `Block`, `Lambda`, `ForExpr` and `MatchArm`. |
+
+`walk-with-lexical-scopes` calls `(visitor node shadowed recurse recurse-children)` for each node:
+
+- `shadowed` is a list of the local names (strings) in scope at that node.
+- `(recurse child shadowed)` visits one child with the given scope.
+- `(recurse-children node shadowed)` visits all of a node's children.
+
+A visitor handles the nodes it cares about and delegates the rest to `propagate-lexical-scope`, which
+knows how each construct introduces names.
+
+## Builtins
+
+| Procedure | Notes |
+| :--- | :--- |
+| `+ - * = < >=` | Fixnum arithmetic and comparison. `=`, `<` and `>=` compare two integers. |
+| `eq? equal?` | Identity, and structural equality (strings compare by content). |
+| `null? pair? not` | Predicates. Only `#f` is false, so `'()` is true. |
+| `cons car cdr list append` | Lists. |
+| `make-table table-set! table-ref table-has? table-empty?` | Mutable hash tables. Keys can be symbols, integers or strings (strings match by content). `table-ref` returns `#f` for a missing key. |
+| `fmt` | See [Emitting diagnostics](#emitting-diagnostics). |
+| `print!` | Prints a string to stdout. For debugging rules. |
+
+## What the dialect supports
+
+**Supported forms:** `define` (including internal defines and rest parameters, `(define (f a . rest) ...)`),
+`lambda`, `if`, `cond` (with `else`), `case`, `when`, `unless`, `and`, `or`, `let`, `let*`, `begin`,
+`quote` (`'x`), and `quasiquote` with `unquote` and `unquote-splicing`.
+
+**Data:** fixnums, booleans, symbols, strings, pairs and lists, tables, nodes and spans. There are
+no floats, characters or vectors, and strings are immutable.
+
+**Not supported.** `kura-scmc` stops with an error naming the form for:
+`set!`, named `let`, `do`, `delay` and `define-syntax`. There is also no `letrec`, `apply`, `map`,
+`length` or `reverse`. If you need one, add it to the prelude.
+
+Details that differ from full Scheme:
+
+- `case` compares datums by identity. That works for symbols, integers, booleans and `'()`;
+  string datums never match.
+- A call with the wrong number of arguments prints `scheme: NAME expects N argument(s), got M`
+  to stderr and evaluates to void. It doesn't abort the lint.
+- Redefining a builtin name (for example your own `car`) is allowed, but it turns off the inlining
+  described below for that name.
+
+## How the compiler works
+
+`kura-scmc` reads every input file, compiles all top-level forms as **one unit**, and writes an
+object file. Inputs are compiled in the order given, so the prelude must come first.
+
+```text
+kura-scmc [--ir <file.ll>] [--prefix <name>] <output.o> <input.scm> [<input.scm> ...]
+```
+
+| Option | Meaning |
+| :--- | :--- |
+| `--ir <file.ll>` | Also write the LLVM IR as text, for inspecting the output. |
+| `--prefix <name>` | Name prefix for the unit's symbols. The default is `kura_lint_rules`, which gives the exported `kura_lint_rules_unit`. |
+
+`linter/CMakeLists.txt` runs it whenever `prelude.scm` or a rule file changes, and adds the object
+to `kura-linter`. Adding a rule is just adding a `.scm` file: the file list is globbed.
+
+What the compiler does with your code:
+
+- **Closure conversion.** Every `lambda` becomes a function. Captured variables are copied
+  into the closure when it's created. Recursive internal defines are patched afterwards, so a local
+  function can call itself.
+- **Direct calls.** A top-level function defined exactly once is called directly, which lets LLVM
+  inline it. Defining the same name twice disables this for that name.
+- **Inlined primitives.** `car`, `cdr`, `null?`, `pair?`, `not`, `eq?`, `cons` and two-argument
+  `+ - * = < >=` are emitted inline, with the same semantics as the builtins (no type checks).
+- **Tail calls.**
+  - A call to the function you're in, in tail position, becomes a loop, whether it's a top-level
+    or internal function.
+  - A tail call through a variable or parameter is a guaranteed `musttail` call, so mutually
+    recursive closures run in constant stack.
+  - A tail call from one top-level function to a *different* one is an ordinary call.
+- **Symbols and literals.** The object file never contains symbol ids or heap pointers, because
+  those differ from run to run. It contains the symbol names and the source text of every quoted
+  datum and string. `LoadUnit` interns and re-reads them when the linter starts.
+- **Linkage.** Everything except the `<prefix>_unit` descriptor is internal to the object.
+
+To see what you got, run `kura-scmc --ir out.ll out.o linter/prelude.scm linter/rules/K0060.scm`
+and read `out.ll`.
+
+## The C++ API
+
+The runtime lives in `libs/scm` (target `kura-scheme`). The parts you'd touch:
+
+### `scm::SchemeState`
+
+| Method | Purpose |
+| :--- | :--- |
+| `DefineBuiltin(name, fn)` | Registers a native procedure `(SchemeState&, std::span<const Value>) -> Value`. |
+| `LoadUnit(const CompiledUnit&)` | Resolves the unit's symbols and literals, runs its top-level code and returns the value of its last form. |
+| `Apply(proc, args)` | Calls any callable value: a builtin, an interpreted closure or a compiled closure. |
+| `Eval(expr, env)` | The interpreter, kept for tests and tooling. The linter doesn't use it. |
+| `Intern(name)` / `SymbolName(sym)` | Symbol table. |
+| `SetCurrentSource(source)` | Tells `span-text` which file spans refer to. |
+| `RegisterDiagnosticBuiltins(list)` | Defines `fmt`, `node-children` and `emit-diag-impl!`, writing into `list`. |
+| `ScopedScratch` | RAII guard that switches allocation to the scratch arena and resets it. |
+
+Here is how the linter wires it up (`linter/linter.cc`):
+
+```cpp
+extern "C" const scm::CompiledUnit kura_lint_rules_unit;
+
+Linter::Linter(cli::Format format) : format_(format), state_() {
+  state_.DefineBuiltin("make-rule!", /* records the rule */);
+  state_.LoadUnit(kura_lint_rules_unit);   // runs every make-rule!
+}
+
+// per node, per matching rule:
+scm::SchemeState::ScopedScratch scratch(state_);
+state_.Apply(rule->proc, args);
+```
+
+### `scm::CompiledUnit`
+
+The descriptor `kura-scmc` emits. You normally just pass it to `LoadUnit`.
+
+| Field | Meaning |
+| :--- | :--- |
+| `abi_version` | Must equal `CompiledUnit::kAbiVersion`. `LoadUnit` refuses a mismatch. |
+| `num_symbols`, `symbol_names` | Every global name the unit refers to. |
+| `symbol_ids` | Filled by `LoadUnit` with this state's ids for those names. |
+| `num_literals`, `literal_src` | Source text of each quoted datum and string. |
+| `literals` | Filled by `LoadUnit` with the rebuilt values. |
+| `init` | The unit's top-level code. |
+
+### Runtime ABI
+
+Generated code calls back into `libs/scm/src/runtime.cc` through these `extern "C"` functions. They
+are an internal contract between `SchemeLlvmEmitter` and the runtime, so change both together.
+
+| Function | Purpose |
+| :--- | :--- |
+| `kura_rt_make_closure` | Allocates a closure and copies its captures. |
+| `kura_rt_closure_patch` | Writes a capture after creation, for recursive internal defines. |
+| `kura_rt_call`, `kura_rt_call_global` | Non-tail calls to a value or to a global by symbol id. |
+| `kura_rt_tail_call`, `kura_rt_tail_buffer` | Guaranteed tail calls. Arguments are passed in a buffer owned by the state, and callees copy their parameters out on entry. |
+| `kura_rt_global_get`, `kura_rt_global_set` | O(1) global access, indexed by symbol id. |
+| `kura_rt_cons`, `kura_rt_make_rest` | List construction and rest-parameter packing. |
+| `kura_rt_arity_error` | Reports a wrong argument count. |
+
+## Extending it
+
+**A new builtin.** Add a `DefineBuiltin` call in `libs/scm/src/builtins.cc` (or in the `Linter`
+constructor for linter-only ones). If it should be fast, you can also add it to
+`SchemeLlvmEmitter::EmitPrimitive`, but the inline version must behave exactly like the builtin.
+
+**A new AST field.** Add it to the field table in `libs/scm/src/reflector.h`. The table is sized
+from the node list itself, so new node kinds are covered automatically.
+
+**A new prelude helper.** Add it to `linter/prelude.scm`. It's compiled into every rule's unit.
+
+## Testing
+
+- `kura lint examples/test-linter.kui` runs the compiled rules on a sample file.
+- `test-scheme-compiler` compiles Scheme with the real converter and emitter and runs it
+  in-process with ORC. Add a case there for any new compiler feature.
+- Run `kura explain --last` after linting to read the explanation for what just fired.

@@ -1,0 +1,4 @@
+
+test "test is works" {
+  assert("Hello World" is String)
+}

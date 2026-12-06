@@ -1,0 +1,210 @@
+---
+title: Drafting Explain Docs
+description: How to write the Djot explanation behind a diagnostic code, and how it is built, rendered and indexed.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Every diagnostic the compiler or linter can emit has an **explain doc**: a short [Djot](https://djot.net)
+file that says what the diagnostic means and how to fix it. The same file is used in three places:
+
+- `kura explain K0040` renders it in the terminal.
+- `kura explain --last` renders the explanations for the diagnostics from your last run, with the
+  real source snippet and fix filled in.
+- The website serves it at `/explain/K0040` and lists it in the [error reference](/kura/errors/).
+
+The files live in `explain/data/`, one per code, named after the code (`K0040.dj`).
+
+## Codes are file positions
+
+<Aside type="caution">
+The numeric value of a diagnostic code is the file's **position in sorted order**, not a number read
+from the file. `scripts/gen_diagnostic_codes.py` walks `explain/data/*.dj` in sorted order and
+numbers the entries 1, 2, 3, ..., and `K%04d` turns that number into the code you see. Keep the files
+contiguous: `K0001` through the last code with no gaps, and always add the next number. Deleting,
+renaming or skipping a file renumbers every code after it, so `K0060` would silently become a
+different diagnostic.
+</Aside>
+
+To retire a diagnostic, keep its file and set `deprecated: True`. The terminal footer then reads
+"`K00NN` is deprecated".
+
+## Anatomy of a file
+
+```text
+---
+id: PreferWhen
+code: K0060
+title: If expression with `else { None }` can be simplified to `when`
+severity: WARNING
+since: 0.1.0
+category: style
+deprecated: False
+tags: [control-flow, simplification, optional]
+description: Suggests using `when` instead of `if ... else { None }`
+---
+
+The body, in Djot.
+```
+
+### Frontmatter
+
+| Key | Required | What it is |
+| :--- | :--- | :--- |
+| `id` | yes | The PascalCase name of the diagnostic: the C++ enumerator `DiagnosticCodes::k<Id>` and the symbol linter rules pass to `emit-warning!` (`'PreferWhen`). Must be unique. |
+| `code` | yes | `K` plus four digits. Must match the file name. |
+| `title` | yes | Short title. Shown as `# K0060: <title>` in the terminal and as the page title on the site. Inline code is fine. |
+| `description` | yes | One line. It becomes the enumerator's description in the generated header and the "Description" column of the error index. |
+| `severity` | yes | `ERROR` or `WARNING`. Shown in listings. It's metadata only: the real severity comes from the code that emits the diagnostic. |
+| `category` | yes | Group. Existing values: `parse`, `mount`, `module`, `comment`, `style`, `runtime`, `dom`, `benchmark`. Prefer an existing one. |
+| `since` | no | The Kura version that introduced it. If omitted, the packer fills in the compiler version. |
+| `tags` | no | Inline list: `[parse, syntax, token]`. Lower-case, kebab-case. |
+| `deprecated` | no | `True` or `False`. Defaults to false. |
+
+The website's loader also understands `order` (sort weight), `draft` (hides the page from the site only)
+and `updatedAt`.
+
+<Aside type="caution">
+The build parses frontmatter with a small `key: value` reader, not a full YAML parser. Keep every value on
+**one line**, write lists inline (`[a, b]`), and quote a `description` that contains a colon.
+A missing required key makes the packing or header-generation script fail at build time.
+</Aside>
+
+### The generated parts
+
+You don't write these. The packer (`scripts/pack_docs.py`) adds them to the terminal rendering:
+
+1. a `# K0060: Title` heading before your body,
+2. a **callout** after your body, with empty `source` and `fix` blocks that the renderer fills in
+   from the diagnostic being explained, and
+3. a footer note with `Since:`, `Category:` and `Tags:`, plus a deprecation notice if set.
+
+So don't write your own H1, don't add a "Since" line, and don't add a `source` or `fix` block.
+The website renders only your frontmatter and body, so none of the above appears there.
+
+The source and fix snippets appear only when an explanation is rendered for a real diagnostic, as
+with `kura explain --last`. `kura explain K0060` on its own has no diagnostic to show.
+
+## Writing the body
+
+Most docs follow the same shape, and sticking to it keeps the set consistent:
+
+1. **A short paragraph:** what the compiler saw and why it's a problem. Start from the user's side
+   ("The parser encountered a token that cannot appear here"), not the implementation's.
+2. **`## Example`:** a minimal snippet that triggers the diagnostic, marked `{.bad}`.
+3. **`## Solution`:** the corrected snippet, marked `{.good}`, and a sentence on what changed.
+4. Optionally more examples, a `::: note` for a related rule or the grammar, or a link to the
+   relevant reference page.
+
+This is the whole of a small, complete doc (`explain/data/K0040.dj`):
+
+````text
+Function declarations require an explicit `: ReturnType` annotation between the parameter list
+`(...)` and `=>`.
+
+## Example
+
+This error occurs when `=>` immediately follows the parameter list:
+
+{.bad}
+```kura
+fn add(a: Int, b: Int) => a + b
+```
+
+## Solution
+
+Add `: Type` after the parameter list:
+
+{.good}
+```kura
+fn add(a: Int, b: Int): Int => a + b
+```
+````
+
+### Guidelines
+
+- **Keep snippets minimal and real.** Each example should contain only what's needed to show the
+  problem, and it should actually produce (or fix) the diagnostic. Check it with `kura check`.
+- **Say how to fix it.** Every doc should end with something the reader can do.
+- **One idea per doc.** If two causes need different fixes, give each its own `## Example` and `## Solution`
+  under the same code, or consider two codes.
+- **Use `kura` for code blocks** so the terminal renderer highlights keywords. Other languages are
+  shown plain.
+- **Name things consistently.** Use the same terms as the [language reference](/kura/reference/syntax/)
+  (`directive`, `module`, `mount`, ...).
+- **Keep lines short or don't.** Prose is re-wrapped to the terminal width, so hard-wrapping is
+  optional. Code blocks are never re-wrapped.
+
+## Djot features the renderer understands
+
+The terminal renderer handles a deliberately small slice of Djot. Anything else is drawn as plain
+text, so stay within this set.
+
+| Feature | Syntax | Terminal result |
+| :--- | :--- | :--- |
+| Headings | `## Example` | styled heading |
+| Emphasis, strong | `_x_`, `*x*` | italic, bold |
+| Inline code | `` `x` `` | highlighted |
+| Links | `[text](url)` | text followed by the URL |
+| Lists | `- item` | bulleted |
+| Good / bad code | `{.good}` or `{.bad}` on the line before a fence | the block is drawn as a good or bad example |
+| Code blocks | ```` ```kura ```` | indented, with Kura keywords highlighted |
+| Note | `::: note` ... `:::` | a boxed note |
+| Other divs | `::: tip` ... `:::` | a left rail labeled with the div's name |
+
+### Spans
+
+A span colors a piece of inline text: `[text]{.class}`.
+
+| Class | Meaning | Use for |
+| :--- | :--- | :--- |
+| `.expected`, `.ok` | green | what should be there: `[`,`]{.expected}` |
+| `.found`, `.err` | red | what is wrong |
+| `.hint` | hint color | suggestions |
+| `.note` | note color | asides |
+| `.notice` | notice color | deprecation notices |
+
+For example, from `K0001.dj`:
+
+```text
+Provide the expected syntax token (such as a [`,`]{.expected} between parameters).
+```
+
+### Good and bad blocks
+
+Put `{.bad}` or `{.good}` on its own line directly before the fence. Mark **every** example one way or
+the other: unmarked blocks are drawn neutrally, and readers use the color to tell the broken code
+from the fixed code at a glance. Put the offending line in a comment if it isn't obvious, as in
+`K0060.dj`: `// Triggers K0060`.
+
+## Adding a new diagnostic
+
+1. **Pick the next code.** Take the highest `explain/data/K00NN.dj` and add one.
+2. **Write the file** as above. Choose an `id` that isn't already used.
+3. **Rebuild.** CMake globs `explain/data/*.dj` and regenerates `diagnostic_codes.h` and the packed
+   docs, so the new `DiagnosticCodes::k<Id>` exists in C++ and the explanation is compiled in. If the
+   new file isn't picked up, re-run the CMake configure step.
+4. **Emit it.** In C++, pass `DiagnosticCodes::k<Id>`. In a linter rule, pass the `id` symbol
+   to `emit-warning!`, `emit-error!` or `emit-style!` (see [Linter Rules](/kura/developers/linter-rules/)).
+5. **Check it:**
+   - `kura explain K00NN` renders the doc. A typo'd code prints "unknown error code" with the closest matches.
+   - `kura explain --list` shows it in the index.
+   - Trigger the diagnostic, then run `kura explain --last` to see the source and fix snippets in place.
+   - In `docs/`, run the dev server and open `/kura/explain/K00NN` to check the website version.
+
+## How it fits together
+
+| Piece | Role |
+| :--- | :--- |
+| `explain/data/*.dj` | The source docs. |
+| `scripts/gen_diagnostic_codes.py` | Reads `id` and `description` and generates the diagnostic enum (`FOR_EACH_SYNTAX_DIAGNOSTIC`). |
+| `scripts/pack_docs.py` | Wraps each doc with its heading, callout and footer, compresses them all with zstd and generates `packed_docs.cc`: the blob, a code-sorted index, and a Merkle-root hash over the docs. |
+| `explain/index.*` | Looks a code up in the index and decompresses it. |
+| `explain/renderer.*` | Renders Djot to the terminal; `suggest.*` finds the closest codes for a typo. |
+| `kurac/cmd_explain.cc` | The `kura explain` command. |
+| `docs/src/content.config.ts` | The website's `errors` collection, loaded from `explain/data`. |
+
+<Aside type="note">
+The CLI reference page is generated from the real binary (`pnpm run generate:cli` in `docs/`), so run
+that after changing `kura explain`'s options.
+</Aside>
