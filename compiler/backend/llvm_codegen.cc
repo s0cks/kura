@@ -536,6 +536,29 @@ class Generator {
                    Convert(b, tb, CompileType::Any())});
   }
 
+  LOWER_FN(CallNative) {
+    CompileType* ret_ty = instr->GetReturnType();
+    llvm::Type* llvm_ret = RepOf(ret_ty) == Rep::kNone ? void_ty_ : Lower(ret_ty);
+
+    std::vector<llvm::Value*> args{};
+    args.reserve(instr->GetArgs().size());
+    for (Value* arg : instr->GetArgs()) {
+      CompileType* arg_ty = Type(arg);
+      // Box vectors/colors if passed as Any, otherwise pass in their natural rep
+      // (CallRt automatically unpacks Rep::kTagged into (tag, bits))
+      if (RepOf(arg_ty) == Rep::kVec || RepOf(arg_ty) == Rep::kColor) {
+        args.push_back(As(arg, CompileType::Any()));
+      } else {
+        args.push_back(Val(arg));
+      }
+    }
+
+    llvm::Value* res = CallRt(instr->GetSymbol().data(), llvm_ret, args);
+    if (RepOf(ret_ty) == Rep::kNone)
+      return Define(instr, b_.getInt8(0), CompileType::None());
+    Define(instr, res, ret_ty);
+  }
+
   LOWER_FN(BenchmarkKeep) {
     Value* v = instr->GetValue();
     CompileType* ty = Type(v);
@@ -2000,13 +2023,24 @@ class Generator {
       args->push_back(llvm::ConstantPointerNull::get(ptr_ty_));
   }
 
+  static inline auto IsConstantStr(Definition* defn, const std::string_view rhs) -> bool {
+    if (!defn)
+      return false;
+
+    const auto ctarget = defn->AsConstant();
+    return ctarget && ctarget->GetValue()->GetType() == kStringType &&
+           static_cast<String*>(ctarget->GetValue())->GetValue() == rhs;
+  }
+
+  static inline auto IsConstantStr(Value* value, const std::string_view rhs) -> bool {
+    return value && IsConstantStr(value->GetDefinition(), rhs);
+  }
+
   void EmitCall(CallInstr* call) {
     const auto& args = call->GetArgs();
     const auto target = call->GetTarget();
 
-    if (const auto c_target = target->GetDefinition()->AsConstant();
-        c_target && c_target->GetValue()->GetType() == kStringType &&
-        static_cast<String*>(c_target->GetValue())->GetValue() == "panic") {
+    if (IsConstantStr(target, "panic")) {
       llvm::Value* msg_cstr = nullptr;
       if (!args.empty()) {
         if (const auto c_msg = args[0]->GetDefinition()->AsConstant();
@@ -2021,6 +2055,17 @@ class Generator {
 
       CallRt("kura_rt_panic", void_ty_, {msg_cstr});
       b_.CreateUnreachable();
+      return;
+    } else if (IsConstantStr(target, "print")) {  // TODO(@s0cks): ghost
+      llvm::Value* msg_cstr = nullptr;
+      if (const auto c_msg = args[0]->GetDefinition()->AsConstant();
+          c_msg && c_msg->GetValue()->GetType() == kStringType) {
+        msg_cstr = NameConstant(static_cast<String*>(c_msg->GetValue())->GetValue());
+      } else {
+        msg_cstr = CallRt("kura_rt_string_cstr", ptr_ty_, {As(args[0], CompileType::String())});
+      }
+
+      CallRt("kura_rt_print", void_ty_, {msg_cstr});
       return;
     }
 
@@ -2147,6 +2192,7 @@ class Generator {
     if (const auto p = instr->AsParameter())
       return Define(p, fn_->native->getArg(p->GetIndex()), p->GetCompileType());
 
+    CHECK(CallNative);
     CHECK(Constant);
     CHECK(BinaryOp);
     CHECK(UnaryOp);
@@ -2262,12 +2308,14 @@ class Generator {
         CallRt("kura_rt_store_index", void_ty_, {seq, b_.getInt64(index++), As(input, CompileType::Any())});
       return Define(l, seq, l->GetCompileType());
     }
+
     if (const auto s = instr->AsStoreIndex()) {
       const auto object = ObjectPtr(Val(s->GetInstance()), Type(s->GetInstance()));
       CallRt("kura_rt_store_index", void_ty_,
              {object, As(s->GetIndex(), CompileType::Int()), As(s->GetValue(), CompileType::Any())});
       return;
     }
+
     if (const auto l = instr->AsLoadIndex()) {
       const auto inst_ty = Type(l->GetInstance());
       const auto object = ObjectPtr(Val(l->GetInstance()), inst_ty);
@@ -2323,6 +2371,7 @@ class Generator {
       }
       return Define(r, CallRt("kura_rt_record_new", ptr_ty_, {capacity}), r->GetCompileType());
     }
+
     if (const auto s = instr->AsStoreProperty()) {
       const auto object = ObjectPtr(Val(s->GetInstance()), Type(s->GetInstance()));
       const auto name = std::string(s->GetProperty()->GetPropertyName()->GetData());
@@ -2330,12 +2379,14 @@ class Generator {
              {object, b_.getInt64(rt::HashName(name)), NameConstant(name), As(s->GetValue(), CompileType::Any())});
       return;
     }
+
     if (const auto s = instr->AsSpread()) {
       CallRt("kura_rt_record_spread", void_ty_,
              {ObjectPtr(Val(s->GetInstance()), Type(s->GetInstance())),
               ObjectPtr(Val(s->GetValue()), Type(s->GetValue()))});
       return;
     }
+
     if (const auto n = instr->AsNewNode()) {
       std::string kind = "node";
       switch (n->GetKind()) {
@@ -2353,6 +2404,7 @@ class Generator {
 
     if (const auto l = instr->AsLoadProperty())
       return EmitLoadProperty(l, l->GetInstance(), l->GetProperty(), false);
+
     if (const auto l = instr->AsLoadPropertySafely())
       return EmitLoadProperty(l, l->GetInstance(), l->GetProperty(), true);
 
@@ -2435,6 +2487,7 @@ class Generator {
           box = CallRt("kura_rt_box", ptr_ty_, {As(v->GetPayload(), CompileType::Any())});
         }
       }
+
       return Define(v, Pack(b_.getInt64(rt::VariantTag(v->GetVariantName())), b_.CreatePtrToInt(box, i64_)),
                     CompileType::Any());
     }
@@ -2446,25 +2499,31 @@ class Generator {
         // a value of a concrete type is `Some` unless it is None
         return Define(t, b_.getInt1(t->GetVariantName() == "Some" && !type->IsNone()), CompileType::Bool());
       }
+
       if (t->GetVariantName() == "Some")
         return Define(t, b_.CreateICmpNE(TagOfValue(value), b_.getInt64(rt::kTagNone)), CompileType::Bool());
+
       variants_.insert(t->GetVariantName());
       return Define(t, b_.CreateICmpEQ(TagOfValue(value), b_.getInt64(rt::VariantTag(t->GetVariantName()))),
                     CompileType::Bool());
     }
+
     if (const auto p = instr->AsLoadVariantPayload()) {
       const auto type = Type(p->GetValue());
       const auto value = Val(p->GetValue());
       if (p->GetVariantName() == "Some")
         return Define(p, value, type);  // `Some(x)` is x
+                                        //
       if (RepOf(type) != Rep::kTagged)
         return Define(p, b_.getInt8(0), CompileType::None());
+
       const auto box = b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_);
       return Define(p, CallRt("kura_rt_unbox", value_ty_, {box}), CompileType::Any());
     }
 
-    if (instr->IsGraphEntry() || instr->IsTargetEntry() || instr->IsJoinEntry() || instr->IsLabel())
+    if (instr->IsDefer() || instr->IsGraphEntry() || instr->IsTargetEntry() || instr->IsJoinEntry() || instr->IsLabel())
       return;
+
     Fail("internal error: can't generate " + instr->ToString());
   }
 
@@ -3035,12 +3094,14 @@ class Generator {
   void DefineNative(FlowGraph* graph) {
     if (graph->IsExtern())
       return DefineExternNative(graph);
+
     FnState state{graph, natives_[graph]};
     fn_ = &state;
 
     for (const auto block : graph->GetReversePostorder()) {
       if (graph->IsDead(block))
         continue;
+
       if (const auto join = block->AsJoinEntry()) {
         for (const auto phi : join->GetPhis()) {
           for (const auto& in : phi->GetIncoming()) {
@@ -3049,9 +3110,11 @@ class Generator {
           }
         }
       }
+
       for (Instruction* instr = block->GetNext(); instr != nullptr; instr = instr->GetNext()) {
-        if (instr->IsPhi() || instr->IsRelease() || instr->IsRetain())
+        if (instr->IsDefer() || instr->IsPhi() || instr->IsRelease() || instr->IsRetain())
           continue;
+
         for (uint64_t i = 0; i < instr->GetNumberOfInputs(); i++) {
           if (const auto in = instr->GetInputAt(i); in && in->GetDefinition())
             state.use_counts[in->GetDefinition()]++;

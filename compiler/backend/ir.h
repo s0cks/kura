@@ -44,6 +44,7 @@ namespace kura {
   V(NewClosure)                 \
   V(Parameter)                  \
   V(Call)                       \
+  V(CallNative)                 \
   V(Cast)                       \
   V(PipeCall)                   \
   V(MathCall)                   \
@@ -54,6 +55,7 @@ namespace kura {
   V(Label)                      \
   V(StoreLocal)                 \
   V(LoadLocal)                  \
+  V(Defer)                      \
   V(Alloc)                      \
   V(AllocImage)                 \
   V(RectIntersects)             \
@@ -1045,6 +1047,48 @@ class MathCallInstr : public Definition {
 
   static inline auto New(MathOp op, const ValueList args) -> MathCallInstr* {
     return new MathCallInstr(op, std::move(args));
+  }
+};
+
+class CallNativeInstr : public Definition {
+ private:
+  std::string symbol_;
+  CompileType* return_type_;
+
+ public:
+  CallNativeInstr(const std::string symbol, ValueList args, CompileType* return_type) :
+    symbol_(std::move(symbol)),
+    args_(std::move(args)),
+    return_type_(return_type) {}
+  ~CallNativeInstr() override = default;
+
+  auto GetSymbol() const -> std::string_view {
+    return symbol_;
+  }
+
+  auto GetReturnType() const -> CompileType* {
+    return return_type_;
+  }
+
+  HAS_VALUE_LIST(Arg, args_);
+
+  auto GetNumberOfInputs() const -> uint64_t override {
+    return args_.size();
+  }
+
+  auto GetInputAt(const uint64_t idx) const -> Value* override {
+    return GetArgAt(idx);
+  }
+
+  void SetInputAt(const uint64_t idx, Value* rhs) override {
+    return SetArgAt(idx, rhs);
+  }
+
+  DECLARE_INSTRUCTION_TYPE(CallNative);
+
+ public:
+  static inline auto New(const std::string name, ValueList args, CompileType* return_type) -> CallNativeInstr* {
+    return new CallNativeInstr(std::move(name), std::move(args), return_type);
   }
 };
 
@@ -2099,6 +2143,22 @@ class BenchmarkStopInstr : public TemplateInstruction<1> {
  public:
   static inline auto New(Value* state) -> BenchmarkStopInstr* {
     return new BenchmarkStopInstr(state);
+  }
+};
+
+class DeferInstr : public TemplateInstruction<1> {
+ public:
+  explicit DeferInstr(Value* result) {
+    SetResult(result);
+  }
+  ~DeferInstr() override = default;
+
+  HAS_NAMED_INPUT(Result, 0);
+  DECLARE_INSTRUCTION_TYPE(Defer);
+
+ public:
+  static inline auto New(Value* result) -> DeferInstr* {
+    return new DeferInstr(result);
   }
 };
 

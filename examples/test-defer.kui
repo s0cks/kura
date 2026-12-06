@@ -1,0 +1,18 @@
+@should-fail("Test")
+test "test defer" {
+  defer panic("Hello World")
+  panic("Test")
+}
+
+@should-fail("Hello World")
+test "test defer again" {
+  defer panic("Hello World")
+  print("This is a test")
+}
+
+@should-fail("Test again")
+test "test defer LIFO" {
+  defer panic("Hello World")
+  defer panic("Test again")
+  print("This is a test")
+}

@@ -372,6 +372,7 @@ class ExprBuilder {
   auto BuildType(const syntax::Node* node) -> TypeExpr*;
   auto BuildTypeDecl(const syntax::TypeDecl* decl) -> TypeDecl*;
   auto BuildUseDecl(const syntax::UseDecl* decl) -> UseDecl*;
+  auto BuildDefer(const syntax::Defer* defer, ExprList& setup) -> DeferExpr*;
   auto BuildCSignature(const syntax::ExternDecl* decl, const std::string& name) -> CSignature*;
   auto ToCType(const syntax::Node* where, TypeExpr* type, const bool is_result, const std::string& what) -> CType;
   auto ResolveImport(const syntax::Node* where, const std::string& alias, const std::string& member) -> Expr*;

@@ -64,6 +64,17 @@ auto IsComparison(const BinaryOp op) -> bool {
 }
 }  // namespace
 
+auto EffectVisitor::VisitDefer(expr::DeferExpr* expr) -> VisitResult {
+  const auto result = Eval(expr->GetBody());
+  if (!result)
+    return false;
+
+  Emit(DeferInstr::New(result));
+  if (WantsValue())
+    ReturnNone();
+  return true;
+}
+
 auto EffectVisitor::VisitAssert(expr::AssertExpr* expr) -> VisitResult {
   Value* cond = nullptr;
   Value* left = nullptr;
@@ -1099,6 +1110,17 @@ auto EffectVisitor::VisitCall(expr::CallExpr* expr) -> VisitResult {
 
       Emit(new PanicInstr(args[0]));
       ReturnDefinition(ConstantInstr::New(None::Get()));
+      return true;
+    } else if (name == "print") {
+      if (expr->GetArgs().size() != 1)
+        return Fail("print() expects exactly 1 argument");
+
+      const auto value = Eval(expr->GetArgs()[0]);
+      if (!value)
+        return false;
+
+      // TODO(@s0cks): add implicit cast to string
+      ReturnDefinition(CallNativeInstr::New("kura_rt_print", {value}, CompileType::None()));
       return true;
     }
 

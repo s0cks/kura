@@ -706,6 +706,37 @@ class TreeBuilder {
     return ParseName(what);
   }
 
+  auto ParseDefer() -> Node* {
+    const auto begin = Here();
+    const auto defer_token = Next();  // `defer`
+    auto* node = New<Defer>(begin);
+
+    if (Is(K::kLBrace)) {
+      node->desugared = false;
+      node->body = ParseBlock(/*allow_set_rules=*/false, /*allow_assert=*/false);
+    } else if (Peek().Test(kExpressionStart) && !Is(K::kDirective) && !Is(K::kHash)) {
+      node->desugared = true;
+      const auto expr_begin = Here();
+      auto* expr = ParseExpression();
+      if (DiagnoseAssignToExpression(expr))
+        expr = NewError(expr->span.begin);
+
+      auto* block = Block::New(SpanFrom(expr_begin));
+      block->result = expr;
+      node->body = block;
+    } else {
+      ReportHere(DiagnosticCodes::kUnexpectedToken,
+                 "expected `{` or an expression after `defer`, found " + Found(Peek()),
+                 "expected `{ ... }` or a call here", true)
+          .WithLabel(defer_token.span, "in this `defer`")
+          .WithHelp("write `defer cleanup()` or `defer { cleanup() }`");
+      node->body = NewMissing();
+    }
+
+    node->span = SpanFrom(begin);
+    return node;
+  }
+
   // The name after a `.`: keywords and colors are allowed here.
   auto ParseMemberName() -> Name {
     const auto token = Peek();
@@ -2071,6 +2102,8 @@ class TreeBuilder {
       } else if (directives.empty() && Is(K::kAssert)) {
         flush_prev_expr();
         block->statements.push_back(ParseAssert(allow_assert));
+      } else if (directives.empty() && Is(K::kDefer)) {
+        block->statements.push_back(ParseDefer());
       } else if (directives.empty() && AtSetRule()) {
         flush_prev_expr();
         if (!allow_set_rules) {
@@ -2098,9 +2131,9 @@ class TreeBuilder {
         block->result = expr;
       } else {
         ReportHere(DiagnosticCodes::kUnexpectedToken,
-                   "expected a `let` binding, a `set` rule, an expression or `}`, found " + Found(Peek()),
+                   "expected a `let` binding, a `set` rule, `defer`, an expression or `}`, found " + Found(Peek()),
                    "not allowed here");
-        SkipUntil(K::Set({K::kRBrace, K::kLet}));
+        SkipUntil(K::Set({K::kRBrace, K::kLet, K::kDefer}));
         if (index_ == before && !AtEof() && !Is(K::kRBrace) && !AtItemKeyword())
           Next();
       }

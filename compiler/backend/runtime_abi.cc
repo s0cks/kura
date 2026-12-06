@@ -645,6 +645,10 @@ void ReleaseObj(void* ptr) {
 using namespace kura::rt;
 
 extern "C" {
+void kura_rt_print(const char* msg) {
+  std::fprintf(stdout, "%s\n", msg);
+}
+
 [[noreturn]] void kura_rt_panic(const char* message) {
   if (suite_.in_test) {
     suite_.panicked = true;

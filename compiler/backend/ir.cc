@@ -498,4 +498,25 @@ auto BenchmarkStopInstr::ToString() const -> std::string {
   ss << ")";
   return ss.str();
 }
+
+auto DeferInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "Defer(";
+  ss << "result=" << Name(GetResult());
+  ss << ")";
+  return ss.str();
+}
+
+auto CallNativeInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "CallNative(";
+  ss << "symbol=" << GetSymbol() << ", ";
+  ss << "args=[";
+  for (const auto& arg : GetArgs())
+    ss << ", " << Name(arg);
+  ss << "], ";
+  ss << "return_type=" << GetReturnType()->ToString();
+  ss << ")";
+  return ss.str();
+}
 }  // namespace kura

@@ -1140,6 +1140,16 @@ class Analyzer {
       return false;
     }
 
+    if (const auto defer = instr->AsDefer()) {
+      const auto res_ty = TypeOf(defer->GetResult());
+      if (!res_ty->IsNone() && !res_ty->IsAny() && !res_ty->IsNever()) {
+        Report(instr, "deferred expression returns `" + res_ty->ToString() +
+                          "`, which is ignored; wrap in `{ ... }` or return `None`");
+      }
+
+      return false;
+    }
+
     if (const auto timer = instr->AsBenchmarkTimer()) {
       const auto state = TypeOf(timer->GetState());
       const auto expected = decls_.contains("BenchmarkState")
@@ -1212,6 +1222,13 @@ class Analyzer {
       }
 
       return Set(def, CompileType::Tuple(std::move(elements)));
+    }
+
+    if (const auto* native = instr->AsCallNative()) {
+      for (const auto arg : native->GetArgs())
+        TypeOf(arg);
+
+      return Set(def, native->GetReturnType());
     }
 
     if (const auto s = instr->AsSliceTuple()) {

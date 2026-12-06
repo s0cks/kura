@@ -493,6 +493,21 @@ LOWER_FN(FnDecl) {
   return parts;
 }
 
+LOWER_FN(Defer) {
+  Parts parts{};
+  parts.push_back("defer ");
+
+  if (const auto* block = rhs.body ? rhs.body->As<syntax::Block>() : nullptr;
+      block && block->statements.empty() && block->result && !IsBracedBlock(block->result)) {
+    parts.push_back(Lower(*block->result));
+    return parts;
+  }
+
+  if (rhs.body)
+    parts.push_back(Lower(*rhs.body));
+  return parts;
+}
+
 LOWER_FN(SeqLit) {
   Parts parts{};
 
@@ -539,7 +554,8 @@ LOWER_FN(Directive) {
 LOWER_FN(Module) {
   Parts parts{};
   LowerDocCommentIfExists(parts, rhs);
-  parts.push_back(NewHardLine());
+  if (!rhs.doc.IsEmpty())
+    parts.push_back(NewHardLine());
 
   // use expressions first, then the mounts that follow them
   std::vector<NodePtr> use{};

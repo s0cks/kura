@@ -201,6 +201,7 @@ auto MakeString(std::string_view value) -> KuraValue;
 // clang-format off
 #define KURA_RUNTIME_FUNCTIONS(V) \
   V(kura_rt_panic)                \
+  V(kura_rt_print)                \
   V(kura_rt_set_source)           \
   V(kura_rt_expect_tag)           \
   V(kura_rt_register_variant)     \
@@ -309,6 +310,7 @@ extern "C" {
 using kura::rt::KuraValue;
 
 [[noreturn]] void kura_rt_panic(const char* message);
+void kura_rt_print(const char* msg);
 void kura_rt_expect_tag(uint64_t tag, uint64_t expected);
 void kura_rt_register_variant(uint64_t hash, const char* name);
 

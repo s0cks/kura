@@ -280,6 +280,10 @@ class FreeLocals : public expr::ExprVisitor {
     return Walk(expr->GetValue());
   }
 
+  auto VisitDefer(expr::DeferExpr* expr) -> VisitResult override {
+    return Walk(expr->GetBody());
+  }
+
   auto VisitAssert(expr::AssertExpr* expr) -> VisitResult override {
     return Walk(expr->GetCond()) && (expr->GetMessage() != nullptr ? ((bool)Walk(expr->GetMessage())) : true);
   }

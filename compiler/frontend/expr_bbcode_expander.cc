@@ -19,6 +19,11 @@ VISIT_FN(Tuple) {
   return Stop();
 }
 
+VISIT_FN(Defer) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
 VISIT_FN(TuplePattern) {
   // TODO(@s0cks): implement
   return Stop();

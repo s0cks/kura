@@ -21,6 +21,10 @@
 namespace kura::expr {
 using syntax::Node;
 
+static inline auto IsBuiltin(const std::string& rhs) -> bool {
+  return rhs == "panic" || rhs == "print";
+}
+
 static inline auto IsCastTargetName(std::string_view name) -> bool {
   return name == "String" || name == "Int" || name == "Float" || name == "Bool";
 }
@@ -369,7 +373,7 @@ auto ExprBuilder::LoadNameUnnarrowed(const Node* where, const std::string& name)
     }
   }
 
-  if (name == "panic")
+  if (IsBuiltin(name))
     return ResolveBuiltin(where ? where->span : Span{}, name);
 
   Error(where, "undefined name '" + name + "'");
@@ -2553,7 +2557,7 @@ auto ExprBuilder::BuildBenchmarkBuiltin(const syntax::Node* where, const std::st
 auto ExprBuilder::ResolveBuiltin(const Span& where, const std::string& name) -> Expr* {
   if (builtins_.insert(name).second) {
     const auto fn = Function::New(name);
-    if (name == "panic") {
+    if (name == "panic" || name == "print") {
       LocalsScope func_scope(GetOwner());
       Function::ParameterList parameters{};
       parameters.push_back({
@@ -3515,10 +3519,56 @@ void ExprBuilder::BuildStaticAssert(const syntax::StaticAssert* assertion) {
   Error(assertion, message);
 }
 
+auto ExprBuilder::BuildDefer(const syntax::Defer* defer, ExprList& setup_stmts) -> DeferExpr* {
+  const auto* block = defer->body->As<syntax::Block>();
+  if (block == nullptr)
+    return DeferExpr::New(Build(defer->body), defer->span, defer->desugared);
+
+  if (defer->desugared && block->statements.empty() && block->result != nullptr) {
+    if (const auto* call = block->result->As<syntax::Call>(); call != nullptr && !call->optional) {
+      if (!call->callee->Is<syntax::VariantRef>()) {
+        Expr* built = BuildCallExpr(call);
+        if (auto* call_expr = built->AsCall()) {
+          Expr* deferred_target = call_expr->GetTarget();
+          if (!deferred_target->IsLoadLocal()) {
+            const auto target_name = "%defer_fn" + std::to_string(pipe_count_++);
+            const auto target_local = DeclareLocal(call->callee->span, target_name);
+            setup_stmts.push_back(StoreLocalExpr::New(target_local, deferred_target));
+            deferred_target = LoadLocalExpr::New(target_local);
+          }
+
+          ExprList deferred_args{};
+          deferred_args.reserve(call_expr->GetNumberOfArgs());
+          for (uint64_t i = 0; i < call_expr->GetNumberOfArgs(); ++i) {
+            Expr* arg = call_expr->GetArgAt(i);
+            if (arg->IsLiteral()) {
+              deferred_args.push_back(arg);
+              continue;
+            }
+
+            const auto arg_name = "%defer_arg" + std::to_string(pipe_count_++);
+            const auto arg_span = i < call->args.size() ? call->args[i]->span : defer->span;
+            const auto arg_local = DeclareLocal(arg_span, arg_name);
+            setup_stmts.push_back(StoreLocalExpr::New(arg_local, arg));
+            deferred_args.push_back(LoadLocalExpr::New(arg_local));
+          }
+
+          auto* deferred_call = CallExpr::New(deferred_target, std::move(deferred_args))->AsCall();
+          deferred_call->SetInheritedRules(call_expr->GetInheritedRules());
+          return DeferExpr::New(deferred_call, defer->span, true);
+        }
+      }
+    }
+  }
+
+  return DeferExpr::New(BuildBlock(block), defer->span, defer->desugared);
+}
+
 auto ExprBuilder::BuildBlock(const syntax::Block* block) -> SeqExpr* {
   LocalsScope block_scope(GetOwner());
   SetScope block_rules(this);
   ExprList body{};
+  std::vector<DeferExpr*> deferred{};
   for (const auto* stmt : block->statements) {
     if (const auto* binding = stmt->As<syntax::Binding>()) {
       for (const auto store : BuildBindings(binding))
@@ -3526,6 +3576,8 @@ auto ExprBuilder::BuildBlock(const syntax::Block* block) -> SeqExpr* {
     } else if (const auto* rule = stmt->As<syntax::SetRule>()) {
       RejectViewRules(rule, "a block");
       AddSetRule(rule);
+    } else if (const auto* defer = stmt->As<syntax::Defer>()) {
+      deferred.push_back(BuildDefer(defer, body));
     } else if (const auto* assertion = stmt->As<syntax::Assert>()) {
       if (!in_test_)
         Error(assertion, "`assert` can only be used inside a `test` block");
@@ -3546,8 +3598,26 @@ auto ExprBuilder::BuildBlock(const syntax::Block* block) -> SeqExpr* {
       body.push_back(Build(stmt));
     }
   }
-  // A block with no final expression has the value None.
-  body.push_back(block->result ? Build(block->result) : Literal(None::Get()));
+
+  Expr* result = block->result ? Build(block->result) : Literal(None::Get());
+  if (deferred.empty()) {
+    body.push_back(result);
+    return SeqExpr::New(std::move(body));
+  }
+
+  Expr* final_value = result;
+  if (!result->IsLiteral()) {
+    const auto res_name = "%defer_res" + std::to_string(pipe_count_++);
+    const auto res_span = block->result ? block->result->span : block->span;
+    const auto res_local = DeclareLocal(res_span, res_name);
+    body.push_back(StoreLocalExpr::New(res_local, result));
+    final_value = LoadLocalExpr::New(res_local);
+  }
+
+  for (auto it = deferred.rbegin(); it != deferred.rend(); it++)
+    body.push_back(*it);
+
+  body.push_back(final_value);
   return SeqExpr::New(std::move(body));
 }
 

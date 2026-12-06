@@ -105,6 +105,11 @@ auto ExprPrinter::VisitSliceTuple(SliceTupleExpr* expr) -> VisitResult {
   return true;
 }
 
+auto ExprPrinter::VisitDefer(DeferExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
 auto ExprPrinter::VisitTuplePattern(TuplePatternExpr* expr) -> VisitResult {
   NOT_IMPLEMENTED;
   return true;

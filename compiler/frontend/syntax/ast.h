@@ -100,7 +100,8 @@ namespace kura::syntax {
   V(DocComment)          \
   V(Requires)            \
   V(Ensures)             \
-  V(LawDecl)
+  V(LawDecl)             \
+  V(Defer)
 // clang-format on
 
 class Node;
@@ -1185,6 +1186,16 @@ struct ConceptDecl : Node {
     detail::VisitAll(fn, bounds);
     detail::VisitAll(fn, members);
     detail::Visit(fn, alias_type);
+  }
+};
+
+struct Defer : Node {
+  DEFINE_NODE(Defer);
+  Node* body = nullptr;
+  bool desugared = false;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, body);
   }
 };
 

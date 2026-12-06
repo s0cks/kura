@@ -72,6 +72,7 @@ namespace kura::expr {
   V(TuplePattern)        \
   V(SliceTuple)          \
   V(Assert)              \
+  V(Defer)               \
   V(BenchmarkKeep)       \
   V(BenchmarkLoop)       \
   V(BenchmarkTimer)
@@ -1766,6 +1767,36 @@ class CastExpr : public TemplateExpr<1> {
  public:
   static inline auto New(std::string target, Expr* value) -> CastExpr* {
     return new CastExpr(std::move(target), value);
+  }
+};
+
+class DeferExpr : public TemplateExpr<1> {
+ private:
+  Span span_{};
+  bool desugared_ = false;
+
+ public:
+  DeferExpr(Expr* body, const Span span = {}, const bool desugared = false) :
+    span_(std::move(span)),
+    desugared_(desugared) {
+    SetBody(body);
+  }
+  ~DeferExpr() override = default;
+
+  auto GetSpan() const -> const Span& {
+    return span_;
+  }
+
+  auto IsDesugared() const -> bool {
+    return desugared_;
+  }
+
+  HAS_NAMED_INPUT(Body, 0);
+  DECLARE_EXPR_TYPE(Defer);
+
+ public:
+  static inline auto New(Expr* body, const Span span = {}, const bool desugared = false) -> DeferExpr* {
+    return new DeferExpr(body, std::move(span), desugared);
   }
 };
 
