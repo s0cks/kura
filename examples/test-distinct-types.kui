@@ -1,0 +1,16 @@
+type Alpha = Float when _ >= 0.0 && _ <= 1.0
+type UserId = distinct Int when _ > 0
+type OrderId = distinct Int when _ > 0
+
+fn set-alpha(a: Alpha): Float => a
+fn get-user(id: UserId): String => "user-{Int(id)}"
+
+test "when refinements and distinct types" {
+  let a: Alpha = 0.5
+  assert(set-alpha(a) == 0.5)
+
+  let u = UserId(7)
+  let o = OrderId(7)
+  assert(u == UserId(7))
+  assert(get-user(u) == "user-7")
+}

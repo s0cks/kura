@@ -667,18 +667,14 @@ auto EffectVisitor::VisitCast(expr::CastExpr* expr) -> VisitResult {
 
   TypeId target = BuiltinTypes::kInvalidType;
   const auto& name = expr->GetTarget();
-  if (name == "String")
-    target = BuiltinTypes::kStringType;
-  else if (name == "Int")
-    target = BuiltinTypes::kIntType;
-  else if (name == "Float")
-    target = BuiltinTypes::kFloatType;
-  else if (name == "Bool")
-    target = BuiltinTypes::kBoolType;
-  else
-    return Fail("unknown cast target `" + name + "`");
+  if (LookupBuiltinCastTarget(name, &target)) {
+    ReturnCast(BuiltinTypes::kAnyType, target, value);
+    return true;
+  }
 
-  ReturnDefinition(CastInstr::New(BuiltinTypes::kAnyType, target, value));
+  auto* cast = CastInstr::New(BuiltinTypes::kAnyType, BuiltinTypes::kAnyType, value);
+  cast->SetTargetName(name);
+  ReturnDefinition(cast);
   return true;
 }
 

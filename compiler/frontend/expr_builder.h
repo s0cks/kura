@@ -233,6 +233,21 @@ class ExprBuilder {
     std::vector<const syntax::LawDecl*> laws{};
   };
 
+  struct RefinedType {
+    std::string name{};
+    bool is_distinct = false;
+    const syntax::Node* base_type_node = nullptr;
+    std::vector<const syntax::Node*> predicates{};
+  };
+
+  std::unordered_map<std::string, RefinedType> refined_types_{};
+  std::unordered_set<std::string> distinct_types_{};
+  std::unordered_map<std::string, const syntax::FnDecl*> fn_decls_{};
+
+  auto EnforceRefinement(const syntax::Node* where, const syntax::Node* type_node, Expr* value_expr) -> Expr*;
+  auto EnforceRefinementByName(const syntax::Node* where, const std::string& qualified_type_name, Expr* value_expr)
+      -> Expr*;
+
   std::vector<PendingLawCheck> pending_law_checks_{};
   auto SubstituteTypeParams(TypeExpr* type, const std::unordered_map<std::string, TypeExpr*>& sub) -> TypeExpr*;
   auto GenerateLawSamples(TypeExpr* type, int depth = 0) -> ExprList;

@@ -79,6 +79,7 @@ class Analyzer {
   std::unordered_map<std::string, expr::TypeDecl*> decls_{};
   std::unordered_set<std::string> resolving_{};
   std::unordered_map<std::string, CompileType*> declared_variants_{};
+  std::unordered_map<std::string, CompileType*> distinct_compile_types_{};
   std::unordered_map<LocalVariable*, expr::TypeExpr*> annotations_{};
   std::unordered_map<LocalVariable*, CompileType*> globals_{};
 
@@ -88,6 +89,14 @@ class Analyzer {
   std::unordered_map<FlowGraph*, LambdaState> lambdas_{};
   std::unordered_set<NewClosureInstr*> analyzed_closures_{};
   std::vector<Context*> stack_{};
+
+  inline auto GetOrCreateDistinctType(const std::string name, CompileType* underlying) -> CompileType* {
+    if (const auto it = distinct_compile_types_.find(name); it != distinct_compile_types_.end())
+      return it->second;
+    auto* dt = CompileType::Distinct(name, underlying);
+    distinct_compile_types_[name] = dt;
+    return dt;
+  }
 
   void Error(const std::string& message) {
     failed_ = true;
@@ -196,6 +205,8 @@ class Analyzer {
 
         const auto result = Resolve(decl->second->GetDefinition(), inner, "type " + name);
         resolving_.erase(name);
+        if (decl->second->IsDistinct())
+          return GetOrCreateDistinctType(name, result);
         return result;
       }
 
@@ -1326,6 +1337,23 @@ class Analyzer {
 
       c->SetFromType(CompileTypeToTypeId(src));
 
+      if (!c->GetTargetName().empty()) {
+        const auto decl_it = decls_.find(c->GetTargetName());
+        if (decl_it == decls_.end() || !decl_it->second->IsDistinct()) {
+          Report(instr, "unknown distinct type `" + c->GetTargetName() + "`");
+          return Set(def, CompileType::Any());
+        }
+        CompileType* base = Resolve(decl_it->second->GetDefinition(), {}, "type " + c->GetTargetName());
+        CompileType* dst = GetOrCreateDistinctType(c->GetTargetName(), base);
+        if (!CompileType::IsAssignable(src, base)) {
+          Report(instr, std::format("can't construct `{}` from {}: expected {}", dst->ToString(), src->ToString(),
+                                    base->ToString()));
+        }
+        return Set(def, dst);
+      }
+
+      CompileType* eff_src = src->IsDistinct() ? src->GetUnderlying() : src;
+
       switch (c->GetToType()) {
         case BuiltinTypes::kStringType:
           return Set(def, CompileType::String());
@@ -1334,13 +1362,13 @@ class Analyzer {
           return Set(def, CompileType::Bool());
 
         case BuiltinTypes::kIntType:
-          if (!(src->IsNumeric() || src->IsBool() || src->IsString() || src->IsAny()))
+          if (!(eff_src->IsNumeric() || eff_src->IsBool() || eff_src->IsString() || eff_src->IsAny()))
             Report(instr, std::format("can't cast {} to Int", src->ToString()));
           return Set(def, CompileType::Int());
 
         case BuiltinTypes::kFloatType:
-          if (!(src->IsNumeric() || src->IsBool() || src->IsString() || src->IsAny()))
-            Report(def, std::format("can't cast {} to Float", src->ToString()));
+          if (!(eff_src->IsNumeric() || eff_src->IsBool() || eff_src->IsString() || eff_src->IsAny()))
+            Report(instr, std::format("can't cast {} to Float", src->ToString()));
           return Set(def, CompileType::Float());
 
         default:

@@ -531,6 +531,17 @@ auto ExprBuilder::BuildCall(Expr* target, ExprList args, const syntax::Node* cal
     const auto fn_name = std::string(load->GetLocal()->GetName()->GetData());
     if (function_names_.contains(fn_name))
       CheckCallSiteContracts(call_site, fn_name, args);
+
+    if (const auto fn_it = fn_decls_.find(fn_name); fn_it != fn_decls_.end()) {
+      const auto* fn_decl = fn_it->second;
+      if (fn_decl->params.size() == args.size()) {
+        for (size_t i = 0; i < args.size(); ++i) {
+          const auto* param = fn_decl->params[i]->As<syntax::Param>();
+          if (param && param->type != nullptr)
+            args[i] = EnforceRefinement(call_site, param->type, args[i]);
+        }
+      }
+    }
   }
 
   const auto call = CallExpr::New(target, std::move(args));
@@ -640,6 +651,7 @@ auto ExprBuilder::SpecializeGenericCall(const syntax::Node* call_site, const std
       Error(call_site, "failed to declare specialized function '" + mangled + "'");
     function_names_.insert(mangled);
     specializations_[mangled] = spec_fn;
+    fn_decls_[mangled] = fn;
 
     LocalsScope func_scope(GetOwner());
     Function::ParameterList parameters{};
@@ -748,7 +760,8 @@ auto ExprBuilder::SpecializeGenericCall(const syntax::Node* call_site, const std
     }
 
     Expr* raw_body = Build(fn->body);
-
+    if (fn->result != nullptr)
+      raw_body = EnforceRefinement(fn->body, fn->result, raw_body);
     if (!ensures_clauses.empty()) {
       const auto res_name = "%result" + std::to_string(pipe_count_++);
       const auto res_local = CreateLocal(fn->span, res_name);
@@ -878,8 +891,10 @@ auto ExprBuilder::BuildItems() -> void {
     if (function_names_.contains(Qualify(next.name)))
       Error(next.where, "function '" + next.name + "' is already defined");
     next.func = Function::New(Qualify(next.name));
-    if (const auto* fn = item->As<syntax::FnDecl>(); fn && !fn->contracts.empty()) {
-      fn_contracts_[std::string(next.func->GetName()->GetData())] = FnContractSpec{fn, &fn->params, &fn->contracts};
+    if (const auto* fn = item->As<syntax::FnDecl>()) {
+      fn_decls_[std::string(next.func->GetName()->GetData())] = fn;
+      if (!fn->contracts.empty())
+        fn_contracts_[std::string(next.func->GetName()->GetData())] = FnContractSpec{fn, &fn->params, &fn->contracts};
     } else if (const auto* ext = item->As<syntax::ExternDecl>(); ext && !ext->contracts.empty()) {
       fn_contracts_[std::string(next.func->GetName()->GetData())] = FnContractSpec{ext, &ext->params, &ext->contracts};
     }
@@ -986,12 +1001,11 @@ auto ExprBuilder::BuildItems() -> void {
     current_function_name_ = name;
 
     const auto* fn_decl = decl->As<syntax::FnDecl>();
+
     const auto* ext_decl = decl->As<syntax::ExternDecl>();
     const auto* contracts = fn_decl ? &fn_decl->contracts : (ext_decl ? &ext_decl->contracts : nullptr);
 
     ExprList body_stmts{};
-
-    // 1. Destructure tuple/record parameters first so contracts can reference bound parameter names!
     for (const auto& [pat, hidden] : param_patterns) {
       std::vector<StoreLocalExpr*> stores{};
       Destructure(pat, hidden, stores);
@@ -999,7 +1013,6 @@ auto ExprBuilder::BuildItems() -> void {
         body_stmts.push_back(s);
     }
 
-    // 2. Emit `requires` / `static-requires` checks at function entry
     std::vector<const syntax::ContractClause*> ensures_clauses{};
     if (contracts != nullptr) {
       for (const auto* clause : *contracts) {
@@ -1012,8 +1025,6 @@ auto ExprBuilder::BuildItems() -> void {
       }
     }
 
-    // 3. Build function body
-    // 3. Build function body (or synthesize raw extern call if `imported == true`)
     Expr* raw_body = nullptr;
     if (imported) {
       ExprList call_args{};
@@ -1022,10 +1033,10 @@ auto ExprBuilder::BuildItems() -> void {
       raw_body = CallExpr::New(LoadExactName(decl, "%extern." + Qualify(name)), std::move(call_args));
     } else {
       raw_body = Build(body);
+      if (fn_decl && fn_decl->result != nullptr)
+        raw_body = EnforceRefinement(body, fn_decl->result, raw_body);
     }
 
-    // 4. If there are `ensures` / `static-ensures` clauses, bind the body result to `%result`,
-    //    run all `ensures` checks (with `_` bound to `%result`), and return `%result`.
     if (!ensures_clauses.empty()) {
       const auto res_name = "%result" + std::to_string(pipe_count_++);
       const auto res_local = CreateLocal(decl->span, res_name);
@@ -1628,6 +1639,113 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
   Error(node, "invalid type");
 }
 
+auto ExprBuilder::EnforceRefinementByName(const syntax::Node* where, const std::string& qname, Expr* value_expr)
+    -> Expr* {
+  const auto it = refined_types_.find(qname);
+  if (it == refined_types_.end() || it->second.predicates.empty())
+    return value_expr;
+
+  const auto& spec = it->second;
+
+  // For `distinct` types, predicates are checked once at construction (`UserId(raw_val)`).
+  // Any value that already has the distinct type (e.g., `CastExpr("UserId", ...)` or a variable/call
+  // returning `UserId`) already satisfies its refinement invariant.
+  if (spec.is_distinct) {
+    if (const auto* cast = value_expr->AsCast(); cast && cast->GetTarget() == qname)
+      return value_expr;
+    // Also skip if `value_expr` is a variable/field/call whose type is already `qname` (not the raw base type):
+    if (!value_expr->IsLiteral() && !value_expr->IsBinary() && !value_expr->IsUnary())
+      return value_expr;
+  }
+
+  const auto folded_val = Fold(value_expr);
+
+  LocalsScope refine_scope(GetOwner());
+  const auto local_name = "%refined" + std::to_string(pipe_count_++);
+  auto* local = CreateLocal(where ? where->span : Span{}, local_name);
+  if (folded_val)
+    constants_[local] = *folded_val;
+
+  ExprList runtime_checks{};
+  pipe_locals_.push_back(local_name);
+
+  for (const auto* pred : spec.predicates) {
+    Expr* cond = Build(pred);
+    if (const auto folded_cond = Fold(cond)) {
+      if (folded_cond->kind != Constant::kBool) {
+        pipe_locals_.pop_back();
+        if (folded_val)
+          constants_.erase(local);
+        Error(pred, "type refinement `when` condition must evaluate to a Bool");
+      }
+      if (!folded_cond->boolean) {
+        pipe_locals_.pop_back();
+        if (folded_val)
+          constants_.erase(local);
+        Error(where, "value violates refinement constraint on `" + spec.name + "`: `" + TextOf(pred) + "`");
+      }
+      continue;
+    }
+
+    // Dynamic runtime value: emit `if cond { None } else { panic("...") }`
+    // TODO(@s0cks): elide out during release builds
+    const auto pos = tree_.GetSource().GetPosition(where ? where->span.begin : pred->span.begin);
+    const auto msg = std::format("{}:{}:{}: refinement `{}` failed: `{}`", tree_.GetSource().GetName(), pos.line + 1,
+                                 pos.column, spec.name, TextOf(pred));
+    auto* panic_call = CallExpr::New(ResolveBuiltin(pred->span, "panic"), {Literal(String::New(msg))});
+    runtime_checks.push_back(IfExpr::New(cond, ToSeq(Literal(None::Get())), ToSeq(panic_call)));
+  }
+
+  pipe_locals_.pop_back();
+  if (folded_val)
+    constants_.erase(local);
+
+  // If every predicate folded to `true` at compile time, return `value_expr` untouched (zero overhead!)
+  if (runtime_checks.empty())
+    return value_expr;
+
+  ExprList seq{};
+  seq.push_back(StoreLocalExpr::New(local, value_expr));
+  for (auto* chk : runtime_checks)
+    seq.push_back(chk);
+  seq.push_back(LoadLocalExpr::New(local));
+  return SeqExpr::New(std::move(seq));
+}
+
+auto ExprBuilder::EnforceRefinement(const syntax::Node* where, const syntax::Node* type_node, Expr* value_expr)
+    -> Expr* {
+  if (!type_node)
+    return value_expr;
+
+  if (const auto* named = type_node->As<syntax::NamedType>()) {
+    const auto qname = QualifyType(named->name.text);
+
+    // Handle `Seq<NonEmptyStr>` element-level refinement validation on list literals!
+    if (named->name.text == "Seq" && named->args.size() == 1 && value_expr->IsList()) {
+      auto* list = value_expr->AsList();
+      ExprList checked_elems{};
+      for (Expr* elem : list->GetChildren())
+        checked_elems.push_back(EnforceRefinement(where, named->args[0], elem));
+      return ListExpr::New(std::move(checked_elems));
+    }
+
+    return EnforceRefinementByName(where, qname, value_expr);
+  }
+
+  if (const auto* tuple = type_node->As<syntax::TupleType>(); tuple && value_expr->IsTuple()) {
+    auto* tup = value_expr->AsTuple();
+    const auto& elems = tup->GetChildren();
+    if (elems.size() == tuple->elements.size()) {
+      ExprList checked{};
+      for (size_t i = 0; i < elems.size(); ++i)
+        checked.push_back(EnforceRefinement(where, tuple->elements[i], elems[i]));
+      return TupleExpr::New(std::move(checked));
+    }
+  }
+
+  return value_expr;
+}
+
 auto ExprBuilder::BuildTypeDecl(const syntax::TypeDecl* ctx) -> TypeDecl* {
   const auto saved_type_params = active_type_params_;
 
@@ -1637,8 +1755,33 @@ auto ExprBuilder::BuildTypeDecl(const syntax::TypeDecl* ctx) -> TypeDecl* {
     active_type_params_.insert(param.text);
   }
 
-  const auto decl =
-      new TypeDecl(Qualify(ctx->name.text), std::move(params), BuildType(ctx->type), BuildDirectives(ctx->directives));
+  const auto qname = Qualify(ctx->name.text);
+  TypeExpr* lowered_def = BuildType(ctx->type);
+
+  if (ctx->is_distinct || ctx->predicate != nullptr) {
+    RefinedType spec{
+        .name = qname,
+        .is_distinct = ctx->is_distinct,
+        .base_type_node = ctx->type,
+    };
+
+    if (const auto* base_named = ctx->type ? ctx->type->As<syntax::NamedType>() : nullptr) {
+      const auto base_qname = QualifyType(base_named->name.text);
+      if (const auto it = refined_types_.find(base_qname); it != refined_types_.end()) {
+        spec.predicates.insert(spec.predicates.end(), it->second.predicates.begin(), it->second.predicates.end());
+      }
+    }
+
+    if (ctx->predicate != nullptr)
+      spec.predicates.push_back(ctx->predicate);
+
+    refined_types_[qname] = std::move(spec);
+    if (ctx->is_distinct)
+      distinct_types_.insert(qname);
+  }
+
+  const auto decl = new TypeDecl(qname, std::move(params), lowered_def, BuildDirectives(ctx->directives));
+  decl->SetDistinct(ctx->is_distinct);
   active_type_params_ = saved_type_params;
   return decl;
 }
@@ -1854,10 +1997,17 @@ auto ExprBuilder::BuildPipeBack(const syntax::PipeBack* back) -> Expr* {
   }
 
   if (const auto* variant = back->function->As<syntax::VariantRef>()) {
-    if (IsCastTargetName(variant->name.text))
-      return CastExpr::New(variant->name.text, Build(back->argument));
+    const auto& name = variant->name.text;
+    const auto qtype = QualifyType(name);
+    if (distinct_types_.contains(qtype)) {
+      Expr* checked = EnforceRefinementByName(back->argument, qtype, Build(back->argument));
+      return CastExpr::New(qtype, checked);
+    }
 
-    return VariantExpr::New(QualifyVariant(variant->name.text), Build(back->argument));
+    if (IsCastTargetName(name))
+      return CastExpr::New(name, Build(back->argument));
+
+    return VariantExpr::New(QualifyVariant(name), Build(back->argument));
   }
 
   const auto target = Build(back->function);
@@ -1981,7 +2131,6 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
   if (const auto* paren = callee->As<syntax::Paren>()) {
     target = Build(paren->inner);
   } else {
-    // unwind `head.a.b` into the head and its members
     std::vector<const syntax::Member*> members{};
     const Node* head = callee;
     while (const auto* member = head->As<syntax::Member>()) {
@@ -1990,11 +2139,23 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
     }
     std::reverse(members.begin(), members.end());
     if (head->Is<syntax::VariantRef>() && members.empty()) {
+      const auto& name = head->As<syntax::VariantRef>()->name.text;
+      const auto qtype = QualifyType(name);
+      if (distinct_types_.contains(qtype)) {
+        if (!pipe_args.empty())
+          Error(callee, "distinct type constructor '" + name + "' takes no further arguments");
+
+        Expr* checked = EnforceRefinementByName(callee, qtype, lhs);
+        return CastExpr::New(qtype, checked);
+      }
+
       // `payload |> Click()` is `Click(payload)`.
       if (!pipe_args.empty())
         Error(callee, "a piped variant takes no further arguments");
-      return VariantExpr::New(QualifyVariant(head->As<syntax::VariantRef>()->name.text), lhs);
+
+      return VariantExpr::New(QualifyVariant(name), lhs);
     }
+
     const auto head_name =
         head->Is<syntax::VarRef>() ? head->As<syntax::VarRef>()->name.text : head->As<syntax::VariantRef>()->name.text;
 
@@ -2245,9 +2406,20 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
     });
   }
 
-  // `Click(payload)` constructs a variant rather than calling a function.
   if (const auto* variant = ctx->callee->As<syntax::VariantRef>()) {
     const auto& name = variant->name.text;
+    const auto qtype = QualifyType(name);
+
+    // Distinct type constructor: `UserId(42)`
+    if (distinct_types_.contains(qtype)) {
+      const auto args = BuildArgs(ctx->args);
+      if (args.size() != 1)
+        Error(ctx, "distinct type constructor '" + name + "' takes exactly 1 argument");
+      Expr* checked = EnforceRefinementByName(ctx->args[0], qtype, args.front());
+      return CastExpr::New(qtype, checked);
+    }
+
+    // Existing variant constructor: `Click(payload)`
     const auto args = BuildArgs(ctx->args);
     if (args.size() != 1)
       Error(ctx, "variant '" + name + "' takes exactly one payload");
@@ -2492,8 +2664,9 @@ auto ExprBuilder::BuildBinding(const syntax::Binding* binding) -> StoreLocalExpr
                                     ": MyConcept<T> = ...`)");
     }
 
-    // Evaluate the value first: `let x = x + 1` refers to the previous `x`.
-    const auto value = Build(binding->value);
+    auto value = Build(binding->value);
+    if (binding->annotation != nullptr)
+      value = EnforceRefinement(binding->value, binding->annotation, value);
     const auto local = DeclareLocal(binding->name.span, binding->name.text);
     store = StoreLocalExpr::New(local, value);
     store->SetAnnotation(BuildType(binding->annotation));

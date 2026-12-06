@@ -270,6 +270,7 @@ class TypeDecl {
   std::vector<std::string> params_;
   TypeExpr* definition_;
   DirectiveList directives_;
+  bool is_distinct_ = false;
 
  public:
   TypeDecl(const std::string name, const std::vector<std::string> params, TypeExpr* definition,
@@ -294,6 +295,14 @@ class TypeDecl {
 
   auto GetDirectives() const -> const DirectiveList& {
     return directives_;
+  }
+
+  auto IsDistinct() const -> bool {
+    return is_distinct_;
+  }
+
+  void SetDistinct(const bool rhs) {
+    is_distinct_ = rhs;
   }
 
   auto ToString() const -> std::string {

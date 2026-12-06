@@ -2783,8 +2783,17 @@ class TreeBuilder {
     if (!Expect(K::kAssign)) {
       decl->type = NewMissing();
     } else {
+      decl->is_distinct = Accept(K::kDistinct);
       decl->type = ParseTypeExpr();
     }
+
+    if (Accept(K::kWhen)) {
+      ++contract_ensures_depth_;
+      FlagScope contract_scope(in_contract_clause_, true);
+      decl->predicate = ParseExpression();
+      --contract_ensures_depth_;
+    }
+
     decl->span = SpanFrom(begin);
     return decl;
   }

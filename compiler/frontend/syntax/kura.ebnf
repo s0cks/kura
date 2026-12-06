@@ -16,7 +16,7 @@
      |            alternative             ( ... ) grouping
      [ x ]        optional                { x }   zero or more   (one or more: x { x })
      'tok'        a terminal / token      ? ... ? a character class or description
-     (* ... *)    comment
+     (* ... * )    comment
    Rules the grammar cannot express are written as comments under the rule they
    affect and collected in section 7 (Context rules).
 
@@ -71,10 +71,12 @@ interp-char   = ? any character except '{', '}', '"', CR, LF ? ;
 
 (* Reserved words. `test` and `assert` are new in 186db30: `fn test()` is no
    longer legal (they remain usable as a member name: `x.test`). *)
-keyword       = 'let' | 'fn' | 'type' | 'if' | 'else' | 'match' | 'for' | 'in' | 'fold'
+keyword       = 'let' | 'fn' | 'type' | 'concept' | 'law' | 'distinct'
+              | 'if' | 'else' | 'match' | 'for' | 'in' | 'fold'
               | 'use' | 'mount' | 'as' | 'extern' | 'when' | 'is' | 'static-assert'
               | 'true' | 'false' | 'None'
-              | 'test' | 'assert' ;
+              | 'test' | 'assert' | 'benchmark'
+              | 'requires' | 'ensures' | 'static-requires' | 'static-ensures' | 'implies' ;
 
 (* `set` is a keyword only where a set rule can start (the name `set` followed by
    another name); anywhere else it is an ordinary name: `fn set(...)`, `set(1)`. *)
@@ -83,9 +85,9 @@ wildcard      = '_' ;
 
 (* Punctuation / operators, longest match. *)
 operator      = '|>' | '<|' | '||' | '&&' | '??' | '==' | '!=' | '<=' | '>=' | '<' | '>'
-              | '!' | '+' | '-' | '*' | '/' | '%' | '=>' | '=' | '...' | '..' | '..='
+              | '!' | '+' | '-' | '*' | '/' | '%' | '&' | '=>' | '=' | '...' | '..' | '..='
               | '.' | '?.' | ',' | ':' | '?' | '#' | '|' | '(' | ')' | '{' | '}' | '[' | ']'
-              | '+=' | '-=' | '*=' | '/=' | '%='  | '???';
+              | '+=' | '-=' | '*=' | '/=' | '%=' | '???' ;
 
 (* '-' is BIN_MINUS when whitespace is on BOTH sides (`a - b`), otherwise unary MINUS.
    '>>' and '<<' are TWO tokens each ('>' '>' / '<' '<', nothing between them) so that
@@ -101,31 +103,47 @@ source        = { item } ;
                 (* `use` lines come first, then `mount` lines, then everything else: a `use` after a `mount`,
                    or a `mount` after any other declaration, is an error *)
 
-item          = { directive } ( typeDecl | fnDecl | testDecl | externDecl | useDecl | mountDecl | binding )
+item          = { directive } ( typeDecl | conceptDecl | fnDecl | testDecl | benchmarkDecl
+
+                              | externDecl | useDecl | mountDecl | binding )
               | setRule                                 (* no directives on set rules *)
               | staticAssert ;                          (* ...or on static-assert *)
-                (* the top level has no bare expressions *)
 
-binding       = 'let' ( name | recordPattern | tuplePattern ) [ ':' type ] '=' expression
+binding       = 'let' ( name | Name | recordPattern | tuplePattern ) [ ':' type ] '=' expression
               | name '=' expression ;                   (* redefinition *)
-                (* destructuring takes the place of the name:
-                       let { message, status: code, ...rest } = r
-                       let (x, y) = point
-                       let (head, ...tail) = items
-                   the type, if given, is of the whole value: let (a, b): (Int, Int) = p *)
+                (* `Name` (PascalCase) is only legal when bound to a `concept` witness
+                   (`let UserByAge: Ord<User> = { ... }` or `let Both = UserEq & UserHash`). *)
 
-typeDecl      = 'type' Name [ '<' Name { ',' Name } '>' ] '=' type ;
+typeDecl      = 'type' Name [ '<' Name { ',' Name } '>' ] '=' [ 'distinct' ] type [ 'when' expression ] ;
+                (* `distinct` creates a nominal type with the same runtime layout as `type`,
+                   constructed via `Name(val)` and unwrapped via `BaseType(val)`.
+                   Inside `when`, `_` is bound to the value being refined. *)
 
-fnDecl        = 'fn' name '(' [ params ] ')' [ ':' type ] '=>' ( { setRule } expression | '???' );
-                (* parentheses are required; `set` rules before the body need no braces;
-                   a `let` in a body needs braces:  => { let a = 1 ... }
-                   `???` as the whole body is a TODO: it parses, and panics when run.
-                   In the RETURN type a `(...)` is never a function type, because the `=>`
-                   after it is the function's own: see parenType, and section 7. *)
+conceptDecl   = 'concept' Name [ '<' Name { ',' Name } '>' ] (
+                  '=' type
 
-externDecl    = 'extern' [ string ] 'fn' cName '(' [ externParams ] ')' ':' type
+                | [ ':' intersectionType ] '{' { field [ ',' ] | lawDecl [ ',' ] } '}'
+                ) ;
+                (* `concept Eq<T> = (T, T) => Bool`        single-function shorthand (`eq`)
+                   `concept Hashable<T> = Eq<T> & Hash<T>`  intersection alias
+                   `concept Ord<T>: Eq<T> { ... }`          multi-method concept with bounds *)
+
+lawDecl       = 'law' name [ '(' [ params ] ')' ] '=>' expression ;
+                (* Verified automatically during `kurac test` against every witness of the concept. *)
+
+fnDecl        = 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
+                { contractClause }
+                '=>' ( { setRule } expression | '???' ) ;
+
+contractClause= ( 'requires' | 'ensures' | 'static-requires' | 'static-ensures' ) expression ;
+                (* Inside `ensures` and `static-ensures`, `_` is bound to the return value. *)
+
+externDecl    = 'extern' [ string ] 'fn' [ '<' Name { ',' Name } '>' ] cName '(' [ externParams ] ')' ':' type
+                { contractClause }
                 [ '=>' expression ] ;
-                (* an interpolated string cannot be the symbol *)
+
+param         = ( name | tuplePattern | recordPattern ) ':' type [ '=' expression ] ;
+                (* Default values (`= UserByAge`) are supported for compile-time concept witnesses. *)
 
 useDecl       = 'use' string [ 'as' ( name | Name ) ] ;
                 (* an interpolated string cannot be the header. A header ending in `.h` is a C header (see
@@ -211,14 +229,17 @@ assertStmt    = 'assert' '(' expression [ ',' [ string ] ] ')' ;
    4. TYPES
    ============================================================================ *)
 
-type          = typeMember { '|' typeMember } ;
+type             = intersectionType { '|' intersectionType } ;
+intersectionType = typeMember { '&' typeMember } ;
 
-typeMember    = Name '(' type ')'                        (* variant with a payload *)
-              | Name [ typeArgs ]                        (* named type *)
-              | ( name | Name ) '.' cName [ typeArgs ]   (* from a `use`d header, or `c.int` *)
-              | 'None'
-              | '{' [ field { ',' field } [ ',' ] ] '}'  (* record type *)
-              | parenType ;
+typeMember       = ( Name '(' type ')'                        (* variant with a payload *)
+                   | Name [ typeArgs ]                        (* named type *)
+                   | ( name | Name ) '.' cName [ typeArgs ]   (* from a `use`d header, or `c.int` *)
+                   | 'None'
+                   | '{' [ field { ',' field } [ ',' ] ] '}'  (* record type *)
+                   | parenType
+                   ) { '?' } ;
+                   (* `T?` is shorthand for `Optional<T>` (`T | None`), e.g. `Int?`, `(Int, Int)?`. *)
 
 parenType     = '(' [ type { ',' type } [ ',' ] ] ')' '=>' type      (* function type: (Int, Int) => Int, () => Int *)
               | '(' type ',' [ type { ',' type } [ ',' ] ] ')'       (* tuple type: (Int, String), (Int,) *)
@@ -240,23 +261,25 @@ typeArgs      = '<' type { ',' type } '>' ;
 
 
 (* ============================================================================
-   5. EXPRESSIONS
+   5. EXPRESSIONS  (updates)
    ============================================================================ *)
 
-(* Precedence, loosest to tightest:
+(* Updated Precedence, loosest to tightest:
      0  |>  <|                   pipes          (|> left, <| right; can't be mixed unparenthesized)
      1  >>  <<                   composition    left
      2  a..b  a..=b  a..  ..b  ..=b   ranges    none
      3  ??                                      right
-     4  ||                                      left
-     5  &&                                      left
-     6  x is pattern                            left
-     7  ==  !=                                  left
-     8  <  <=  >  >=                            left
-     9  +  BIN_MINUS                            left
-    10  *  /  %                                 left
-    11  prefix  -  !
-    12  postfix  .m  ?.m  (args)  ?.(args)  [i]  ?.[i]   left                     *)
+     4  implies                                 right
+     5  ||                                      left
+     6  &&                                      left
+     7  x is pattern                            left
+     8  ==  !=                                  left
+     9  <  <=  >  >=                            left
+    10  +  BIN_MINUS                            left
+    11  *  /  %  &                              left
+    12  prefix  -  !
+    13  postfix  .m  ?.m  (args)  ?.(args)  [i]  ?.[i]   left                     *)
+
 
 expression    = operation { pipe } ;                     (* pipes of ONE direction only *)
 pipe          = '|>' stage | '<|' operation ;
@@ -266,14 +289,15 @@ compose       = range { ( '>>' | '<<' ) range } ;
 range         = coalesce [ ( '..' | '..=' ) [ coalesce ] ]
               | ( '..' | '..=' ) [ coalesce ] ;
                 (* a range's end is omitted when what follows can't start an expression *)
-coalesce      = or [ '??' coalesce ] ;
+implies       = or [ 'implies' implies ] ;
+coalesce      = implies [ '??' coalesce ] ;
 or            = and { '||' and } ;
 and           = is { '&&' is } ;
 is            = equality { 'is' pattern } ;
 equality      = comparison { ( '==' | '!=' ) comparison } ;
 comparison    = additive { ( '<' | '<=' | '>' | '>=' ) additive } ;
 additive      = multiplicative { ( '+' | BIN_MINUS ) multiplicative } ;
-multiplicative= unary { ( '*' | '/' | '%' ) unary } ;
+multiplicative= unary { ( '*' | '/' | '%' | '&' ) unary } ;
 unary         = { '-' | '!' } postfix ;
 postfix       = primary { '.' member | '?.' member | args | '?.' args | index | '?.' index } ;
 args          = '(' [ arg { ',' arg } [ ',' ] ] ')' ;
@@ -333,7 +357,8 @@ updateEntry   = path ( ':' | '+=' | '-=' | '*=' | '/=' | '%=' ) expression ;
                    a field may be updated once per update; at least one entry *)
 
 block         = '{' { binding | setRule | staticAssert | expression } '}' ;
-                (* an expression, if present, is last *)
+                (* Multiple expressions are allowed; the final expression is the block's value
+                   (or `None` if the block ends with a statement). *)
 
 ifExpr        = 'if' condition block 'else' ( ifExpr | block ) ;    (* `else` required *)
 whenExpr      = 'when' condition block ;                 (* None when the condition is false *)
@@ -412,9 +437,20 @@ uiChild       = uiElement | binding | setRule
 
 
 (* ============================================================================
-   7. CONTEXT RULES  (decided by the parser from surrounding tokens / lines)
+   7. CONTEXT RULES  (updates)
    ============================================================================ *)
 (*
+   `_` scope       `_` is valid as: (1) whole call argument (partial application),
+                   (2) pipe stage value (`x |> _ + 1`), (3) return value inside `ensures` /
+                   `static-ensures`, and (4) subject value inside a `typeDecl` `when` refinement.
+   lambda          `(...)` followed by `=>` is a lambda, EXCEPT in a guard (`pattern if guard =>`,
+                   `for ... if guard =>`), a `contractClause`, or a `typeDecl` `when` predicate,
+                   where that `=>` belongs to the enclosing arm, loop, or function.
+   block contents  Let bindings, redefinitions, set rules, static-asserts, and expressions in any
+                   order; the last expression is the block's result (plus `assert` inside `testBody`).
+   concepts        `concept` witnesses (`let Name: Concept<T> = ...`) exist only at compile time:
+                   they are elided from runtime parameters during specialization and cannot be
+                   stored in runtime records, tuples, or `Seq`s.
    x-1             lexer ends a name before a hyphen followed only by digits, so it is a
                    subtraction; the diagnostic suggests `x - 1`.
    `[` / `..`      at the START of a line begin something new (postfix `[`, infix `..`).
@@ -460,21 +496,3 @@ uiChild       = uiElement | binding | setRule
                    errors if an assert is built outside a test.
    test            `test` / `assert` are reserved words; a test name cannot be interpolated.
 *)
-
-
-(* ============================================================================
-   8. NOT IN THE GRAMMAR YET
-   ============================================================================ *)
-(*
-   bench       `kurac bench` and Jit::RunBenchmarks exist, but there is no `bench` keyword
-               in token.h and no parser rule. Add a benchBlock here when the syntax lands.
-   pub         `pub` (what a Kura-file import shares) is not in the keyword list: everything a module
-               declares can be reached as `alias.name` from the file that imports it.
-   Parsed but not yet built into Expr IR (ExprBuilder reports "valid v1 syntax but the
-   Expr IR has no node for it yet"): ranges outside patterns, slices, `...rest` and type
-   names in a destructuring `let`, `...rest` in a record pattern, spacer children.
-   Tuples (types, literals, patterns) have Expr nodes; whether every form above (spreads in
-   a tuple literal, `...` in a tuple pattern, destructuring parameters) is built is decided by
-   ExprBuilder, not by this file: check tests/backend before relying on it.
-*)
-

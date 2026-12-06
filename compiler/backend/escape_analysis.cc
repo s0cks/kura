@@ -47,10 +47,14 @@ class Analyzer {
   static auto MayHoldAllocation(Definition* defn) -> bool {
     if (defn == nullptr)
       return false;
+
     const auto type = defn->GetCompileType();
     if (type == nullptr)
       return true;
-    switch (type->GetKind()) {
+
+    CompileType* target = type;
+  check:
+    switch (target->GetKind()) {
       case CompileType::kNever:
       case CompileType::kNone:
       case CompileType::kBool:
@@ -69,6 +73,9 @@ class Analyzer {
       case CompileType::kFr:
       case CompileType::kHandle:
         return false;
+      case CompileType::kDistinct:
+        target = target->GetUnderlying();
+        goto check;
       default:
         return true;
     }

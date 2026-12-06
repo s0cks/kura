@@ -33,6 +33,7 @@ class CompileType {
     kUnion,
     kHandle,
     kTuple,
+    kDistinct,
 
 #define DEFINE_KIND(Name) k##Name,
     FOR_EACH_COLOR_MODEL(DEFINE_KIND)
@@ -55,6 +56,7 @@ class CompileType {
   std::vector<CompileType*> params_{};   // Function
   CompileType* result_ = nullptr;        // Function
   std::vector<CompileType*> members_{};  // Union, sorted, flattened
+  CompileType* underlying_ = nullptr;
 
   explicit CompileType(const Kind kind) :
     kind_(kind) {}
@@ -79,6 +81,7 @@ class CompileType {
   }
   DEFINE_KIND_CHECK(Any)
   DEFINE_KIND_CHECK(Never)
+  DEFINE_KIND_CHECK(Distinct);
   DEFINE_KIND_CHECK(None)
   DEFINE_KIND_CHECK(Bool)
   DEFINE_KIND_CHECK(Int)
@@ -170,6 +173,14 @@ class CompileType {
     }
   }
 
+  auto GetUnderlying() const -> CompileType* {
+    return underlying_;
+  }
+
+  void SetUnderlying(CompileType* rhs) {
+    underlying_ = rhs;
+  }
+
   // Can a value of type `from` be used where `to` is expected?
   static auto IsAssignable(CompileType* from, CompileType* to) -> bool;
 
@@ -186,6 +197,7 @@ class CompileType {
   static auto Number() -> CompileType*;
   static auto String() -> CompileType*;
   static auto Tuple(const std::vector<CompileType*> elements) -> CompileType*;
+  static auto Distinct(const std::string name, CompileType* underlying) -> CompileType*;
 
 #define DEFINE_NEW(Name) static auto Name() -> CompileType*;
   FOR_EACH_COLOR_MODEL(DEFINE_NEW)

@@ -48,7 +48,8 @@ namespace kura::syntax {
   V(StaticRequires, "static-requires") \
   V(StaticEnsures, "static-ensures")   \
   V(Concept, "concept")                \
-  V(Law, "law")
+  V(Law, "law")                        \
+  V(Distinct, "distinct")
 
 #define FOR_EACH_PUNCTUATION_TOKEN(V) \
   V(BinMinus, "-")                    \

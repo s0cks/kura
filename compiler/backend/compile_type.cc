@@ -18,6 +18,9 @@ auto CompileType::Intern(CompileType* proto) -> CompileType* {
     case kAny:
       ss << "Any";
       break;
+    case kDistinct:
+      ss << proto->name_;
+      break;
     case kNever:
       ss << "Never";
       break;
@@ -170,6 +173,13 @@ auto CompileType::Tuple(std::vector<CompileType*> elements) -> CompileType* {
   return Intern(type);
 }
 
+auto CompileType::Distinct(const std::string name, CompileType* underlying) -> CompileType* {
+  const auto new_type = new CompileType(kDistinct);
+  new_type->name_ = name;
+  new_type->underlying_ = underlying;
+  return Intern(new_type);
+}
+
 auto CompileType::Handle(const std::string& name) -> CompileType* {
   const auto type = new CompileType(kHandle);
   type->name_ = name;
@@ -299,6 +309,10 @@ auto CompileType::IsAssignable(CompileType* from, CompileType* to) -> bool {
   switch (to->kind_) {
     case kNumber:
       return from->IsNumeric();
+    case kDistinct:
+      if ((from->IsDistinct() && from->name_ == to->name_) || to->IsAny())
+        return true;
+      return false;
     case kSeq:
       return from->IsSeq() && IsAssignable(from->element_, to->element_);
     case kTuple: {

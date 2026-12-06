@@ -1,13 +1,18 @@
+
 // {.should-panic}
 // ```kura
 // let v = test-if(0)
 // ```
-// 
+//
 // ```kura
 // let v = test-if(2)
 // assert(v == 4)
 // ```
-fn test-if(x: Int): Int => {
-  if x > 1 { None } else { panic("fail") }
+fn test-if(x: Int): Int? => {
+  if x > 1 {
+    None
+  } else {
+    panic("fail")
+  }
   x * 2
 }

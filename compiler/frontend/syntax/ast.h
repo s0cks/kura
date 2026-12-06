@@ -371,10 +371,13 @@ struct TypeDecl : Node {
   Name name{};
   std::vector<Name> type_params{};
   Node* type = nullptr;
+  bool is_distinct = false;
+  Node* predicate = nullptr;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
     detail::Visit(fn, type);
+    detail::Visit(fn, predicate);
   }
 };
 
@@ -382,6 +385,7 @@ struct TypeDecl : Node {
 //
 // A body written without braces may start with any number of `set` rules and
 // ends with one expression; a `let` needs a braced body.
+// TODO(@s0cks): need pub fn support
 struct FnDecl : Node {
   DEFINE_DECL_NODE(FnDecl);
   std::vector<Node*> directives{};

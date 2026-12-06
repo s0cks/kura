@@ -1904,6 +1904,7 @@ class CastInstr : public TemplateDefinition<1> {
  private:
   TypeId from_;
   TypeId to_;
+  std::string target_name_{};
 
  public:
   CastInstr(TypeId from, TypeId to, Value* value) :
@@ -1928,6 +1929,18 @@ class CastInstr : public TemplateDefinition<1> {
     to_ = rhs;
   }
 
+  auto HasTargetName() const -> bool {
+    return !target_name_.empty();
+  }
+
+  auto GetTargetName() const -> const std::string& {
+    return target_name_;
+  }
+
+  void SetTargetName(std::string rhs) {
+    target_name_ = std::move(rhs);
+  }
+
   HAS_NAMED_INPUT(Value, 0);
   DECLARE_INSTRUCTION_TYPE(Cast);
 
@@ -1936,7 +1949,6 @@ class CastInstr : public TemplateDefinition<1> {
     return new CastInstr(from, to, rhs);
   }
 };
-
 class NewTupleInstr : public New {
  private:
   std::vector<bool> spreads_{};

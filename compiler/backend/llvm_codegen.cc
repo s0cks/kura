@@ -52,7 +52,9 @@ namespace {
 enum class Rep { kInt, kFloat, kBool, kNone, kPtr, kTagged, kVec, kColor };
 
 auto RepOf(CompileType* type) -> Rep {
-  switch (type->GetKind()) {
+  CompileType* target = type;
+check:
+  switch (target->GetKind()) {
     case CompileType::kInt:
     case CompileType::kHandle:
       return Rep::kInt;
@@ -81,6 +83,9 @@ auto RepOf(CompileType* type) -> Rep {
     case CompileType::kVec3:
     case CompileType::kRect:
       return Rep::kVec;
+    case CompileType::kDistinct:
+      target = target->GetUnderlying();
+      goto check;
     default:
       return Rep::kTagged;
   }
@@ -99,7 +104,9 @@ auto LanesOf(CompileType* type) -> unsigned {
 }
 
 auto TagOf(CompileType* type) -> uint64_t {
-  switch (type->GetKind()) {
+  CompileType* target = type;
+check:
+  switch (target->GetKind()) {
     case CompileType::kInt:
       return rt::kTagInt;
 #define DEFINE_CASE(Name) case CompileType::k##Name:
@@ -130,6 +137,9 @@ auto TagOf(CompileType* type) -> uint64_t {
       return rt::kTagFunction;
     case CompileType::kHandle:
       return rt::kTagHandle;
+    case CompileType::kDistinct:
+      target = target->GetUnderlying();
+      goto check;
     default:
       return rt::kTagNone;
   }
@@ -586,7 +596,7 @@ class Generator {
 
   LOWER_FN(Cast) {
     Value* src = instr->GetValue();
-    CompileType* src_ty = Type(src);
+    CompileType* src_ty = Type(src)->IsDistinct() ? Type(src)->GetUnderlying() : Type(src);
     llvm::Value* val = Val(src);
     const TypeId to = instr->GetToType();
 
