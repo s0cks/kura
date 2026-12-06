@@ -82,6 +82,24 @@ struct Parts {
 
 #define LOWER_FN(Name) auto DocumentBuilder::Lower##Name(const syntax::Name& rhs)->NodePtr
 
+LOWER_FN(LawDecl) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(ConceptDecl) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(IntersectionType) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
 LOWER_FN(Cast) {
   Parts parts{};
   parts.push_back(rhs.target.text);

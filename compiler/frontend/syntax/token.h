@@ -46,7 +46,9 @@ namespace kura::syntax {
   V(Ensures, "ensures")                \
   V(Implies, "implies")                \
   V(StaticRequires, "static-requires") \
-  V(StaticEnsures, "static-ensures")
+  V(StaticEnsures, "static-ensures")   \
+  V(Concept, "concept")                \
+  V(Law, "law")
 
 #define FOR_EACH_PUNCTUATION_TOKEN(V) \
   V(BinMinus, "-")                    \
@@ -90,7 +92,8 @@ namespace kura::syntax {
   V(RBrace,   "}")                    \
   V(LBrack,   "[")                    \
   V(RBrack,   "]")                    \
-  V(TODO, "???")
+  V(TODO, "???")                      \
+  V(Amp, "&")
 
 #define FOR_EACH_VALUE_TOKEN(V)     \
   V(PxLit,      "<px>")             \

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdarg>
 
 #include "compiler/frontend/syntax/lexer.h"
 #include "frontend/syntax/ast.h"
@@ -23,15 +24,7 @@ static inline auto GetNodeDoc(Node* rhs) -> DocComment* {
   if (auto* n = rhs->As<Name>()) \
     return &n->doc;
 
-  DEFINE_CASE(Module);
-  DEFINE_CASE(TypeDecl);
-  DEFINE_CASE(BenchmarkDecl);
-  DEFINE_CASE(TestDecl);
-  DEFINE_CASE(FnDecl);
-  DEFINE_CASE(ExternDecl);
-  DEFINE_CASE(Binding);
-  DEFINE_CASE(UseDecl);
-  DEFINE_CASE(MountDecl);
+  FOR_EACH_DECL_NODE(DEFINE_CASE)
 #undef DEFINE_CASE
   return nullptr;
 }
@@ -216,8 +209,8 @@ const auto kExpressionStart = K::Set({
 });
 
 // Where parsing of a top level item can safely start again.
-const auto kItemStart = K::Set({K::kLet, K::kMount, K::kTest, K::kBenchmark, K::kFn, K::kType, K::kUse, K::kExtern,
-                                K::kDirective, K::kStaticAssert});
+const auto kItemStart = K::Set({K::kConcept, K::kLet, K::kMount, K::kTest, K::kBenchmark, K::kFn, K::kType, K::kUse,
+                                K::kExtern, K::kDirective, K::kStaticAssert});
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
 const auto kPatternStart =
@@ -603,8 +596,8 @@ class TreeBuilder {
   // middle of something else means the something else was never finished.
   auto AtItemKeyword() const -> bool {
     const auto kind = PeekKind();
-    if (kind != K::kFn && kind != K::kType && kind != K::kUse && kind != K::kMount && kind != K::kExtern &&
-        kind != K::kTest)
+    if (kind != K::kFn && kind != K::kConcept && kind != K::kType && kind != K::kUse && kind != K::kMount &&
+        kind != K::kExtern && kind != K::kTest)
       return false;
 
     return !(index_ > 0 && tokens_[index_ - 1].kind == K::kDot);
@@ -875,6 +868,99 @@ class TreeBuilder {
     return directive;
   }
 
+  auto ParseIntersectionType() -> Node* {
+    const auto begin = Here();
+    auto* first = ParseTypeMember();
+    if (!Is(K::kAmp))
+      return first;
+    auto* inter = New<IntersectionType>(begin);
+    inter->members.push_back(first);
+    while (Accept(K::kAmp))
+      inter->members.push_back(ParseTypeMember());
+    inter->span = SpanFrom(begin);
+    return inter;
+  }
+
+  auto ParseConceptDecl(std::vector<Node*> directives) -> Node* {
+    const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
+    auto* decl = ConceptDecl::New(Span(begin, begin));
+    decl->directives = std::move(directives);
+    Next();  // `concept`
+    if (Is(K::kUpperIdent)) {
+      const auto name = Next();
+      decl->name = MakeName(name.span, Text(name.span));
+    } else {
+      ExpectedHere("a capitalized concept name");
+      decl->name = MissingName();
+    }
+
+    if (Is(K::kLt)) {
+      const auto open = Next();
+      while (true) {
+        if (Is(K::kUpperIdent)) {
+          const auto param = Next();
+          decl->type_params.push_back(MakeName(param.span, Text(param.span)));
+        } else {
+          ExpectedHere("a capitalized type parameter name");
+          break;
+        }
+
+        if (!Accept(K::kComma))
+          break;
+      }
+
+      ExpectClosing(K::kGt, open.span);
+    }
+
+    if (Accept(K::kAssign)) {
+      decl->alias_type = ParseTypeExpr();
+      decl->span = SpanFrom(begin);
+      return decl;
+    }
+
+    if (Accept(K::kColon))
+      decl->bounds.push_back(ParseIntersectionType());
+
+    const auto open = Peek();
+    if (!Expect(K::kLBrace)) {
+      decl->span = SpanFrom(begin);
+      return decl;
+    }
+
+    while (!Is(K::kRBrace) && !AtEof() && !AtItemKeyword()) {
+      if (Is(K::kLaw)) {
+        const auto law_begin = Here();
+        Next();  // `law`
+        auto* law = New<LawDecl>(law_begin);
+        law->name = ParseName("a law name");
+        if (Is(K::kLParen)) {
+          const auto p_open = Next();
+          ParseParams(law->params, p_open.span, nullptr);
+        }
+
+        Expect(K::kFatArrow);
+        law->body = ParseExpression();
+        law->span = SpanFrom(law_begin);
+        decl->members.push_back(law);
+        Accept(K::kComma);
+        continue;
+      }
+
+      const auto field_begin = Here();
+      auto* field = Field::New(Span(field_begin, field_begin));
+      field->name = ParseName("a concept method name");
+      Expect(K::kColon);
+      field->type = ParseTypeExpr();
+      field->span = SpanFrom(field_begin);
+      decl->members.push_back(field);
+      Accept(K::kComma);
+    }
+
+    ExpectClosing(K::kRBrace, open.span);
+    decl->span = SpanFrom(begin);
+    return decl;
+  }
+
   auto ParseDirectives() -> std::vector<Node*> {
     std::vector<Node*> directives{};
     while (Is(K::kDirective))
@@ -1058,13 +1144,13 @@ class TreeBuilder {
 
   auto ParseTypeExpr() -> Node* {
     const auto begin = Here();
-    auto* first = ParseTypeMember();
+    auto* first = ParseIntersectionType();
     if (!Is(K::kBar))
       return first;
     auto* type = New<UnionType>(begin);
     type->members.push_back(first);
     while (Accept(K::kBar))
-      type->members.push_back(ParseTypeMember());
+      type->members.push_back(ParseIntersectionType());
     type->span = SpanFrom(begin);
     return type;
   }
@@ -1292,51 +1378,28 @@ class TreeBuilder {
   // are looser than all of these and live in ParseExpression.
   static auto GetBinaryInfo(const Token::Kind kind, BinaryInfo* info) -> bool {
     switch (kind) {
-      case K::kQQ:
-        *info = {Binary::kCoalesce, 3, true};
-        return true;
-      case K::kOr:
-        *info = {Binary::kOr, 4};
-        return true;
-      case K::kAnd:
-        *info = {Binary::kAnd, 5};
-        return true;
-      case K::kEq:
-        *info = {Binary::kEq, 7};
-        return true;
-      case K::kNeq:
-        *info = {Binary::kNeq, 7};
-        return true;
-      case K::kLt:
-        *info = {Binary::kLt, 8};
-        return true;
-      case K::kLe:
-        *info = {Binary::kLe, 8};
-        return true;
-      case K::kGt:
-        *info = {Binary::kGt, 8};
-        return true;
-      case K::kGe:
-        *info = {Binary::kGe, 8};
-        return true;
-      case K::kPlus:
-        *info = {Binary::kAdd, 9};
-        return true;
-      case K::kBinMinus:
-        *info = {Binary::kSub, 9};
-        return true;
-      case K::kStar:
-        *info = {Binary::kMul, 10};
-        return true;
-      case K::kSlash:
-        *info = {Binary::kDiv, 10};
-        return true;
-      case K::kPercent:
-        *info = {Binary::kMod, 10};
-        return true;
-      case K::kImplies:
-        *info = {Binary::kImplies, 4, true};
-        return true;
+#define DEFINE_CASE(Token, Op, Precedence, ...)                      \
+  case K::k##Token:                                                  \
+    *info = {Binary::k##Op, (Precedence)__VA_OPT__(, ) __VA_ARGS__}; \
+    return true;
+
+      DEFINE_CASE(QQ, Coalesce, 3, true);
+      DEFINE_CASE(Or, Or, 4);
+      DEFINE_CASE(Implies, Implies, 4, true);
+      DEFINE_CASE(And, And, 5);
+      DEFINE_CASE(Eq, Eq, 7);
+      DEFINE_CASE(Neq, Neq, 7);
+      DEFINE_CASE(Lt, Lt, 8);
+      DEFINE_CASE(Le, Le, 8);
+      DEFINE_CASE(Gt, Gt, 8);
+      DEFINE_CASE(Ge, Ge, 8);
+      DEFINE_CASE(Plus, Add, 9);
+      DEFINE_CASE(BinMinus, Sub, 9);
+      DEFINE_CASE(Star, Mul, 10);
+      DEFINE_CASE(Slash, Div, 10);
+      DEFINE_CASE(Percent, Mod, 10);
+      DEFINE_CASE(Amp, Intersect, 11);
+#undef DEFINE_CASE
       default:
         return false;
     }
@@ -1909,12 +1972,20 @@ class TreeBuilder {
     binding->is_let = Is(K::kLet);
     if (binding->is_let)
       Next();
-    if (binding->is_let && Is(K::kLBrace))
+
+    bool is_upper = false;
+    if (binding->is_let && Is(K::kLBrace)) {
       binding->pattern = ParseRecordPattern(Here(), false, Name{});
-    else if (binding->is_let && Is(K::kLParen))
+    } else if (binding->is_let && Is(K::kLParen)) {
       binding->pattern = ParseTuplePattern(Here());
-    else
+    } else if (binding->is_let && Is(K::kUpperIdent)) {
+      is_upper = true;
+      const auto tok = Next();
+      binding->name = MakeName(tok.span, Text(tok.span));
+    } else {
       binding->name = ParseName("a name");
+    }
+
     if (binding->is_let && Accept(K::kColon))
       binding->annotation = ParseTypeExpr();
     if (!Expect(K::kAssign)) {
@@ -1922,6 +1993,19 @@ class TreeBuilder {
     } else {
       binding->value = ParseExpression();
     }
+
+    if (is_upper && binding->annotation == nullptr) {
+      const auto* bin = binding->value ? binding->value->As<Binary>() : nullptr;
+      const bool is_witness_intersect = (bin != nullptr && bin->op == Binary::kIntersect);
+      if (!is_witness_intersect) {
+        Report(DiagnosticCodes::kUnexpectedToken, binding->name.span,
+               "capitalized names are only allowed for concept witnesses", "names start with a lowercase letter")
+            .WithHelp("use lowercase `" + ToKebabCase(binding->name.text) +
+                      "` for regular variables, or add a concept annotation like `let " + binding->name.text +
+                      ": MyConcept<T> = ...`");
+      }
+    }
+
     binding->span = SpanFrom(begin);
     return binding;
   }
@@ -2735,6 +2819,10 @@ class TreeBuilder {
         param->type = ParseTypeExpr();
       else
         param->type = NewMissing();
+
+      if (Accept(K::kAssign))
+        param->default_value = ParseExpression();
+
       param->span = SpanFrom(begin);
       params.push_back(param);
       if (Accept(K::kComma))
@@ -2828,6 +2916,22 @@ class TreeBuilder {
           .Style(DiagnosticCodes::kFnNameNotKebabCase, decl->name.span,
                  std::format("function name `{}` should be kebab-case", decl->name.text), "this function")
           .WithHelp(std::format("did you mean `{}`?", ToKebabCase(decl->name.text)));
+    }
+
+    if (Is(K::kLt)) {
+      const auto open = Next();
+      while (true) {
+        if (Is(K::kUpperIdent)) {
+          const auto param = Next();
+          decl->type_params.push_back(MakeName(param.span, Text(param.span)));
+        } else {
+          ExpectedHere("a capitalized type parameter name");
+          break;
+        }
+        if (!Accept(K::kComma))
+          break;
+      }
+      ExpectClosing(K::kGt, open.span);
     }
 
     if (Is(K::kLParen)) {
@@ -2990,6 +3094,8 @@ class TreeBuilder {
         return ParseMountDecl(std::move(directives));
       case K::kLet:
         return ParseBinding(std::move(directives));
+      case K::kConcept:
+        return ParseConceptDecl(std::move(directives));
       case K::kStaticAssert:
         if (directives.empty())
           return ParseStaticAssert();

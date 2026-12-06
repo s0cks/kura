@@ -22,21 +22,25 @@ namespace kura::syntax {
 // broken places) out of a file that doesn't compile.
 //
 // clang-format off
+#define FOR_EACH_DECL_NODE(V) \
+  V(Module)                   \
+  V(Binding)                  \
+  V(TypeDecl)                 \
+  V(TestDecl)                 \
+  V(BenchmarkDecl)            \
+  V(FnDecl)                   \
+  V(ExternDecl)               \
+  V(UseDecl)                  \
+  V(ConceptDecl)              \
+  V(MountDecl)
+
 #define FOR_EACH_NODE(V) \
+  FOR_EACH_DECL_NODE(V)  \
   V(Error)               \
-  V(Module)              \
   V(Directive)           \
   V(Arg)                 \
   V(Param)               \
   V(Field)               \
-  V(TypeDecl)            \
-  V(TestDecl)            \
-  V(BenchmarkDecl)       \
-  V(FnDecl)              \
-  V(ExternDecl)          \
-  V(UseDecl)             \
-  V(MountDecl)           \
-  V(Binding)             \
   V(NamedType)           \
   V(VariantType)         \
   V(QualifiedType)       \
@@ -44,6 +48,7 @@ namespace kura::syntax {
   V(RecordType)          \
   V(FunctionType)        \
   V(UnionType)           \
+  V(IntersectionType)    \
   V(NumberLit)           \
   V(StringLit)           \
   V(BoolLit)             \
@@ -94,7 +99,8 @@ namespace kura::syntax {
   V(RangePattern)        \
   V(DocComment)          \
   V(Requires)            \
-  V(Ensures)
+  V(Ensures)             \
+  V(LawDecl)
 // clang-format on
 
 class Node;
@@ -328,9 +334,12 @@ struct Param : Node {
   Name name{};
   Node* type = nullptr;
   Node* pattern = nullptr;
+  Node* default_value = nullptr;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, type);
+    detail::Visit(fn, pattern);
+    detail::Visit(fn, default_value);
   }
 };
 
@@ -382,6 +391,7 @@ struct FnDecl : Node {
   std::vector<Node*> set_rules{};  // SetRule, before an unbraced body
   std::vector<ContractClause*> contracts{};
   Node* body = nullptr;
+  std::vector<Name> type_params{};
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
@@ -603,6 +613,15 @@ struct FunctionType : Node {
 // `A | B | C`, only built for two or more members
 struct UnionType : Node {
   DEFINE_NODE(UnionType)
+  std::vector<Node*> members{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, members);
+  }
+};
+
+struct IntersectionType : Node {
+  DEFINE_NODE(IntersectionType);
   std::vector<Node*> members{};
 
   void ForEachChild(const NodeFn& fn) const override {
@@ -919,6 +938,7 @@ struct Binary : Node {
     kCompose,
     kComposeBack,
     kImplies,
+    kIntersect,
   };
   DEFINE_NODE(Binary)
   Op op = kAdd;
@@ -1134,7 +1154,38 @@ struct RangePattern : Node {
   }
 };
 
+struct LawDecl : Node {
+  DEFINE_NODE(LawDecl);
+  bool is_static = false;
+  Name name{};
+  std::vector<Node*> params{};
+  Node* body = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, params);
+    detail::Visit(fn, body);
+  }
+};
+
+struct ConceptDecl : Node {
+  DEFINE_DECL_NODE(ConceptDecl);
+  Name name{};
+  std::vector<Node*> directives{};
+  std::vector<Name> type_params{};
+  std::vector<Node*> bounds{};
+  std::vector<Node*> members{};
+  Node* alias_type = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, directives);
+    detail::VisitAll(fn, bounds);
+    detail::VisitAll(fn, members);
+    detail::Visit(fn, alias_type);
+  }
+};
+
 #undef DEFINE_NODE
+#undef DEFINE_DECL_NODE
 
 inline auto Node::GetKindName() const -> const char* {
   switch (kind_) {

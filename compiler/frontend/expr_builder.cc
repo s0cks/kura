@@ -12,6 +12,7 @@
 #include "color.h"
 #include "frontend/expr.h"
 #include "frontend/module/module.h"
+#include "frontend/syntax/source.h"
 #include "function.h"
 #include "math_op.h"
 #include "module.h"
@@ -22,6 +23,216 @@ using syntax::Node;
 
 static inline auto IsCastTargetName(std::string_view name) -> bool {
   return name == "String" || name == "Int" || name == "Float" || name == "Bool";
+}
+
+static auto PascalToKebab(std::string_view name) -> std::string {
+  std::string out;
+  for (size_t i = 0; i < name.size(); ++i) {
+    const unsigned char c = static_cast<unsigned char>(name[i]);
+    if (std::isupper(c)) {
+      if (i > 0 && std::islower(static_cast<unsigned char>(name[i - 1])))
+        out.push_back('-');
+
+      out.push_back(static_cast<char>(std::tolower(c)));
+    } else {
+      out.push_back(static_cast<char>(c));
+    }
+  }
+
+  return out;
+}
+
+auto ExprBuilder::IsConceptTypeNode(const syntax::Node* type_node) const -> bool {
+  if (!type_node)
+    return false;
+
+  if (const auto* named = type_node->As<syntax::NamedType>())
+    return concepts_.contains(named->name.text);
+
+  if (const auto* inter = type_node->As<syntax::IntersectionType>()) {
+    return std::all_of(inter->members.begin(), inter->members.end(), [&](const syntax::Node* m) {
+      return IsConceptTypeNode(m);
+    });
+  }
+
+  return false;
+}
+
+auto ExprBuilder::ResolveConceptMethods(const syntax::Node* type_node,
+                                        std::vector<std::pair<std::string, const syntax::Node*>>& out,
+                                        std::vector<const syntax::LawDecl*>& out_laws) -> bool {
+  if (!type_node)
+    return false;
+
+  if (const auto* named = type_node->As<syntax::NamedType>()) {
+    const auto it = concepts_.find(named->name.text);
+    if (it == concepts_.end())
+      return false;
+
+    for (const auto& m : it->second.methods)
+      out.push_back(m);
+
+    for (const auto* law : it->second.laws)
+      out_laws.push_back(law);
+
+    return true;
+  }
+
+  if (const auto* inter = type_node->As<syntax::IntersectionType>()) {
+    for (const auto* m : inter->members) {
+      if (!ResolveConceptMethods(m, out, out_laws))
+        return false;
+    }
+
+    return true;
+  }
+
+  return false;
+}
+
+void ExprBuilder::BuildConceptDecl(const syntax::ConceptDecl* decl) {
+  Concept c{};
+  c.name = decl->name.text;
+  for (const auto& tp : decl->type_params)
+    c.type_params.push_back(tp.text);
+
+  // Flatten inherited bounds (`concept Ord<T>: Eq<T> { ... }`)
+  for (const auto* bound : decl->bounds) {
+    if (!ResolveConceptMethods(bound, c.methods, c.laws))
+      Error(bound, "unknown concept in bound");
+  }
+
+  if (decl->alias_type != nullptr) {
+    // Either `concept Hashable<T> = Eq<T> & Hash<T>` OR `concept Eq<T> = (T, T) => Bool`
+    if (IsConceptTypeNode(decl->alias_type)) {
+      ResolveConceptMethods(decl->alias_type, c.methods, c.laws);
+    } else if (decl->alias_type->Is<syntax::FunctionType>()) {
+      c.methods.emplace_back(PascalToKebab(c.name), decl->alias_type);
+    } else {
+      Error(decl->alias_type, "concept alias must be a function type `(A) => B` or a concept intersection `A & B`");
+    }
+  } else {
+    for (const auto* member : decl->members) {
+      if (const auto* field = member->As<syntax::Field>()) {
+        c.methods.emplace_back(field->name.text, field->type);
+      } else if (const auto* law = member->As<syntax::LawDecl>()) {
+        c.laws.push_back(law);
+      }
+    }
+  }
+
+  if (concepts_.contains(c.name))
+    Error(decl, "concept '" + c.name + "' is already defined");
+
+  concepts_[c.name] = std::move(c);
+}
+
+auto ExprBuilder::LiftWitnessCallable(const syntax::Node* expr_node, const std::string& hint_name) -> Function* {
+  // Case 1: Reference to an existing top-level function (`compare: compare-user-age`)
+  if (const auto* ref = expr_node->As<syntax::VarRef>()) {
+    const auto qname = Qualify(ref->name.text);
+    if (const auto* local = module_scope_->GetLocal(qname)) {
+      if (function_names_.contains(qname)) {
+        // Look up the Function* in module_->functions
+        for (auto* fn : module_->functions) {
+          if (fn->GetName()->GetData() == qname)
+            return fn;
+        }
+      }
+    }
+
+    Error(expr_node, "'" + ref->name.text + "' in witness must be a compile-time function or non-capturing lambda");
+  }
+
+  // Case 2: Non-capturing lambda (`(a, b) => compare-int(a.age, b.age)`) -> lift to static Function*
+  if (const auto* lam = expr_node->As<syntax::Lambda>()) {
+    const auto lifted_name = "%witness." + hint_name + "." + std::to_string(witness_lift_count_++);
+    auto* fn = Function::New(lifted_name);
+    if (!module_scope_->CreateLocal(lifted_name))
+      Error(expr_node, "failed to declare lifted witness function '" + lifted_name + "'");
+
+    function_names_.insert(lifted_name);
+
+    LocalsScope fn_scope(GetOwner());
+    Function::ParameterList params{};
+    for (size_t i = 0; i < lam->params.size(); ++i) {
+      auto* p_local = CreateLocal(lam->params[i].span, lam->params[i].text);
+      params.push_back({p_local, new NamedTypeExpr("Any")});
+    }
+
+    fn->SetParameters(std::move(params));
+    fn->SetReturnType(new NamedTypeExpr("Any"));
+    fn->SetBody(BuildSeq(lam->body));
+    module_->AddFunction(fn);
+    return fn;
+  }
+
+  Error(expr_node, "witness entry must be a function name or a lambda");
+}
+
+auto ExprBuilder::EvalComptimeWitness(const syntax::Node* expr_node, const syntax::Node* expected_type,
+                                      const std::string& hint_name) -> Witness {
+  // 1. Named witness identifier (`UserByAge`, `UserEq`)
+  if (const auto* ref = expr_node->As<syntax::VariantRef>()) {
+    const auto it = witnesses_.find(ref->name.text);
+    if (it == witnesses_.end())
+      Error(expr_node, "undefined witness '" + ref->name.text + "'");
+    return it->second;
+  }
+
+  if (const auto* ref = expr_node->As<syntax::VarRef>()) {
+    const auto it = witnesses_.find(ref->name.text);
+    if (it != witnesses_.end())
+      return it->second;
+  }
+
+  // 2. Witness intersection (`UserEq & UserHash`)
+  if (const auto* bin = expr_node->As<syntax::Binary>(); bin && bin->op == syntax::Binary::kIntersect) {
+    Witness lhs = EvalComptimeWitness(bin->lhs, nullptr, hint_name + ".lhs");
+    Witness rhs = EvalComptimeWitness(bin->rhs, nullptr, hint_name + ".rhs");
+    Witness merged{.name = lhs.name + "_" + rhs.name, .methods = lhs.methods};
+    for (const auto& [m_name, fn_ptr] : rhs.methods) {
+      if (const auto existing = merged.methods.find(m_name); existing != merged.methods.end()) {
+        if (existing->second != fn_ptr)
+          Error(expr_node, "conflicting implementation for method '" + m_name + "' in witness intersection");
+      } else {
+        merged.methods[m_name] = fn_ptr;
+      }
+    }
+
+    return merged;
+  }
+
+  // 3. Record literal (`{ compare: ..., ...Base }`)
+  if (const auto* rec = expr_node->As<syntax::RecordLit>()) {
+    Witness w{.name = hint_name};
+    for (const auto* entry_node : rec->entries) {
+      const auto* entry = entry_node->As<syntax::Arg>();
+      if (entry->form == syntax::Arg::kSpread) {
+        Witness base = EvalComptimeWitness(entry->value, nullptr, hint_name + ".base");
+        for (const auto& [k, v] : base.methods)
+          w.methods[k] = v;
+      } else if (entry->form == syntax::Arg::kNamed || entry->form == syntax::Arg::kPun) {
+        w.methods[entry->name.text] = LiftWitnessCallable(entry->value, hint_name + "." + entry->name.text);
+      }
+    }
+
+    return w;
+  }
+
+  // 4. Single-method concept shorthand (`let UserEq: Eq<User> = (a, b) => ...` or inline lambda at call site)
+  if (expected_type != nullptr) {
+    std::vector<std::pair<std::string, const syntax::Node*>> expected_methods{};
+    std::vector<const syntax::LawDecl*> expected_laws{};
+    if (ResolveConceptMethods(expected_type, expected_methods, expected_laws) && expected_methods.size() == 1) {
+      const auto& method_name = expected_methods[0].first;
+      Witness w{.name = hint_name};
+      w.methods[method_name] = LiftWitnessCallable(expr_node, hint_name + "." + method_name);
+      return w;
+    }
+  }
+
+  Error(expr_node, "expected a compile-time concept witness");
 }
 
 // ╭────────╮
@@ -356,6 +567,235 @@ auto ExprBuilder::BuildModule() -> Module* {
   return m;
 }
 
+auto ExprBuilder::HasConceptParamsOrGenerics(const syntax::FnDecl* fn) -> bool {
+  if (!fn->type_params.empty())
+    return true;
+
+  for (const auto* param_node : fn->params) {
+    if (const auto* param = param_node->As<syntax::Param>();
+        param && (IsConceptTypeNode(param->type) || param->default_value))
+      return true;
+  }
+
+  return false;
+}
+
+auto ExprBuilder::SpecializeGenericCall(const syntax::Node* call_site, const std::string& qname,
+                                        const std::vector<syntax::Node*>& raw_args, Expr* first_piped_arg) -> Expr* {
+  const auto& spec = generic_functions_.at(qname);
+  const auto* fn = spec.decl;
+  size_t min_required = fn->params.size();
+  while (min_required > 0) {
+    const auto* p = fn->params[min_required - 1]->As<syntax::Param>();
+    if (!p || p->default_value == nullptr)
+      break;
+    --min_required;
+  }
+
+  const size_t total_passed = raw_args.size() + (first_piped_arg != nullptr ? 1 : 0);
+  if (total_passed < min_required || total_passed > fn->params.size()) {
+    Error(call_site, "function '" + fn->name.text + "' expects " +
+                         (min_required == fn->params.size()
+                              ? std::to_string(fn->params.size())
+                              : std::to_string(min_required) + ".." + std::to_string(fn->params.size())) +
+                         " argument(s), got " + std::to_string(total_passed));
+  }
+
+  ExprList runtime_args{};
+  std::vector<std::pair<size_t, Witness>> bound_witnesses{};
+  std::string mangled = qname + "$spec";
+
+  for (size_t i = 0; i < fn->params.size(); ++i) {
+    const auto* param = fn->params[i]->As<syntax::Param>();
+    const bool is_concept = param && IsConceptTypeNode(param->type);
+
+    const size_t raw_idx = first_piped_arg != nullptr ? i - 1 : i;
+    const bool is_omitted_first_pipe = (i == 0 && first_piped_arg != nullptr);
+
+    if (is_concept) {
+      if (is_omitted_first_pipe)
+        Error(call_site, "cannot pipe a runtime value into a compile-time concept parameter");
+
+      const syntax::Node* arg_node = (raw_idx < raw_args.size()) ? raw_args[raw_idx] : param->default_value;
+      if (!arg_node)
+        Error(call_site, "missing required concept witness argument for parameter " + std::to_string(i + 1));
+
+      Witness w = EvalComptimeWitness(arg_node, param->type, fn->name.text + "." + std::to_string(i));
+      mangled += "." + w.name;
+      bound_witnesses.emplace_back(i, std::move(w));
+    } else {
+      if (i == 0 && first_piped_arg != nullptr) {
+        runtime_args.push_back(first_piped_arg);
+      } else {
+        runtime_args.push_back(Build(raw_args[first_piped_arg != nullptr ? i - 1 : i]));
+      }
+    }
+  }
+
+  // 2. Specialize on demand if not already cached
+  auto it = specializations_.find(mangled);
+  if (it == specializations_.end()) {
+    auto* spec_fn = Function::New(mangled);
+    if (!module_scope_->CreateLocal(mangled))
+      Error(call_site, "failed to declare specialized function '" + mangled + "'");
+    function_names_.insert(mangled);
+    specializations_[mangled] = spec_fn;
+
+    LocalsScope func_scope(GetOwner());
+    Function::ParameterList parameters{};
+    std::vector<std::pair<const syntax::Node*, std::string>> param_patterns{};
+
+    const auto saved_type_params = active_type_params_;
+    for (const auto& tp : fn->type_params)
+      active_type_params_.insert(tp.text);
+
+    // Build ONLY runtime parameters (concept parameters are completely elided!)
+    for (size_t i = 0; i < fn->params.size(); ++i) {
+      const auto* param = fn->params[i]->As<syntax::Param>();
+      if (param && IsConceptTypeNode(param->type))
+        continue;
+
+      // Replace generic type params (`T`) with `Any` in the lowered TypeExpr
+      TypeExpr* ptype = BuildType(param->type);
+      if (param->pattern != nullptr) {
+        const auto hidden = "%param" + std::to_string(i);
+        const auto local = CreateLocal(param->span, hidden);
+        parameters.push_back({local, ptype});
+        param_patterns.emplace_back(param->pattern, hidden);
+      } else {
+        const auto local = CreateLocal(param->span, param->name.text);
+        parameters.push_back({local, ptype});
+      }
+    }
+
+    spec_fn->SetParameters(std::move(parameters));
+    if (fn->result)
+      spec_fn->SetReturnType(BuildType(fn->result));
+    spec_fn->SetDirectives(BuildDirectives(fn->directives));
+
+    LocalsScope body_scope(GetOwner());
+    const auto saved_fn_name = current_function_name_;
+    const auto saved_witnesses = witnesses_;
+    current_function_name_ = mangled;
+
+    // Bind destructured or named concept witness methods directly to their static Function*s!
+    for (const auto& [param_idx, w] : bound_witnesses) {
+      const auto* param = fn->params[param_idx]->As<syntax::Param>();
+      if (param->pattern != nullptr) {
+        if (const auto* rec_pat = param->pattern->As<syntax::RecordPattern>()) {
+          for (const auto* field_node : rec_pat->fields) {
+            const auto* fp = field_node->As<syntax::FieldPattern>();
+            const auto& method_name = fp->name.text;
+            const std::string local_name = (fp->pattern && fp->pattern->Is<syntax::BindingPattern>())
+                                             ? fp->pattern->As<syntax::BindingPattern>()->name.text
+                                             : method_name;
+            const auto m_it = w.methods.find(method_name);
+            if (m_it == w.methods.end())
+              Error(fp, "concept does not provide method '" + method_name + "'");
+            auto* alias_local = CreateLocal(fp->span, local_name);
+          }
+        }
+      } else if (!param->name.missing) {
+        // Named concept param (e.g. `eq: Eq<T>` or `ord: Ord<T>`):
+        // Register in `witnesses_` so it can be forwarded to inner generic calls (`partition(xs, ord)`),
+        // AND if single-method (`eq: Eq<T>`), also bind `eq` as a callable function!
+        witnesses_[param->name.text] = w;
+      }
+    }
+
+    ExprList body_stmts{};
+
+    // Emit local aliases for concept methods (resolved to direct LoadFunctionInstr by FlowGraphBuilder)
+    for (const auto& [param_idx, w] : bound_witnesses) {
+      const auto* param = fn->params[param_idx]->As<syntax::Param>();
+      if (param->pattern != nullptr) {
+        if (const auto* rec_pat = param->pattern->As<syntax::RecordPattern>()) {
+          for (const auto* field_node : rec_pat->fields) {
+            const auto* fp = field_node->As<syntax::FieldPattern>();
+            const auto& method_name = fp->name.text;
+            const std::string local_name = (fp->pattern && fp->pattern->Is<syntax::BindingPattern>())
+                                             ? fp->pattern->As<syntax::BindingPattern>()->name.text
+                                             : method_name;
+            auto* alias_local = GetScope()->GetLocal(local_name);
+            auto* fn_ref = LoadExactName(fp, std::string(w.methods.at(method_name)->GetName()->GetData()));
+            body_stmts.push_back(StoreLocalExpr::New(alias_local, fn_ref));
+          }
+        }
+      } else if (!param->name.missing && w.methods.size() == 1) {
+        auto* alias_local = CreateLocal(param->span, param->name.text);
+        auto* fn_ref = LoadExactName(param, std::string(w.methods.begin()->second->GetName()->GetData()));
+        body_stmts.push_back(StoreLocalExpr::New(alias_local, fn_ref));
+      }
+    }
+
+    // Destructure runtime tuple/record parameters
+    for (const auto& [pat, hidden] : param_patterns) {
+      std::vector<StoreLocalExpr*> stores{};
+      Destructure(pat, hidden, stores);
+      for (auto* s : stores)
+        body_stmts.push_back(s);
+    }
+
+    // Emit `requires` / `static-requires`
+    std::vector<const syntax::ContractClause*> ensures_clauses{};
+    for (const auto* clause : fn->contracts) {
+      if (clause->Is<syntax::Ensures>()) {
+        ensures_clauses.push_back(clause);
+        continue;
+      }
+      if (auto* check = BuildContractCheck(clause, /*is_ensures=*/false))
+        body_stmts.push_back(check);
+    }
+
+    Expr* raw_body = Build(fn->body);
+
+    if (!ensures_clauses.empty()) {
+      const auto res_name = "%result" + std::to_string(pipe_count_++);
+      const auto res_local = CreateLocal(fn->span, res_name);
+      body_stmts.push_back(StoreLocalExpr::New(res_local, raw_body));
+      for (const auto* clause : ensures_clauses) {
+        if (auto* check = BuildContractCheck(clause, /*is_ensures=*/true, res_name))
+          body_stmts.push_back(check);
+      }
+      body_stmts.push_back(LoadLocalExpr::New(res_local));
+    } else {
+      body_stmts.push_back(raw_body);
+    }
+
+    spec_fn->SetBody(SeqExpr::New(std::move(body_stmts)));
+    module_->AddFunction(spec_fn);
+
+    witnesses_ = saved_witnesses;
+    current_function_name_ = saved_fn_name;
+    active_type_params_ = saved_type_params;
+  }
+
+  return BuildCall(LoadExactName(call_site, mangled), std::move(runtime_args), call_site);
+}
+
+void ExprBuilder::EmitLawAssertions(const syntax::LawDecl* law, const std::vector<ExprList>& param_samples, size_t idx,
+                                    const syntax::Position& pos, Expr* msg, ExprList& out_body) {
+  if (idx == law->params.size()) {
+    Expr* cond = Build(law->body);
+    auto* a = AssertExpr::New(cond, msg);
+    a->SetFile(tree_.GetSource().GetName());
+    a->SetLine(pos.line + 1);
+    a->SetColumn(pos.column);
+    a->SetLength(law->span.end - law->span.begin);
+    a->SetFailFast(true);
+    out_body.push_back(a);
+    return;
+  }
+
+  const auto* param = law->params[idx]->As<syntax::Param>();
+  for (Expr* sample_val : param_samples[idx]) {
+    LocalsScope sample_scope(GetOwner());
+    auto* local = CreateLocal(param->span, param->name.text);
+    out_body.push_back(StoreLocalExpr::New(local, sample_val));
+    EmitLawAssertions(law, param_samples, idx + 1, pos, msg, out_body);
+  }
+}
+
 // The declarations of one file: the program's own, or a module's. They go into the program's one Module, a
 // module's under the prefix it was imported with.
 auto ExprBuilder::BuildItems() -> void {
@@ -379,6 +819,11 @@ auto ExprBuilder::BuildItems() -> void {
   // What this file declares, so that a name in it can be told to be its own.
   CollectDeclaredNames();
 
+  for (const auto* item : items) {
+    if (const auto* concept_decl = item->As<syntax::ConceptDecl>())
+      BuildConceptDecl(concept_decl);
+  }
+
   // Pass 1: declare every function so calls may refer to functions declared
   // later in the file. (Recursion is rejected later, by the call-graph check.)
   // An `extern fn` with a body is a function that C can call.
@@ -398,6 +843,20 @@ auto ExprBuilder::BuildItems() -> void {
   for (const auto* item : items) {
     Pending next{item, {}, {}, nullptr, nullptr, nullptr, nullptr, false, false, nullptr};
     if (const auto* fn = item->As<syntax::FnDecl>()) {
+      if (HasConceptParamsOrGenerics(fn)) {
+        GenericFn generic{.decl = fn};
+        for (size_t i = 0; i < fn->params.size(); i++) {
+          const auto* param = fn->params[i]->As<syntax::Param>();
+          if (param && IsConceptTypeNode(param->type))
+            generic.concept_param_indices.push_back(i);
+        }
+
+        const auto qname = Qualify(fn->name.text);
+        generic_functions_[qname] = std::move(generic);
+        function_names_.insert(qname);
+        continue;
+      }
+
       next.where = fn->name.span;
       next.name = fn->name.text;
       next.directives = &fn->directives;
@@ -662,6 +1121,44 @@ auto ExprBuilder::BuildItems() -> void {
   }
 
   if (include_tests_) {
+    for (const auto& check : pending_law_checks_) {
+      for (const auto* law : check.laws) {
+        // 1. Generate sample `Expr*` lists for each law parameter (`a: T`, `b: T`, ...)
+        std::vector<ExprList> param_samples{};
+        for (const auto* param_node : law->params) {
+          const auto* param = param_node->As<syntax::Param>();
+          TypeExpr* concrete_ty = SubstituteTypeParams(BuildType(param->type), check.type_sub);
+          param_samples.push_back(GenerateLawSamples(concrete_ty));
+        }
+
+        // 2. Build the test function `%test.law.<WitnessName>.<LawName>`
+        LocalsScope test_scope(GetOwner());
+        const auto test_name = std::format("law {}::{}", check.witness_name, law->name.text);
+        const auto fn = Function::New(std::format("%test.{}", num_tests_++));
+        fn->SetReturnType(new NamedTypeExpr("None"));
+
+        // Bind the witness's methods into local scope (`compare`, `eq`, etc.)
+        ExprList body{};
+        for (const auto& [method_name, method_fn] : check.witness.methods) {
+          auto* local = CreateLocal(law->span, method_name);
+          auto* fn_ref = LoadExactName(law, std::string(method_fn->GetName()->GetData()));
+          body.push_back(StoreLocalExpr::New(local, fn_ref));
+        }
+
+        // 3. Unroll Cartesian product of sample inputs and emit `AssertExpr` for each!
+        const auto pos = tree_.GetSource().GetPosition(law->span.begin);
+        const auto msg = Literal(String::New(std::format("law `{}` violated by witness `{}`: `{}`", law->name.text,
+                                                         check.witness_name, TextOf(law->body))));
+
+        EmitLawAssertions(law, param_samples, /*param_idx=*/0, pos, msg, body);
+
+        body.push_back(Literal(None::Get()));
+        fn->SetBody(SeqExpr::New(std::move(body)));
+        m->AddFunction(fn);
+        m->tests.push_back({test_name, fn, /*flags=*/0, /*expect=*/""});
+      }
+    }
+
     for (const auto* item : items) {
       if (const auto* test = item->As<syntax::TestDecl>()) {
         uint32_t flags = 0;
@@ -1081,8 +1578,12 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
   if (const auto* variant = node->As<syntax::VariantType>())
     return new VariantTypeExpr(Qualify(variant->name.text), BuildType(variant->payload));
 
-  if (const auto* named = node->As<syntax::NamedType>())
+  if (const auto* named = node->As<syntax::NamedType>()) {
+    if (active_type_params_.contains(named->name.text))
+      return new NamedTypeExpr("Any");
+
     return new NamedTypeExpr(QualifyType(named->name.text), build_all(named->args));
+  }
 
   if (const auto* tuple = node->As<syntax::TupleType>())
     return new TupleTypeExpr(build_all(tuple->elements));
@@ -1128,11 +1629,18 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
 }
 
 auto ExprBuilder::BuildTypeDecl(const syntax::TypeDecl* ctx) -> TypeDecl* {
+  const auto saved_type_params = active_type_params_;
+
   std::vector<std::string> params{};
-  for (const auto& param : ctx->type_params)
+  for (const auto& param : ctx->type_params) {
     params.push_back(param.text);
-  return new TypeDecl(Qualify(ctx->name.text), std::move(params), BuildType(ctx->type),
-                      BuildDirectives(ctx->directives));
+    active_type_params_.insert(param.text);
+  }
+
+  const auto decl =
+      new TypeDecl(Qualify(ctx->name.text), std::move(params), BuildType(ctx->type), BuildDirectives(ctx->directives));
+  active_type_params_ = saved_type_params;
+  return decl;
 }
 
 // ╭─────────────╮
@@ -1338,11 +1846,20 @@ static auto HasPlaceholder(const syntax::Node* root) -> bool {
 auto ExprBuilder::BuildPipeBack(const syntax::PipeBack* back) -> Expr* {
   if (HasPlaceholder(back->function))
     return BuildPipedStage(back->argument, back->function, back->span);
+
+  if (const auto* var = back->function->As<syntax::VarRef>()) {
+    const auto qname = Qualify(var->name.text);
+    if (generic_functions_.contains(qname))
+      return SpecializeGenericCall(back, qname, {back->argument});
+  }
+
   if (const auto* variant = back->function->As<syntax::VariantRef>()) {
     if (IsCastTargetName(variant->name.text))
       return CastExpr::New(variant->name.text, Build(back->argument));
+
     return VariantExpr::New(QualifyVariant(variant->name.text), Build(back->argument));
   }
+
   const auto target = Build(back->function);
   return BuildCall(target, ExprList{Build(back->argument)});
 }
@@ -1492,9 +2009,14 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
     if (use_aliases_.contains(head_name) && !members.empty()) {
       target = ResolveImport(callee, head_name, members.front()->member.GetValue());
       first = 1;
+    } else if (members.empty() && !use_aliases_.contains(head_name)) {
+      const auto qname = Qualify(head_name);
+      if (generic_functions_.contains(qname))
+        return SpecializeGenericCall(callee, qname, pipe_args, lhs);
     } else {
       target = LoadName(callee, head_name);
     }
+
     for (size_t idx = first; idx < members.size(); idx++) {
       const auto property = Property::FindOrCreate(String::New(members[idx]->member.GetValue()), Type::NoneType());
       target = GetPropertyExpr::New(target, property);
@@ -1716,17 +2238,20 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
   // `add(_, 10)` outside a pipe stage: a function waiting for the `_`
   if (ctx != partial_ && pipe_locals_.empty() && HasPlaceholderArg(ctx))
     return BuildPartial(ctx);
+
   if (ctx->optional) {
     return BuildOptionalChain(ctx->callee, ctx, [&](Expr* callee) {
       return BuildCall(callee, BuildArgs(ctx->args));
     });
   }
+
   // `Click(payload)` constructs a variant rather than calling a function.
   if (const auto* variant = ctx->callee->As<syntax::VariantRef>()) {
     const auto& name = variant->name.text;
     const auto args = BuildArgs(ctx->args);
     if (args.size() != 1)
       Error(ctx, "variant '" + name + "' takes exactly one payload");
+
     return VariantExpr::New(QualifyVariant(name), args.front());
   }
 
@@ -1823,6 +2348,12 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
 
     if (name == "keep" || name == "pause" || name == "resume")
       return BuildBenchmarkBuiltin(ctx, name, BuildArgs(ctx->args));
+  }
+
+  if (const auto* var = ctx->callee->As<syntax::VarRef>()) {
+    const auto qname = Qualify(var->name.text);
+    if (generic_functions_.contains(qname))
+      return SpecializeGenericCall(ctx, qname, ctx->args);
   }
 
   const auto target = Build(ctx->callee);
@@ -1955,6 +2486,12 @@ auto ExprBuilder::BuildRecord(const syntax::RecordLit* ctx) -> Expr* {
 auto ExprBuilder::BuildBinding(const syntax::Binding* binding) -> StoreLocalExpr* {
   StoreLocalExpr* store = nullptr;
   if (binding->is_let) {
+    if (!binding->name.text.empty() && std::isupper(static_cast<unsigned char>(binding->name.text.front()))) {
+      Error(binding->name.span, "capitalized name `" + binding->name.text +
+                                    "` can only be bound to a `concept` type (for example `let " + binding->name.text +
+                                    ": MyConcept<T> = ...`)");
+    }
+
     // Evaluate the value first: `let x = x + 1` refers to the previous `x`.
     const auto value = Build(binding->value);
     const auto local = DeclareLocal(binding->name.span, binding->name.text);
@@ -1977,11 +2514,262 @@ auto ExprBuilder::BuildBinding(const syntax::Binding* binding) -> StoreLocalExpr
   return store;
 }
 
+auto ExprBuilder::SubstituteTypeParams(TypeExpr* type, const std::unordered_map<std::string, TypeExpr*>& sub)
+    -> TypeExpr* {
+  if (!type)
+    return nullptr;
+
+  if (const auto* named = type->AsNamed()) {
+    if (named->GetArgs().empty()) {
+      if (const auto it = sub.find(named->GetTypeName()); it != sub.end())
+        return it->second;
+    }
+    std::vector<TypeExpr*> args{};
+    for (auto* arg : named->GetArgs())
+      args.push_back(SubstituteTypeParams(arg, sub));
+    return new NamedTypeExpr(named->GetTypeName(), std::move(args));
+  }
+
+  if (const auto* tuple = type->AsTuple()) {
+    std::vector<TypeExpr*> elems{};
+    for (auto* elem : tuple->GetElements())
+      elems.push_back(SubstituteTypeParams(elem, sub));
+    return new TupleTypeExpr(std::move(elems));
+  }
+
+  if (const auto* rec = type->AsRecord()) {
+    std::vector<RecordTypeExpr::Field> fields{};
+    for (const auto& f : rec->GetFields())
+      fields.push_back({f.name, SubstituteTypeParams(f.type, sub), f.optional});
+    return new RecordTypeExpr(std::move(fields));
+  }
+
+  if (const auto* onion = type->AsUnion()) {
+    std::vector<TypeExpr*> members{};
+    for (auto* m : onion->GetMembers())
+      members.push_back(SubstituteTypeParams(m, sub));
+    return new UnionTypeExpr(std::move(members));
+  }
+
+  return type;
+}
+
+auto ExprBuilder::GenerateLawSamples(TypeExpr* type, int depth) -> ExprList {
+  if (!type || depth > 3)
+    return {Literal(None::Get())};
+
+  // 1. Named types: built-in primitives, generic containers (`Seq<T>`, `Optional<T>`), or user `type` declarations
+  if (const auto* named = type->AsNamed()) {
+    const auto& name = named->GetTypeName();
+    if (name == "Int") {
+      return {
+          Literal(Int::New(0)),
+          Literal(Int::New(1)),
+          Literal(Int::New(-1)),
+          Literal(Int::New(42)),
+      };
+    }
+    if (name == "Float") {
+      return {
+          Literal(Float::New(0.0)),
+          Literal(Float::New(1.0)),
+          Literal(Float::New(-1.0)),
+          Literal(Float::New(0.5)),
+      };
+    }
+    if (name == "Bool") {
+      return {Literal(Bool::False()), Literal(Bool::True())};
+    }
+    if (name == "String") {
+      return {
+          Literal(String::New("")),
+          Literal(String::New("a")),
+          Literal(String::New("kura")),
+      };
+    }
+    if (name == "None") {
+      return {Literal(None::Get())};
+    }
+    if (name == "Px") {
+      return {Literal(Px::New(0.0)), Literal(Px::New(10.0)), Literal(Px::New(100.0))};
+    }
+    if (name == "Pct") {
+      return {Literal(Pct::New(0.0)), Literal(Pct::New(50.0)), Literal(Pct::New(100.0))};
+    }
+    if (name == "Fr") {
+      return {Literal(Fr::New(1.0)), Literal(Fr::New(2.0))};
+    }
+    if (name == "Optional" && named->GetArgs().size() == 1) {
+      ExprList out{Literal(None::Get())};
+      for (auto* inner : GenerateLawSamples(named->GetArgs()[0], depth + 1))
+        out.push_back(VariantExpr::New("Some", inner));
+      return out;
+    }
+    if (name == "Seq" && named->GetArgs().size() == 1) {
+      auto elem_samples = GenerateLawSamples(named->GetArgs()[0], depth + 1);
+      ExprList out{ListExpr::New({})};
+      if (!elem_samples.empty())
+        out.push_back(ListExpr::New({elem_samples[0]}));
+      if (elem_samples.size() >= 2)
+        out.push_back(ListExpr::New({elem_samples[0], elem_samples[1]}));
+      return out;
+    }
+
+    // Look up user-declared `type Name = ...` in `module_->types`
+    for (const auto* decl : module_->types) {
+      if (decl->GetName() == name) {
+        std::unordered_map<std::string, TypeExpr*> sub{};
+        const auto& tparams = decl->GetParams();
+        const auto& targs = named->GetArgs();
+        for (size_t i = 0; i < std::min(tparams.size(), targs.size()); ++i)
+          sub[tparams[i]] = targs[i];
+        return GenerateLawSamples(SubstituteTypeParams(decl->GetDefinition(), sub), depth + 1);
+      }
+    }
+  }
+
+  // 2. Record types (`{ id: Int, age: Int }`) -> synthesize 4 boundary/mixed record literals
+  if (const auto* rec = type->AsRecord()) {
+    const auto& fields = rec->GetFields();
+    if (fields.empty())
+      return {RecordExpr::NewOrdered({})};
+
+    std::vector<ExprList> field_samples{};
+    size_t max_samples = 1;
+    for (const auto& f : fields) {
+      auto s = GenerateLawSamples(f.type, depth + 1);
+      max_samples = std::max(max_samples, s.size());
+      field_samples.push_back(std::move(s));
+    }
+
+    const size_t count = std::min<size_t>(max_samples, 4);
+    ExprList out{};
+    for (size_t k = 0; k < count; ++k) {
+      ExprList entries{};
+      for (size_t f_idx = 0; f_idx < fields.size(); ++f_idx) {
+        const auto& samples = field_samples[f_idx];
+        Expr* val = samples[k % samples.size()];
+        const auto prop = Property::FindOrCreate(String::New(fields[f_idx].name), Type::NoneType());
+        entries.push_back(StorePropertyExpr::New(prop, val));
+      }
+      out.push_back(RecordExpr::NewOrdered(std::move(entries)));
+    }
+    return out;
+  }
+
+  // 3. Tuple types (`(Int, String)`)
+  if (const auto* tuple = type->AsTuple()) {
+    const auto& elems = tuple->GetElements();
+    std::vector<ExprList> elem_samples{};
+    size_t max_samples = 1;
+    for (auto* e : elems) {
+      auto s = GenerateLawSamples(e, depth + 1);
+      max_samples = std::max(max_samples, s.size());
+      elem_samples.push_back(std::move(s));
+    }
+
+    const size_t count = std::min<size_t>(max_samples, 4);
+    ExprList out{};
+    for (size_t k = 0; k < count; ++k) {
+      ExprList items{};
+      for (size_t i = 0; i < elems.size(); ++i)
+        items.push_back(elem_samples[i][k % elem_samples[i].size()]);
+      out.push_back(TupleExpr::New(std::move(items)));
+    }
+    return out;
+  }
+
+  // 4. Union / Enum types (`Less | Equal | Greater` or `Some(Int) | None`)
+  if (const auto* onion = type->AsUnion()) {
+    ExprList out{};
+    for (auto* member : onion->GetMembers()) {
+      if (const auto* variant = member->AsVariant()) {
+        for (auto* payload_sample : GenerateLawSamples(variant->GetPayload(), depth + 1))
+          out.push_back(VariantExpr::New(variant->GetTypeName(), payload_sample));
+      } else if (const auto* named = member->AsNamed();
+                 named && named->GetArgs().empty() &&
+                 (info_->variants.contains(named->GetTypeName()) ||
+                  (!prefix_.empty() && named->GetTypeName().starts_with(prefix_)))) {
+        out.push_back(VariantExpr::New(named->GetTypeName()));
+      } else {
+        for (auto* sub_sample : GenerateLawSamples(member, depth + 1))
+          out.push_back(sub_sample);
+      }
+    }
+    return out;
+  }
+
+  if (const auto* variant = type->AsVariant()) {
+    ExprList out{};
+    for (auto* payload_sample : GenerateLawSamples(variant->GetPayload(), depth + 1))
+      out.push_back(VariantExpr::New(variant->GetTypeName(), payload_sample));
+    return out;
+  }
+
+  return {Literal(None::Get())};
+}
+
 // `let { a, b: c } = value` evaluates the value once into a local, then binds each name to a field of it.
 // A name that isn't a field of the value is an error where the field is read.
 auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<StoreLocalExpr*> {
+  if (binding->is_let && binding->pattern == nullptr) {
+    const bool annotated_concept = binding->annotation != nullptr && IsConceptTypeNode(binding->annotation);
+    const bool is_intersect_expr = binding->value && binding->value->Is<syntax::Binary>() &&
+                                   binding->value->As<syntax::Binary>()->op == syntax::Binary::kIntersect;
+
+    if (annotated_concept || is_intersect_expr) {
+      Witness w = EvalComptimeWitness(binding->value, binding->annotation, binding->name.text);
+      w.name = binding->name.text;
+
+      if (binding->annotation != nullptr) {
+        std::vector<std::pair<std::string, const syntax::Node*>> req_methods{};
+        std::vector<const syntax::LawDecl*> req_laws{};
+        ResolveConceptMethods(binding->annotation, req_methods, req_laws);
+        for (const auto& [m_name, _] : req_methods) {
+          if (!w.methods.contains(m_name))
+            Error(binding, "witness '" + w.name + "' is missing required method '" + m_name + "'");
+        }
+
+        if (include_tests_ && !req_laws.empty()) {
+          PendingLawCheck check{
+              .where = binding->span,
+              .witness_name = w.name,
+              .witness = w,
+              .laws = std::move(req_laws),
+          };
+          const auto bind_type_args = [&](const syntax::Node* type_node) {
+            const auto* named = type_node ? type_node->As<syntax::NamedType>() : nullptr;
+            if (!named)
+              return;
+
+            const auto c_it = concepts_.find(named->name.text);
+            if (c_it == concepts_.end())
+              return;
+
+            const size_t count = std::min(c_it->second.type_params.size(), named->args.size());
+            for (size_t i = 0; i < count; ++i)
+              check.type_sub[c_it->second.type_params[i]] = BuildType(named->args[i]);
+          };
+
+          if (const auto* inter = binding->annotation->As<syntax::IntersectionType>()) {
+            for (const auto* member : inter->members)
+              bind_type_args(member);
+          } else {
+            bind_type_args(binding->annotation);
+          }
+
+          pending_law_checks_.push_back(std::move(check));
+        }
+      }
+
+      witnesses_[w.name] = std::move(w);
+      return {};
+    }
+  }
+
   if (binding->pattern == nullptr)
     return {BuildBinding(binding)};
+
   std::vector<StoreLocalExpr*> stores{};
   const auto value = Build(binding->value);
   const auto name = "%destructure" + std::to_string(pipe_count_++);

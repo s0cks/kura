@@ -8,6 +8,7 @@
 
 #include "binary_op.h"
 #include "common.h"
+#include "compiler/frontend/syntax/ast.h"
 #include "dom/kind.h"
 #include "frontend/type_expr.h"
 #include "heap/color_model.h"
@@ -19,6 +20,18 @@
 namespace kura {
 class Function;
 class LocalVariable;  // TODO(@s0cks): remove
+
+struct Concept {
+  std::string name{};
+  std::vector<std::string> type_params{};
+  std::vector<std::pair<std::string, const syntax::Node*>> methods{};
+  std::vector<const syntax::LawDecl*> laws{};
+};
+
+struct Witness {
+  std::string name{};
+  std::unordered_map<std::string, Function*> methods{};
+};
 }  // namespace kura
 
 namespace kura::expr {

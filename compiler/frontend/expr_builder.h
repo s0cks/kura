@@ -181,6 +181,12 @@ class ExprBuilder {
     }
   };
 
+  struct GenericFn {
+    const syntax::FnDecl* decl = nullptr;
+    std::vector<size_t> concept_param_indices{};
+    std::vector<std::string> param_concept_names{};
+  };
+
  private:
   ModuleBuilder* owner_;
   const syntax::SyntaxTree& tree_;
@@ -192,6 +198,12 @@ class ExprBuilder {
   std::unordered_set<std::string> pure_headers_{};
   std::unordered_set<std::string> builtins_{};
   std::unordered_map<std::string, std::unordered_set<std::string>> pure_names_{};
+  std::unordered_map<std::string, Concept> concepts_{};
+  std::unordered_map<std::string, Witness> witnesses_{};
+  std::unordered_map<std::string, GenericFn> generic_functions_{};
+  std::unordered_map<std::string, Function*> specializations_{};
+  std::unordered_set<std::string> active_type_params_{};
+  uint32_t witness_lift_count_ = 0;
   Module* module_ = nullptr;
   // The locals that hold the value of each enclosing `x |> stage-with-_`, innermost last. A `_` reads the
   // innermost one.
@@ -213,7 +225,20 @@ class ExprBuilder {
   uint32_t num_tests_ = 0;
   uint32_t num_benchmarks_ = 0;
 
-  // In expr_builder.h (private section of ExprBuilder):
+  struct PendingLawCheck {
+    Span where{};
+    std::string witness_name{};
+    Witness witness{};
+    std::unordered_map<std::string, TypeExpr*> type_sub{};
+    std::vector<const syntax::LawDecl*> laws{};
+  };
+
+  std::vector<PendingLawCheck> pending_law_checks_{};
+  auto SubstituteTypeParams(TypeExpr* type, const std::unordered_map<std::string, TypeExpr*>& sub) -> TypeExpr*;
+  auto GenerateLawSamples(TypeExpr* type, int depth = 0) -> ExprList;
+  void EmitLawAssertions(const syntax::LawDecl* law, const std::vector<ExprList>& param_samples, size_t idx,
+                         const syntax::Position& pos, Expr* msg, ExprList& out_body);
+
   struct FnContractSpec {
     const syntax::Node* decl = nullptr;
     const std::vector<syntax::Node*>* params = nullptr;
@@ -222,8 +247,6 @@ class ExprBuilder {
 
   std::unordered_map<std::string, FnContractSpec> fn_contracts_{};
 
-  // ---- modules ----
-  // The module this tree is, in the graph. Null for a tree that was not loaded through one.
   module::Module* graph_module_ = nullptr;
   ModuleBuildContext* context_ = nullptr;
   // What to put in front of what this file declares: `inv.` for a module imported as `inv`, nothing for the
@@ -269,6 +292,19 @@ class ExprBuilder {
       -> Expr*;
   void CheckCallSiteContracts(const syntax::Node* call_site, const std::string& qualified_fn_name,
                               const ExprList& args);
+
+  auto IsConceptTypeNode(const syntax::Node* type_node) const -> bool;
+  auto ResolveConceptMethods(const syntax::Node* type_node,
+                             std::vector<std::pair<std::string, const syntax::Node*>>& out,
+                             std::vector<const syntax::LawDecl*>& out_laws) -> bool;
+  void BuildConceptDecl(const syntax::ConceptDecl* decl);
+  auto LiftWitnessCallable(const syntax::Node* expr_node, const std::string& hint_name) -> Function*;
+  auto EvalComptimeWitness(const syntax::Node* expr_node, const syntax::Node* expected_type,
+                           const std::string& hint_name) -> Witness;
+  auto HasConceptParamsOrGenerics(const syntax::FnDecl* fn) const -> bool;
+  auto SpecializeGenericCall(const syntax::Node* call_site, const std::string& fn_name,
+                             const std::vector<syntax::Node*>& raw_args, Expr* first_piped_arg = nullptr) -> Expr*;
+  auto HasConceptParamsOrGenerics(const syntax::FnDecl* fn) -> bool;
 
   [[noreturn]] void Error(const Span& where, const std::string& message) const;
   [[noreturn]] void Error(const syntax::Node* where, const std::string& message) const;

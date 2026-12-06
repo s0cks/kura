@@ -328,9 +328,7 @@ class Lexer {
           return two(Token::kOr);
         return one(Token::kBar);
       case '&':
-        if (n == '&')
-          return two(Token::kAnd);
-        break;
+        return n == '&' ? two(Token::kAnd) : one(Token::kAmp);
       case '=':
         if (n == '=')
           return two(Token::kEq);

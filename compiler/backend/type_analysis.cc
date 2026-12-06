@@ -202,7 +202,8 @@ class Analyzer {
       if (in_union && args.empty())
         return CompileType::Variant(name);
 
-      Error(where + ": unknown type `" + name + "`");
+      if (name != "Any")
+        Error(where + ": unknown type `" + name + "`");
       return CompileType::Any();
     }
 

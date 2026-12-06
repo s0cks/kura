@@ -1,0 +1,45 @@
+type User = { id: Int, age: Int }
+
+concept Eq<T> = (T, T) => Bool
+concept Hash<T> = (T) => Int
+
+concept Ord<T> {
+  compare: (T, T) => Int,
+
+  law reflexive(a: T) =>
+    compare(a, a) == 0
+
+  law antisymmetric(a: T, b: T) =>
+    compare(a, b) == 0 == (compare(b, a) == 0)
+
+  law transitive(a: T, b: T, c: T) =>
+    compare(a, b) <= 0 && compare(b, c) <= 0 implies compare(a, c) <= 0
+}
+
+let UserEq: Eq<User> = (a, b) => a.id == b.id
+let UserHash: Hash<User> = (u) => u.id * 31
+
+let UserByAge: Ord<User> = {
+  compare: (a, b) => a.age - b.age,
+}
+
+let UserByAgeDesc: Ord<User> = {
+  ...UserByAge,
+  compare: (a, b) => b.age - a.age,
+}
+
+fn check-same<T>(a: T, b: T, { eq, hash }: Eq<T> & Hash<T>): Bool =>
+  eq(a, b) && hash(a) == hash(b)
+
+fn pick-first<T>(a: T, b: T, { compare }: Ord<T> = UserByAge): T =>
+  if compare(a, b) <= 0 { a } else { b }
+
+test "concepts and witness elision" {
+  let u1 = { id: 1, age: 30 }
+  let u2 = { id: 1, age: 20 }
+
+  assert(check-same(u1, u2, UserEq & UserHash))
+  assert(pick-first(u1, u2).age == 20)
+  assert(pick-first(u1, u2, UserByAge).age == 20)
+  assert(pick-first(u1, u2, UserByAgeDesc).age == 30)
+}
