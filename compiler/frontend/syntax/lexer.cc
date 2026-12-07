@@ -383,6 +383,8 @@ class Lexer {
         return one(Token::kLBrack);
       case ']':
         return one(Token::kRBrack);
+      case '~':
+        return one(Token::kTilde);
       case '%':
         return n == '=' ? two(Token::kPercentEq) : one(Token::kPercent);
       default:

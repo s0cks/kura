@@ -203,14 +203,15 @@ static inline auto IsPascalCase(const std::string& str) -> bool {
 using K = Token;
 
 const auto kExpressionStart = K::Set({
-    K::kNumber,   K::kString, K::kTrue,       K::kFalse,  K::kNone,   K::kPxLit, K::kPctLit, K::kFrLit,
-    K::kColorLit, K::kIdent,  K::kUpperIdent, K::kLBrack, K::kLBrace, K::kIf,    K::kMatch,  K::kFor,
-    K::kWhen,     K::kHash,   K::kDirective,  K::kLParen, K::kMinus,  K::kBang,  K::kDotDot, K::kDotDotEq,
+    K::kNumber, K::kString,   K::kTrue,     K::kFalse,      K::kNone,      K::kPxLit,  K::kPctLit,
+    K::kFrLit,  K::kColorLit, K::kIdent,    K::kUpperIdent, K::kLBrack,    K::kLBrace, K::kIf,
+    K::kMatch,  K::kFor,      K::kWhen,     K::kHash,       K::kDirective, K::kLParen, K::kMinus,
+    K::kBang,   K::kDotDot,   K::kDotDotEq, K::kGhost,      K::kTilde,     K::kAmp,
 });
 
 // Where parsing of a top level item can safely start again.
 const auto kItemStart = K::Set({K::kConcept, K::kLet, K::kMount, K::kTest, K::kBenchmark, K::kFn, K::kType, K::kUse,
-                                K::kExtern, K::kDirective, K::kStaticAssert});
+                                K::kExtern, K::kDirective, K::kStaticAssert, K::kGhost, K::kTilde});
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
 const auto kPatternStart =
@@ -362,6 +363,18 @@ class TreeBuilder {
   Diagnostic scratch_{};  // where a suppressed diagnostic goes to be ignored
 
   // ---- token access ---------------------------------------------------------
+
+  auto IsGhostModifier() const -> bool {
+    return Is(K::kGhost) || Is(K::kTilde);
+  }
+
+  auto AcceptGhostModifier() -> bool {
+    if (!IsGhostModifier())
+      return false;
+
+    Next();
+    return true;
+  }
 
   auto Peek(const size_t ahead = 0) const -> const Token& {
     const auto idx = std::min(index_ + ahead, tokens_.size() - 1);
@@ -596,6 +609,12 @@ class TreeBuilder {
   // middle of something else means the something else was never finished.
   auto AtItemKeyword() const -> bool {
     const auto kind = PeekKind();
+
+    if (kind == K::kGhost || kind == K::kTilde) {
+      const auto next = PeekKind(1);
+      return next == K::kFn || next == K::kType || next == K::kLet || next == K::kLBrace || next == K::kHash;
+    }
+
     if (kind != K::kFn && kind != K::kConcept && kind != K::kType && kind != K::kUse && kind != K::kMount &&
         kind != K::kExtern && kind != K::kTest)
       return false;
@@ -803,6 +822,7 @@ class TreeBuilder {
       clause->is_static = is_static;
 
       FlagScope contract_scope(in_contract_clause_, true);
+      FlagScope condition_scope(no_brace_pattern_, true);
       clause->cond = ParseExpression();
 
       if (is_ensures)
@@ -1063,6 +1083,13 @@ class TreeBuilder {
     if (!guard.ok)
       return NewError(begin);
 
+    if (Accept(K::kAmp)) {
+      auto* ref = New<RefType>(begin);
+      ref->inner = ParseTypeMember();
+      ref->span = SpanFrom(begin);
+      return ref;
+    }
+
     Node* type = nullptr;
     const auto token = Peek();
     switch (token.kind) {
@@ -1119,14 +1146,22 @@ class TreeBuilder {
         return NewMissing();
     }
 
-    while (Is(K::kQMark)) {
-      const auto qmark = Next();
-      auto* opt = New<NamedType>(begin);
-      opt->name = MakeName(qmark.span, "Optional");
-      opt->args.push_back(type);
-      opt->is_optional = true;
-      opt->span = SpanFrom(begin);
-      type = opt;
+    while (Is(K::kStar) || Is(K::kQMark)) {
+      if (Is(K::kStar)) {
+        Next();
+        auto* ptr = New<PtrType>(begin);
+        ptr->inner = type;
+        ptr->span = SpanFrom(begin);
+        type = ptr;
+      } else {
+        const auto qmark = Next();
+        auto* opt = New<NamedType>(begin);
+        opt->name = MakeName(qmark.span, "Optional");
+        opt->args.push_back(type);
+        opt->is_optional = true;
+        opt->span = SpanFrom(begin);
+        type = opt;
+      }
     }
 
     return type;
@@ -1149,9 +1184,16 @@ class TreeBuilder {
     ParseDelimited(K::kRBrace, open.span, [&] {
       const auto field_begin = Here();
       auto* field = Field::New(Span(field_begin, field_begin));
+      field->is_ghost = AcceptGhostModifier();
       field->name = ParseName("a field name");
       field->optional = Accept(K::kQMark);
       Expect(K::kColon);
+      if (AcceptGhostModifier()) {
+        if (field->is_ghost)
+          Report(DiagnosticCodes::kUnexpectedToken, SpanFrom(field_begin),
+                 "redundant `ghost` / `~` on an already ghost field", "remove one modifier");
+        field->is_ghost = true;
+      }
       field->type = ParseTypeExpr();
       field->span = SpanFrom(field_begin);
       record->fields.push_back(field);
@@ -1543,15 +1585,17 @@ class TreeBuilder {
     const auto begin = Here();
     if (!guard.ok)
       return NewError(begin);
-    if (Is(K::kMinus) || Is(K::kBang)) {
+
+    if (Is(K::kMinus) || Is(K::kBang) || Is(K::kAmp)) {
       const auto op = Next();
       auto* unary = New<Unary>(begin);
-      unary->op = op.kind == K::kMinus ? Unary::kNeg : Unary::kNot;
+      unary->op = op.kind == K::kMinus ? Unary::kNeg : (op.kind == K::kBang ? Unary::kNot : Unary::kAddrOf);
       unary->op_span = op.span;
       unary->operand = ParseUnary();
       unary->span = SpanFrom(begin);
       return unary;
     }
+
     return ParsePostfix();
   }
 
@@ -2086,6 +2130,7 @@ class TreeBuilder {
       block->span = Span(prev_end_, prev_end_);
       return block;
     }
+
     const auto flush_prev_expr = [&] {
       if (block->result != nullptr) {
         block->statements.push_back(block->result);
@@ -2129,6 +2174,25 @@ class TreeBuilder {
           SkipUntil(K::Set({K::kRBrace}));
         }
         block->result = expr;
+      } else if (IsGhostModifier()) {
+        flush_prev_expr();
+        const auto ghost_begin = Here();
+        Next();  // consume `ghost` or `~`
+        if (Is(K::kLBrace)) {
+          auto* gb = static_cast<Block*>(ParseBlock(allow_set_rules, allow_assert));
+          gb->is_ghost = true;
+          gb->span = SpanFrom(ghost_begin);
+          block->statements.push_back(gb);
+        } else if (AtBindingStart()) {
+          auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
+          bind->is_ghost = true;
+          bind->span = SpanFrom(ghost_begin);
+          block->statements.push_back(bind);
+        } else {
+          ReportHere(DiagnosticCodes::kUnexpectedToken,
+                     "expected `{` or `let` after `ghost` / `~`, found " + Found(Peek()),
+                     "expected a ghost block or binding here");
+        }
       } else {
         ReportHere(DiagnosticCodes::kUnexpectedToken,
                    "expected a `let` binding, a `set` rule, `defer`, an expression or `}`, found " + Found(Peek()),
@@ -2304,6 +2368,7 @@ class TreeBuilder {
     NestingGuard guard(*this);
     if (!guard.ok)
       return NewMissing();
+
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* element = UiElement::New(Span(begin, begin));
     element->directives = std::move(directives);
@@ -2335,6 +2400,7 @@ class TreeBuilder {
           ParseUiId(*element);
           return;
         }
+
         element->props.push_back(ParseUiArg());
       });
 
@@ -2359,11 +2425,14 @@ class TreeBuilder {
       }
     }
 
+    ParseContractClauses(element->contracts);
+
     if (Is(K::kLBrace)) {
       const auto open = Next();
       element->has_children = true;
       ParseUiChildren(*element, open.span);
     }
+
     element->span = SpanFrom(begin);
 
     if (element->tag.text == "text" && !seen_positional) {
@@ -2439,6 +2508,34 @@ class TreeBuilder {
       } else if (directives.empty() && Peek().Test(kChildExpressionStart)) {
         // a string is a text node, `1fr` a spacer, and `when`, `if`, `for`, `match` and calls produce nodes
         element.children.push_back(ParseExpression());
+      } else if (IsGhostModifier()) {
+        const auto ghost_begin = Here();
+        Next();  // consume `ghost` or `~`
+        if (Is(K::kLBrace)) {
+          if (!directives.empty()) {
+            ReportHere(DiagnosticCodes::kUnexpectedToken, "ghost blocks cannot have directives",
+                       "remove the ghost modifier or the directive");
+          }
+
+          auto* gb = static_cast<Block*>(ParseBlock());
+          gb->is_ghost = true;
+          gb->span = SpanFrom(ghost_begin);
+          element.children.push_back(gb);
+        } else if (AtBindingStart()) {
+          auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
+          bind->is_ghost = true;
+          bind->span = SpanFrom(ghost_begin);
+          element.children.push_back(bind);
+        } else if (Is(K::kHash)) {
+          auto* ui = static_cast<UiElement*>(ParseUiElement(std::move(directives)));
+          ui->is_ghost = true;
+          ui->span = SpanFrom(ghost_begin);
+          element.children.push_back(ui);
+        } else {
+          ReportHere(DiagnosticCodes::kUnexpectedToken,
+                     "expected `{` or `let` or #element after `ghost` / `~`, found " + Found(Peek()),
+                     "expected a ghost block or binding here");
+        }
       } else {
         ReportHere(
             DiagnosticCodes::kUnexpectedToken,
@@ -2448,7 +2545,7 @@ class TreeBuilder {
             .WithHelp(
                 "children are `#elements`, strings (which become text), spacers like `1fr`, `when`/`if`/`for` "
                 "expressions, calls, `let` bindings and `set` rules");
-        SkipUntil(K::Set({K::kRBrace, K::kHash, K::kLet}));
+        SkipUntil(K::Set({K::kGhost, K::kTilde, K::kRBrace, K::kHash, K::kLet}));
         if (index_ == before && !AtEof() && !Is(K::kRBrace) && !AtItemKeyword())
           Next();
       }
@@ -2483,6 +2580,33 @@ class TreeBuilder {
         auto* boolean = New<BoolLit>(begin);
         boolean->value = token.kind == K::kTrue;
         return boolean;
+      }
+      case K::kGhost:
+      case K::kTilde: {
+        Next();  // consume `ghost` or `~`
+        if (Is(K::kHash)) {
+          auto* ui = static_cast<UiElement*>(ParseUiElement({}));
+          ui->is_ghost = true;
+          ui->span = SpanFrom(begin);
+          return ui;
+        } else if (Is(K::kLBrace)) {
+          auto* gb = static_cast<Block*>(ParseBlock());
+          gb->is_ghost = true;
+          gb->span = SpanFrom(begin);
+          return gb;
+        } else if (Is(K::kLParen)) {
+          const auto open = Next();
+          auto* paren = New<Paren>(begin);
+          paren->is_ghost = true;
+          paren->inner = ParseExpression();
+          ExpectClosing(K::kRParen, open.span);
+          paren->span = SpanFrom(begin);
+          return paren;
+        }
+
+        ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `(` or `{` after `ghost` / `~`, found " + Found(Peek()),
+                   "expected `(...)` or `{ ... }` here");
+        return NewError(begin);
       }
       case K::kNone:
         Next();
@@ -2831,9 +2955,56 @@ class TreeBuilder {
     return decl;
   }
 
+  auto ParseTopLevelGhostBlock() -> Node* {
+    const auto begin = Here();
+    Next();  // `ghost` or `~`
+    auto* block = New<Block>(begin);
+    block->is_ghost = true;
+    block->is_toplevel = true;
+    const auto open = Peek();
+    if (!Expect(K::kLBrace)) {
+      block->span = SpanFrom(begin);
+      return block;
+    }
+    while (!Is(K::kRBrace) && !AtEof()) {
+      const auto before = index_;
+      auto directives = ParseDirectives();
+      if (Is(K::kFn)) {
+        auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+        fn->is_ghost = true;
+        block->statements.push_back(fn);
+      } else if (Is(K::kLet) || (Is(K::kIdent) && PeekKind(1) == K::kAssign)) {
+        auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
+        bind->is_ghost = true;
+        block->statements.push_back(bind);
+      } else if (Is(K::kType)) {
+        auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives)));
+        td->is_ghost = true;
+        block->statements.push_back(td);
+      } else if (directives.empty() && Is(K::kStaticAssert)) {
+        block->statements.push_back(ParseStaticAssert());
+      } else if (directives.empty() && IsGhostModifier() && PeekKind(1) == K::kLBrace) {
+        block->statements.push_back(ParseTopLevelGhostBlock());
+      } else {
+        ReportHere(DiagnosticCodes::kUnexpectedToken,
+                   "expected `fn`, `let`, `type`, or `static-assert` inside a top-level ghost block",
+                   "not allowed in top-level ghost block");
+        SkipUntil(K::Set({K::kRBrace, K::kFn, K::kLet, K::kType, K::kStaticAssert}));
+        if (index_ == before && !AtEof() && !Is(K::kRBrace))
+          Next();
+      }
+    }
+    ExpectClosing(K::kRBrace, open.span);
+    block->span = SpanFrom(begin);
+    return block;
+  }
+
   // Parameters up to and including the `)`. `variadic` is set for a trailing
   // `...` when the caller allows one.
   void ParseParams(std::vector<Node*>& params, const Span& open, bool* variadic) {
+    enum class ParamPhase : uint8_t { kPositional = 0, kDefaulted = 1, kGhosted = 2, kVariadic = 3 };
+    ParamPhase phase = ParamPhase::kPositional;
+
     while (true) {
       if (Accept(K::kRParen))
         return;
@@ -2845,27 +3016,56 @@ class TreeBuilder {
       if (Is(K::kSpread) && variadic != nullptr) {
         Next();
         *variadic = true;
+        phase = ParamPhase::kVariadic;
         Accept(K::kComma);
         ExpectClosing(K::kRParen, open);
         return;
       }
       const auto begin = Here();
       auto* param = Param::New(Span(begin, begin));
+      param->is_ghost = AcceptGhostModifier();
+
       if (Is(K::kLParen))
         param->pattern = ParseTuplePattern(Here());
       else if (Is(K::kLBrace))
         param->pattern = ParseRecordPattern(Here(), false, Name{});
       else
         param->name = ParseName("a parameter name");
-      if (Expect(K::kColon))
+
+      if (Expect(K::kColon)) {
+        if (AcceptGhostModifier()) {
+          if (param->is_ghost) {
+            Report(DiagnosticCodes::kUnexpectedToken, SpanFrom(begin),
+                   "redundant `ghost` / `~` on an already ghost parameter", "remove one modifier");
+          }
+          param->is_ghost = true;
+        }
         param->type = ParseTypeExpr();
-      else
+      } else {
         param->type = NewMissing();
+      }
 
       if (Accept(K::kAssign))
         param->default_value = ParseExpression();
 
       param->span = SpanFrom(begin);
+
+      const ParamPhase current =
+          param->is_ghost ? ParamPhase::kGhosted
+                          : (param->default_value != nullptr ? ParamPhase::kDefaulted : ParamPhase::kPositional);
+      if (current < phase) {
+        if (phase == ParamPhase::kGhosted) {
+          Report(DiagnosticCodes::kUnexpectedToken, param->span, "non-ghost parameters cannot follow ghost parameters",
+                 "move this parameter before any `ghost` / `~` parameters");
+        } else if (phase == ParamPhase::kDefaulted) {
+          Report(DiagnosticCodes::kUnexpectedToken, param->span,
+                 "required positional parameters cannot follow defaulted parameters",
+                 "move this parameter before defaulted parameters, or give it a default value");
+        }
+      } else {
+        phase = current;
+      }
+
       params.push_back(param);
       if (Accept(K::kComma))
         continue;
@@ -3145,8 +3345,36 @@ class TreeBuilder {
       default:
         break;
     }
-    if (directives.empty() && AtSetRule())
-      return ParseSetRule();
+
+    if (directives.empty() && IsGhostModifier() && PeekKind(1) == K::kLBrace)
+      return ParseTopLevelGhostBlock();
+
+    if (IsGhostModifier()) {
+      Next();  // consume `ghost` or `~`
+      switch (PeekKind()) {
+        case K::kFn: {
+          auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+          fn->is_ghost = true;
+          return fn;
+        }
+        case K::kLet: {
+          auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
+          bind->is_ghost = true;
+          return bind;
+        }
+        case K::kType: {
+          auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives)));
+          td->is_ghost = true;
+          return td;
+        }
+        default:
+          ReportHere(DiagnosticCodes::kUnexpectedToken,
+                     "expected `fn`, `let`, `type`, or `{` after `ghost` / `~`, found " + Found(Peek()),
+                     "expected a ghost declaration or block here");
+          return NewError(begin);
+      }
+    }
+
     if (Is(K::kIdent) && PeekKind(1) == K::kAssign)
       return ParseBinding(std::move(directives));
     if (directives.empty() && Peek().Test(kExpressionStart) && !Is(K::kDirective)) {

@@ -1,5 +1,78 @@
 #include "scheme.h"
 
+namespace {
+auto StripBlockIndentation(std::string_view raw) -> std::string {
+  size_t start = 0;
+  while (start < raw.size() && (raw[start] == ' ' || raw[start] == '\t'))
+    ++start;
+
+  if (start < raw.size() && raw[start] == '\r')
+    ++start;
+
+  if (start < raw.size() && raw[start] == '\n') {
+    ++start;
+  } else {
+    start = 0;
+  }
+
+  raw.remove_prefix(start);
+
+  if (const size_t last_nl = raw.rfind('\n'); last_nl != std::string_view::npos) {
+    bool only_ws = true;
+    for (size_t i = last_nl + 1; i < raw.size(); ++i) {
+      if (raw[i] != ' ' && raw[i] != '\t') {
+        only_ws = false;
+        break;
+      }
+    }
+
+    if (only_ws)
+      raw = raw.substr(0, last_nl + 1);
+  }
+
+  std::string_view indent{};
+  for (size_t i = 0; i < raw.size();) {
+    const size_t nl = raw.find('\n', i);
+    const std::string_view line = (nl == std::string_view::npos) ? raw.substr(i) : raw.substr(i, nl - i);
+
+    size_t ws = 0;
+    while (ws < line.size() && (line[ws] == ' ' || line[ws] == '\t'))
+      ++ws;
+
+    if (ws < line.size() && line[ws] != '\r') {
+      indent = line.substr(0, ws);
+      break;
+    }
+
+    if (nl == std::string_view::npos)
+      break;
+
+    i = nl + 1;
+  }
+
+  std::string out{};
+  out.reserve(raw.size());
+  for (size_t i = 0; i < raw.size();) {
+    const size_t nl = raw.find('\n', i);
+    const std::string_view line = (nl == std::string_view::npos) ? raw.substr(i) : raw.substr(i, nl - i);
+
+    size_t strip = 0;
+    while (strip < indent.size() && strip < line.size() && line[strip] == indent[strip])
+      ++strip;
+
+    out.append(line.substr(strip));
+
+    if (nl == std::string_view::npos)
+      break;
+
+    out.push_back('\n');
+    i = nl + 1;
+  }
+
+  return out;
+}
+}  // namespace
+
 namespace scm {
 static inline auto IsDelimiter(char c) -> bool {
   return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '(' || c == ')' || c == '[' || c == ']' || c == '"' ||
@@ -18,6 +91,52 @@ void Reader::SkipTrivia() {
       break;
     }
   }
+}
+
+auto Reader::ReadMultiString() -> Value {
+  pos_ += 3;
+  std::string buf{};
+
+  while (pos_ < src_.size()) {
+    if (pos_ + 3 <= src_.size() && src_[pos_] == '|' && src_[pos_ + 1] == '|' && src_[pos_ + 2] == '|') {
+      pos_ += 3;
+      return state_.MakeString(StripBlockIndentation(buf));
+    }
+
+    char c = src_[pos_++];
+    if (c == '\\' && pos_ < src_.size()) {
+      char esc = src_[pos_++];
+      switch (esc) {
+        case 'n':
+          buf.push_back('\n');
+          break;
+
+        case 't':
+          buf.push_back('\t');
+          break;
+
+        case 'r':
+          buf.push_back('\r');
+          break;
+
+        case '\\':
+          buf.push_back('\\');
+          break;
+
+        case '"':
+          buf.push_back('"');
+          break;
+
+        default:
+          buf.push_back(esc);
+          break;
+      }
+    } else {
+      buf.push_back(c);
+    }
+  }
+
+  return state_.MakeString(StripBlockIndentation(buf));
 }
 
 auto Reader::ReadString() -> Value {
@@ -147,6 +266,8 @@ auto Reader::Read() -> Value {
     return ReadList(']');
   else if (c == '"')
     return ReadString();
+  else if (c == '|')
+    return ReadMultiString();
   else if (c == '\'') {
     ++pos_;
     return WrapQuote("quote");

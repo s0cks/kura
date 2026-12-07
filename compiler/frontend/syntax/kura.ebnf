@@ -36,6 +36,7 @@ lower         = ? a-z ? ;
 upper         = ? A-Z ? ;
 digit         = ? 0-9 ? ;
 word-char     = lower | upper | digit | '_' ;
+ghostMod      = 'ghost' | '~' ;
 
 (* The lexer takes the longest match; on a tie, keywords/literals beat `name`. *)
 
@@ -106,18 +107,18 @@ source        = { item } ;
 item          = { directive } ( typeDecl | conceptDecl | fnDecl | testDecl | benchmarkDecl
 
                               | externDecl | useDecl | mountDecl | binding )
+              | ghostItemBlock
               | setRule                                 (* no directives on set rules *)
               | staticAssert ;                          (* ...or on static-assert *)
 
-binding       = 'let' ( name | Name | recordPattern | tuplePattern ) [ ':' type ] '=' expression
-              | name '=' expression ;                   (* redefinition *)
-                (* `Name` (PascalCase) is only legal when bound to a `concept` witness
-                   (`let UserByAge: Ord<User> = { ... }` or `let Both = UserEq & UserHash`). *)
+ghostItemBlock= ghostMod '{' { { directive } ( fnDecl | typeDecl | binding ) | staticAssert | ghostItemBlock } '}' ;
+                (* Top-level verification block: all inner `fn`, `type`, and `let` items
+                   are implicitly marked `ghost` and registered in the module's ghost scope. *)
 
-typeDecl      = 'type' Name [ '<' Name { ',' Name } '>' ] '=' [ 'distinct' ] type [ 'when' expression ] ;
-                (* `distinct` creates a nominal type with the same runtime layout as `type`,
-                   constructed via `Name(val)` and unwrapped via `BaseType(val)`.
-                   Inside `when`, `_` is bound to the value being refined. *)
+binding       = [ ghostMod ] 'let' ( name | Name | recordPattern | tuplePattern ) [ ':' type ] '=' expression
+              | name '=' expression ;                   (* redefinition; illegal on runtime vars inside ghost context *)
+
+typeDecl      = [ ghostMod ] 'type' Name [ '<' Name { ',' Name } '>' ] '=' [ 'distinct' ] type [ 'when' expression ] ;
 
 conceptDecl   = 'concept' Name [ '<' Name { ',' Name } '>' ] (
                   '=' type
@@ -131,7 +132,8 @@ conceptDecl   = 'concept' Name [ '<' Name { ',' Name } '>' ] (
 lawDecl       = 'law' name '(' [ params ] ')' '=>' expression ;
                 (* Verified automatically during `kurac test` against every witness of the concept. *)
 
-fnDecl        = [ 'ghost' ] 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
+
+fnDecl        = [ ghostMod ] 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
                 { contractClause }
                 '=>' ( { setRule } expression | '???' ) ;
 
@@ -142,8 +144,13 @@ externDecl    = 'extern' [ string ] 'fn' [ '<' Name { ',' Name } '>' ] cName '('
                 { contractClause }
                 [ '=>' expression ] ;
 
-param         = ( name | tuplePattern | recordPattern ) ':' type [ '=' expression ] ;
-                (* Default values (`= UserByAge`) are supported for compile-time concept witnesses. *)
+params        = param { ',' param } [ ',' ] ;
+                (* Monotonic parameter order: positional -> defaulted -> ghosted -> variadic (`...`).
+                   Non-ghost parameters cannot follow ghost parameters. *)
+
+param         = [ ghostMod ] ( name | tuplePattern | recordPattern ) ':' [ ghostMod ] type [ '=' expression ] ;
+                (* `~x: Int`, `ghost x: Int`, and `x: ~Int` all declare a ghost parameter.
+                   Redundant `ghost` / `~` on both sides is an error. *)
 
 useDecl       = 'use' string [ 'as' ( name | Name ) ] ;
                 (* an interpolated string cannot be the header. A header ending in `.h` is a C header (see
@@ -232,14 +239,19 @@ assertStmt    = assertion '(' expression [ ',' [ string ] ] ')' ;
 type             = intersectionType { '|' intersectionType } ;
 intersectionType = typeMember { '&' typeMember } ;
 
-typeMember       = ( Name '(' type ')'                        (* variant with a payload *)
-                   | Name [ typeArgs ]                        (* named type *)
-                   | ( name | Name ) '.' cName [ typeArgs ]   (* from a `use`d header, or `c.int` *)
+typeMember       = '&' typeMember                                (* second-class immutable borrow: &T *)
+                 | ( Name '(' type ')'                           (* variant with a payload *)
+                   | Name [ typeArgs ]                           (* named type, including Bind<T> *)
+
+                   | ( name | Name ) '.' cName [ typeArgs ]      (* from a `use`d header, or `c.int` *)
                    | 'None'
-                   | '{' [ field { ',' field } [ ',' ] ] '}'  (* record type *)
+                   | '{' [ field { ',' field } [ ',' ] ] '}'     (* record type *)
                    | parenType
-                   ) { '?' } ;
-                   (* `T?` is shorthand for `Optional<T>` (`T | None`), e.g. `Int?`, `(Int, Int)?`. *)
+                   ) { '*' | '?' } ;
+                   (* `T*` is a raw C FFI pointer; `T*?` is a nullable pointer (`Optional<T*>`).
+                      `Bind<T>` is a two-way reactive lens into `State`.
+                      `&T` and `Bind<T>` are second-class: allowed in parameters and locals,
+                      but cannot be returned from functions or stored in records, tuples, or `Seq`s. *)
 
 parenType     = '(' [ type { ',' type } [ ',' ] ] ')' '=>' type      (* function type: (Int, Int) => Int, () => Int *)
               | '(' type ',' [ type { ',' type } [ ',' ] ] ')'       (* tuple type: (Int, String), (Int,) *)
@@ -256,7 +268,9 @@ parenType     = '(' [ type { ',' type } [ ',' ] ] ')' '=>' type      (* function
                        fn all(): Seq<((Int) => Int)> => []
                    (this holds for extern return types as well) *)
 
-field         = name [ '?' ] ':' type ;
+field            = [ ghostMod ] name [ '?' ] ':' [ ghostMod ] type ;
+                   (* `~inv: Int`, `ghost inv: Int`, and `inv: ~Int` declare a zero-size ghost field
+                      that is stripped from runtime struct layouts. *)
 typeArgs      = '<' type { ',' type } '>' ;
 
 
@@ -298,7 +312,29 @@ equality      = comparison { ( '==' | '!=' ) comparison } ;
 comparison    = additive { ( '<' | '<=' | '>' | '>=' ) additive } ;
 additive      = multiplicative { ( '+' | BIN_MINUS ) multiplicative } ;
 multiplicative= unary { ( '*' | '/' | '%' | '&' ) unary } ;
-unary         = { '-' | '!' } postfix ;
+(* Precedence level 12 (prefix unary): *)
+(*   12  prefix  -  !  &                                                    *)
+
+unary         = { '-' | '!' | '&' } postfix ;
+                (* `&expr` takes a scoped borrow `&T` of an addressable runtime lvalue
+                   (`name`, `a.b`, `xs[i]`); temporaries and ghost variables cannot be borrowed. *)
+
+primary       = number | string | 'true' | 'false' | 'None' | unit | color
+
+              | name | Name | '_'
+              | seq | comprehension
+              | record | recordUpdate | block | ghostBlock
+              | ghostExpr
+
+              | ifExpr | whenExpr | matchExpr | forExpr
+              | lambda
+              | '(' expression ')'
+              | tuple
+              | uiElement ;
+
+ghostExpr     = ghostMod '(' expression ')' ;
+                (* Evaluates `expression` inside a ghost context and marks the result as ghost.
+                   Required at call sites for every ghost parameter: `my-fn(10, 10, ~(true))`. *)
 postfix       = primary { '.' member | '?.' member | args | '?.' args | index | '?.' index } ;
 args          = '(' [ arg { ',' arg } [ ',' ] ] ')' ;
 arg           = '_' | expression ;                       (* whole-argument `_` = placeholder *)
@@ -319,15 +355,6 @@ member        = name | Name | raw-name | keyword | color ;
    `f(g(x))`. Composition operands are stages: `add(10) >> mul(2)` is
    `(x) => mul(add(x, 10), 2)`. *)
 
-primary       = number | string | 'true' | 'false' | 'None' | unit | color
-              | name | Name | '_'                        (* '_' only where the rules above allow *)
-              | seq | comprehension
-              | record | recordUpdate | block 
-              | ifExpr | whenExpr | matchExpr | forExpr
-              | lambda
-              | '(' expression ')'
-              | tuple
-              | uiElement ;
 
 tuple         = '(' tupleElem ',' [ tupleElem { ',' tupleElem } [ ',' ] ] ')' ;
 tupleElem     = expression
@@ -357,9 +384,7 @@ updateEntry   = path ( ':' | '+=' | '-=' | '*=' | '/=' | '%=' ) expression ;
                    a field may be updated once per update; at least one entry *)
 
 block         = '{' { binding | setRule | staticAssert | expression | ghostBlock | deferBlock } '}' ;
-                (* Multiple expressions are allowed; the final expression is the block's value
-                   (or `None` if the block ends with a statement). *)
-ghostBlock    = 'ghost' block ;
+ghostBlock    = ghostMod block ;
 deferBlock    = 'defer' block ;
 
 ifExpr        = 'if' condition block 'else' ( ifExpr | block ) ;    (* `else` required *)
@@ -421,7 +446,23 @@ rangeEnd      = [ '-' ] ( number | unit | color ) ;
    expressions in alternation. "x is {pos.x}" is "x is ", pos.x, "". Each
    interpolation holds exactly one expression, which may itself contain strings. *)
 
-uiElement     = { directive } '#' name [ '(' [ elementArgs ] ')' ] [ '{' { uiChild } '}' ] ;
+uiElement     = { directive } [ ghostMod ] '#' name [ '(' [ elementArgs ] ')' ]
+                { contractClause }
+                [ '{' { uiChild } '}' ] ;
+                (* `~#element(...)` / `ghost #element(...)` is type-checked in a ghost context
+                   and erased from the runtime render tree.
+                   Contract clauses (`requires`, `ensures`, `static-requires`, `static-ensures`)
+                   have all named/punned props in scope by name plus `has-prop(prop-name)`. *)
+
+uiChild       = [ ghostMod ] uiElement
+              | binding
+              | setRule
+              | ghostBlock
+              | string
+              | unit
+
+              | whenExpr | ifExpr | forExpr | matchExpr
+              | expression ;
 elementArgs   = uiId [ ',' uiArgs ] | uiArgs ;
 uiId          = ':' name ;                               (* #button(:my-button, fill: red); first arg *)
 uiArgs        = uiArg { ',' uiArg } [ ',' ] ;
@@ -429,19 +470,17 @@ uiArg         = name ':' expression
               | name ':'                                 (* a pun, when `,` or `)` follows: #button(width:) *)
               | '...' expression                         (* record -> properties; later entry wins *)
               | expression ;                             (* positional; must come last *)
-uiChild       = uiElement | binding | setRule
-              | string                                   (* a text node, #text("...") *)
-              | unit                                     (* spacer: 1fr, 10px, 50% *)
-              | whenExpr | ifExpr | forExpr | matchExpr
-              | expression ;                             (* starting with a name: a call, helper(1, 2) *)
-                (* a name that is the LAST argument, with no comma after it, is positional:
-                   #text(label). Adjacent strings stay separate text nodes. *)
 
 
 (* ============================================================================
    7. CONTEXT RULES  (updates)
    ============================================================================ *)
 (*
+• ghost / ~ isolation: Ghost items (~fn, ~let, ~type), ghost fields (~inv: Int / inv: ~Int), ghost parameters (~z: T / z: ~T), ghost blocks (~{ ... }), and ghost expressions (~(expr)) are erased before runtime code generation. Ghost contexts may read outer runtime variables, but cannot reassign runtime variables or leak ghost values into runtime bindings, fields, or non-ghost call arguments.
+• Ghost call arguments: Every ghost parameter (~z: T) requires an explicit ~(expr) or ghost (expr) argument at the call site; passing a non-ghost expression or passing ~(...) to a non-ghost parameter is an error.
+• Parameter ordering: Parameters must appear in monotonic order: positional → defaulted → ghosted → variadic (...).
+• Second-class &T and Bind<T>: &T and Bind<T> are valid in function parameters and local bindings, and auto-dereference on .member access, but cannot appear in function return types, record fields, tuple elements, variant payloads, or Seq<T>.
+• UI element contracts: Inside requires / static-requires on #element, every resolved prop on the element (including active set rule defaults) is in scope by name, and has-prop(name) tests statically whether name was supplied. Inside ensures / static-ensures, _ refers to the constructed element
    `_` scope       `_` is valid as: (1) whole call argument (partial application),
                    (2) pipe stage value (`x |> _ + 1`), (3) return value inside `ensures` /
                    `static-ensures`, and (4) subject value inside a `typeDecl` `when` refinement.

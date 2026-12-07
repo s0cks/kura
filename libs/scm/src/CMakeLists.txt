@@ -5,6 +5,8 @@ target_sources(kura-scheme
          emitter.cc
          eval.cc
          reader.cc
+         doctests.cc
          reflector.cc
          runtime.cc
-         state.cc)
+         state.cc
+         jit.cc)

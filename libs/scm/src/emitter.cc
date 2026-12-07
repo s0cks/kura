@@ -1,4 +1,5 @@
 #include <llvm/IR/CFG.h>
+#include <llvm/Support/CodeGen.h>
 
 #include "scheme.h"
 
@@ -46,21 +47,21 @@ SchemeLlvmEmitter::SchemeLlvmEmitter(SchemeState& state, llvm::LLVMContext& lctx
   };
 
   rt_make_closure_ =
-      decl("kura_rt_make_closure", llvm::FunctionType::get(i64_ty_, {ptr_ty_, ptr_ty_, ptr_ty_, i32_ty_}, false));
-  rt_call_ = decl("kura_rt_call", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i64_ty_, ptr_ty_, i32_ty_}, false));
+      decl("djeme_rt_make_closure", llvm::FunctionType::get(i64_ty_, {ptr_ty_, ptr_ty_, ptr_ty_, i32_ty_}, false));
+  rt_call_ = decl("djeme_rt_call", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i64_ty_, ptr_ty_, i32_ty_}, false));
   rt_call_global_ =
-      decl("kura_rt_call_global", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i32_ty_, ptr_ty_, i32_ty_}, false));
-  rt_tail_call_ = decl("kura_rt_tail_call", fn_ty_);
-  rt_tail_buffer_ = decl("kura_rt_tail_buffer", llvm::FunctionType::get(ptr_ty_, {ptr_ty_}, false));
-  rt_global_get_ = decl("kura_rt_global_get", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i32_ty_}, false));
-  rt_global_set_ = decl("kura_rt_global_set", llvm::FunctionType::get(void_ty, {ptr_ty_, i32_ty_, i64_ty_}, false));
-  rt_cons_ = decl("kura_rt_cons", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i64_ty_, i64_ty_}, false));
+      decl("djeme_rt_call_global", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i32_ty_, ptr_ty_, i32_ty_}, false));
+  rt_tail_call_ = decl("djeme_rt_tail_call", fn_ty_);
+  rt_tail_buffer_ = decl("djeme_rt_tail_buffer", llvm::FunctionType::get(ptr_ty_, {ptr_ty_}, false));
+  rt_global_get_ = decl("djeme_rt_global_get", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i32_ty_}, false));
+  rt_global_set_ = decl("djeme_rt_global_set", llvm::FunctionType::get(void_ty, {ptr_ty_, i32_ty_, i64_ty_}, false));
+  rt_cons_ = decl("djeme_rt_cons", llvm::FunctionType::get(i64_ty_, {ptr_ty_, i64_ty_, i64_ty_}, false));
   rt_make_rest_ =
-      decl("kura_rt_make_rest", llvm::FunctionType::get(i64_ty_, {ptr_ty_, ptr_ty_, i32_ty_, i32_ty_}, false));
-  rt_arity_error_ = decl("kura_rt_arity_error",
+      decl("djeme_rt_make_rest", llvm::FunctionType::get(i64_ty_, {ptr_ty_, ptr_ty_, i32_ty_, i32_ty_}, false));
+  rt_arity_error_ = decl("djeme_rt_arity_error",
                          llvm::FunctionType::get(i64_ty_, {ptr_ty_, ptr_ty_, i32_ty_, i32_ty_, i32_ty_}, false));
   rt_closure_patch_ =
-      decl("kura_rt_closure_patch", llvm::FunctionType::get(void_ty, {i64_ty_, i32_ty_, i64_ty_}, false));
+      decl("djeme_rt_closure_patch", llvm::FunctionType::get(void_ty, {i64_ty_, i32_ty_, i64_ty_}, false));
 }
 
 void SchemeLlvmEmitter::CollectSymbols(const CoreExpr& e) {
@@ -542,6 +543,7 @@ void SchemeLlvmEmitter::EmitProgram(const CoreProgram& program) {
   for (const auto& lam : program.lambdas) {
     auto* fn = llvm::Function::Create(fn_ty_, llvm::GlobalValue::InternalLinkage, lam.symbol_name, &mod_);
     fn->addFnAttr(llvm::Attribute::NoUnwind);
+    fn->setUWTableKind(llvm::UWTableKind::Default);
     compiled_fns_.push_back(fn);
   }
 

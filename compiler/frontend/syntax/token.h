@@ -50,7 +50,8 @@ namespace kura::syntax {
   V(Concept, "concept")                \
   V(Law, "law")                        \
   V(Distinct, "distinct")              \
-  V(Defer, "defer")
+  V(Defer, "defer")                    \
+  V(Ghost, "ghost")
 
 #define FOR_EACH_PUNCTUATION_TOKEN(V) \
   V(BinMinus, "-")                    \
@@ -95,7 +96,8 @@ namespace kura::syntax {
   V(LBrack,   "[")                    \
   V(RBrack,   "]")                    \
   V(TODO, "???")                      \
-  V(Amp, "&")
+  V(Amp, "&")                         \
+  V(Tilde, "~")
 
 #define FOR_EACH_VALUE_TOKEN(V)     \
   V(PxLit,      "<px>")             \

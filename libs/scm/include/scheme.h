@@ -7,7 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <functional>
+#include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -16,6 +19,7 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/Support/Error.h>
 #include <memory>
 #include <optional>
 #include <span>
@@ -31,6 +35,7 @@
 #include "compiler/frontend/span.h"
 #include "compiler/frontend/syntax/ast.h"
 #include "compiler/frontend/syntax/parser.h"
+#include "djot.h"
 
 namespace scm {
 using Symbol = uint32_t;
@@ -425,6 +430,10 @@ static inline auto ExtractSpan(Value v) -> kura::Span {
   return kura::Span{};
 }
 
+struct AssertionError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 using CompiledFn = uint64_t (*)(SchemeState* state, const uint64_t* captures, const uint64_t* args, uint32_t argc);
 
 // Descriptor emitted by kura-scmc into the object file (one per unit). The
@@ -553,6 +562,22 @@ class SchemeState {
   void RegisterDiagnosticBuiltins(kura::syntax::DiagnosticList& diagnostics);
 };
 
+struct DocTest {
+  std::string name{};
+  size_t line = 0;
+  bool should_fail = false;
+  bool is_no_run = false;
+  std::string code{};
+};
+
+struct ExtractedDjot {
+  std::string text;
+  std::vector<uint32_t> line_map{0};  // 1-indexed: line_map[1] -> 1-based .djtss line
+};
+
+auto ExtractDjotDoc(std::string_view src) -> ExtractedDjot;
+auto CollectDjemeDocTests(const djot::Document* doc) -> std::vector<DocTest>;
+
 class Reader {
   SchemeState& state_;
   std::string_view src_;
@@ -561,11 +586,16 @@ class Reader {
   void SkipTrivia();
   auto ReadAtom() -> Value;
   auto ReadString() -> Value;
+  auto ReadMultiString() -> Value;
   auto ReadList(char close_char) -> Value;
 
   auto WrapQuote(std::string_view sym_name) -> Value {
     Value datum = Read();
     return state_.Cons(Value::FromSymbol(state_.Intern(sym_name)), state_.Cons(datum, Value::Nil()));
+  }
+
+  inline auto IsEndOfMultiString() const -> bool {
+    return pos_ < (src_.size() - 2) && !(src_[pos_ + 0] == '|' && src_[pos_ + 1] == '|' && src_[pos_ + 2] == '|');
   }
 
  public:
@@ -575,6 +605,28 @@ class Reader {
   ~Reader() = default;
 
   auto Read() -> Value;
+};
+
+class SchemeJit {
+ private:
+  scm::SchemeState state_{};
+  std::unique_ptr<llvm::orc::LLJIT> jit_{};
+  size_t eval_counter_ = 0;
+
+ public:
+  SchemeJit();
+  ~SchemeJit() = default;
+
+  auto State() -> scm::SchemeState& {
+    return state_;
+  }
+
+  auto State() const -> const scm::SchemeState& {
+    return state_;
+  }
+
+  void LoadPrelude(const std::string_view rhs);
+  auto EvalSource(const std::string_view rhs) -> scm::Value;
 };
 
 // Thrown by ClosureConverter for malformed or unsupported source forms.
@@ -818,19 +870,19 @@ struct CompiledClosure : HeapObj {
 }  // namespace scm
 
 extern "C" {
-uint64_t kura_rt_make_closure(scm::SchemeState* state, scm::CompiledFn fn, const uint64_t* captures,
-                              uint32_t num_captures);
-uint64_t kura_rt_call(scm::SchemeState* state, uint64_t callee, const uint64_t* args, uint32_t argc);
-uint64_t kura_rt_tail_call(scm::SchemeState* state, const uint64_t* callee_box, const uint64_t* args, uint32_t argc);
-uint64_t kura_rt_call_global(scm::SchemeState* state, uint32_t sym_id, const uint64_t* args, uint32_t argc);
-uint64_t* kura_rt_tail_buffer(scm::SchemeState* state);
-uint64_t kura_rt_cons(scm::SchemeState* state, uint64_t car, uint64_t cdr);
-uint64_t kura_rt_make_rest(scm::SchemeState* state, const uint64_t* args, uint32_t nfixed, uint32_t argc);
-uint64_t kura_rt_arity_error(scm::SchemeState* state, const char* name, uint32_t expected, uint32_t got,
-                             uint32_t has_rest);
-void kura_rt_closure_patch(uint64_t closure, uint32_t idx, uint64_t val);
-uint64_t kura_rt_global_get(scm::SchemeState* state, uint32_t sym_id);
-void kura_rt_global_set(scm::SchemeState* state, uint32_t sym_id, uint64_t val);
+uint64_t djeme_rt_make_closure(scm::SchemeState* state, scm::CompiledFn fn, const uint64_t* captures,
+                               uint32_t num_captures);
+uint64_t djeme_rt_call(scm::SchemeState* state, uint64_t callee, const uint64_t* args, uint32_t argc);
+uint64_t djeme_rt_tail_call(scm::SchemeState* state, const uint64_t* callee_box, const uint64_t* args, uint32_t argc);
+uint64_t djeme_rt_call_global(scm::SchemeState* state, uint32_t sym_id, const uint64_t* args, uint32_t argc);
+uint64_t* djeme_rt_tail_buffer(scm::SchemeState* state);
+uint64_t djeme_rt_cons(scm::SchemeState* state, uint64_t car, uint64_t cdr);
+uint64_t djeme_rt_make_rest(scm::SchemeState* state, const uint64_t* args, uint32_t nfixed, uint32_t argc);
+uint64_t djeme_rt_arity_error(scm::SchemeState* state, const char* name, uint32_t expected, uint32_t got,
+                              uint32_t has_rest);
+void djeme_rt_closure_patch(uint64_t closure, uint32_t idx, uint64_t val);
+uint64_t djeme_rt_global_get(scm::SchemeState* state, uint32_t sym_id);
+void djeme_rt_global_set(scm::SchemeState* state, uint32_t sym_id, uint64_t val);
 }  // extern "C"
 
 #endif  // SCHEME_H

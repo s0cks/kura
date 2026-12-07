@@ -57,6 +57,8 @@ namespace kura::syntax {
   V(VarRef)              \
   V(VariantRef)          \
   V(SeqLit)              \
+  V(RefType)             \
+  V(PtrType)             \
   V(TupleType)           \
   V(TupleLit)            \
   V(TuplePattern)        \
@@ -331,7 +333,8 @@ struct Arg : Node {
 
 // `name: Type` in a function or extern signature.
 struct Param : Node {
-  DEFINE_NODE(Param)
+  DEFINE_NODE(Param);
+  bool is_ghost = false;
   Name name{};
   Node* type = nullptr;
   Node* pattern = nullptr;
@@ -346,10 +349,11 @@ struct Param : Node {
 
 // `name: Type` or `name?: Type` in a record type.
 struct Field : Node {
-  DEFINE_NODE(Field)
+  DEFINE_NODE(Field);
   Name name{};
-  bool optional = false;
   Node* type = nullptr;
+  bool optional = false;
+  bool is_ghost = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, type);
@@ -373,6 +377,7 @@ struct TypeDecl : Node {
   std::vector<Name> type_params{};
   Node* type = nullptr;
   bool is_distinct = false;
+  bool is_ghost = false;
   Node* predicate = nullptr;
 
   void ForEachChild(const NodeFn& fn) const override {
@@ -397,6 +402,7 @@ struct FnDecl : Node {
   std::vector<ContractClause*> contracts{};
   Node* body = nullptr;
   std::vector<Name> type_params{};
+  bool is_ghost = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
@@ -514,6 +520,7 @@ struct Binding : Node {
   DEFINE_DECL_NODE(Binding);
   std::vector<Node*> directives{};
   bool is_let = true;
+  bool is_ghost = false;
   Name name{};
   Node* pattern = nullptr;     // optional, instead of `name`
   Node* annotation = nullptr;  // optional
@@ -772,6 +779,8 @@ struct Block : Node {
   DEFINE_NODE(Block)
   std::vector<Node*> statements{};  // Binding, SetRule or StaticAssert
   Node* result = nullptr;           // optional
+  bool is_ghost = false;
+  bool is_toplevel = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, statements);
@@ -884,7 +893,9 @@ struct UiElement : Node {
   Name id{};
   bool has_props = false;
   std::vector<Node*> props{};  // Arg
+  std::vector<ContractClause*> contracts{};
   bool has_children = false;
+  bool is_ghost = false;
   // UiElement, Binding or SetRule, and expressions that stand for content: a
   // string (a text node), a `10px`/`50%`/`1fr` spacer, `when`, `if`, `for`,
   // `match`, or a call to a helper that returns a node.
@@ -897,6 +908,7 @@ struct UiElement : Node {
     detail::VisitAll(fn, directives);
     detail::VisitAll(fn, props);
     detail::VisitAll(fn, children);
+    detail::VisitAll(fn, contracts);
     detail::Visit(fn, expansion);
   }
 };
@@ -905,6 +917,7 @@ struct UiElement : Node {
 struct Paren : Node {
   DEFINE_NODE(Paren)
   Node* inner = nullptr;
+  bool is_ghost = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, inner);
@@ -912,7 +925,7 @@ struct Paren : Node {
 };
 
 struct Unary : Node {
-  enum Op : uint8_t { kNeg, kNot };
+  enum Op : uint8_t { kNeg, kNot, kAddrOf };
   DEFINE_NODE(Unary)
   Op op = kNeg;
   Span op_span{};
@@ -1197,6 +1210,16 @@ struct Defer : Node {
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, body);
   }
+};
+
+struct RefType : Node {
+  DEFINE_NODE(RefType);
+  Node* inner = nullptr;
+};
+
+struct PtrType : Node {
+  DEFINE_NODE(PtrType);
+  Node* inner = nullptr;
 };
 
 #undef DEFINE_NODE

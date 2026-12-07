@@ -3,6 +3,12 @@ type State = {
   message: String,
 }
 
+test "default value" {
+  let r: State = State{}
+  assert(r.count == 0)
+  assert(r.message == "")
+}
+
 fn ident({ count, message }: State): State =>
   {
     count: count,
