@@ -27,17 +27,17 @@ class CompilerTest : public ::testing::Test {
       syms[jit_->mangleAndIntern(name)] = {llvm::orc::ExecutorAddr(reinterpret_cast<uint64_t>(fn)),
                                            llvm::JITSymbolFlags::Exported};
     };
-    add("kura_rt_make_closure", &kura_rt_make_closure);
-    add("kura_rt_call", &kura_rt_call);
-    add("kura_rt_call_global", &kura_rt_call_global);
-    add("kura_rt_tail_call", &kura_rt_tail_call);
-    add("kura_rt_tail_buffer", &kura_rt_tail_buffer);
-    add("kura_rt_global_get", &kura_rt_global_get);
-    add("kura_rt_global_set", &kura_rt_global_set);
-    add("kura_rt_cons", &kura_rt_cons);
-    add("kura_rt_make_rest", &kura_rt_make_rest);
-    add("kura_rt_arity_error", &kura_rt_arity_error);
-    add("kura_rt_closure_patch", &kura_rt_closure_patch);
+    add("djeme_rt_make_closure", &djeme_rt_make_closure);
+    add("djeme_rt_call", &djeme_rt_call);
+    add("djeme_rt_call_global", &djeme_rt_call_global);
+    add("djeme_rt_tail_call", &djeme_rt_tail_call);
+    add("djeme_rt_tail_buffer", &djeme_rt_tail_buffer);
+    add("djeme_rt_global_get", &djeme_rt_global_get);
+    add("djeme_rt_global_set", &djeme_rt_global_set);
+    add("djeme_rt_cons", &djeme_rt_cons);
+    add("djeme_rt_make_rest", &djeme_rt_make_rest);
+    add("djeme_rt_arity_error", &djeme_rt_arity_error);
+    add("djeme_rt_closure_patch", &djeme_rt_closure_patch);
     llvm::cantFail(jit_->getMainJITDylib().define(llvm::orc::absoluteSymbols(std::move(syms))));
   }
 

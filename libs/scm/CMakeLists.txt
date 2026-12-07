@@ -22,7 +22,17 @@ add_subdirectory(benchmarks)
 add_subdirectory(tests)
 
 add_executable(kura-scmc
-  main.cc)
+  main.cc
+  cmd.cc
+  cmd_build.cc
+  cmd_doc.cc
+  cmd_eval.cc
+  cmd_info.cc
+  cmd_repl.cc
+  cmd_run.cc
+  cmd_test.cc
+  cmd_version.cc)
+
 target_link_libraries(kura-scmc
   PRIVATE kura-scheme
           argparse::argparse)

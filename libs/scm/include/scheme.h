@@ -37,7 +37,14 @@
 #include "compiler/frontend/syntax/parser.h"
 #include "djot.h"
 
+#define DJEME_VERSION "0.0.0"
+
 namespace scm {
+class DjemeError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
 using Symbol = uint32_t;
 static constexpr const auto kInvalidSymbol = UINT32_MAX;
 
