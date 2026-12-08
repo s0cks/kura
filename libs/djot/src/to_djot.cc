@@ -120,7 +120,7 @@ class DjotEmitter {
   }
 
   auto Emit(const Block& rhs) -> std::string {
-    EmitBlocks({const_cast<Block*>(&rhs)});
+    EmitBlock(&rhs);
     return CleanOut();
   }
 
@@ -560,7 +560,7 @@ class DjotEmitter {
 
     switch (node->GetKind()) {
       case Node::kText:
-        AppendEscapedDjotText(out_, node->As<Text>()->text);
+        WriteRaw(node->As<Text>()->text);
         break;
 
       case Node::kSoftBreak:
