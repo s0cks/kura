@@ -17,6 +17,7 @@ add_executable(kurac
   cmd_run.cc
   cmd_test.cc
   cmd_version.cc
+  cmd_mcp.cc
   cmd_complete.cc
   cmd_completion.cc)
 target_include_directories(kurac
@@ -27,6 +28,7 @@ target_link_libraries(kurac
          kura-util
          kura-build-info
          kura-linter
+         kura-mcp-server
          re2::re2
          argparse::argparse
          jansson::jansson)

@@ -54,6 +54,7 @@ add_subdirectory(linter)
 add_subdirectory(formatter)
 add_subdirectory(explain)
 add_subdirectory(info)
+add_subdirectory(mcp)
 
 add_subdirectory(renderer)
 

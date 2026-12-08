@@ -113,7 +113,8 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
   V(Version, version)          \
   V(Doc, doc)                  \
   V(Completion, completion)    \
-  V(Complete, complete)
+  V(Complete, complete)        \
+  V(Mcp, mcp)
 
 #define REGISTER_SUBCOMMAND(Name, Subcommand)             \
   argparse::ArgumentParser Subcommand##_cmd(#Subcommand); \
@@ -153,14 +154,14 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
     opts.is_info = true;
   } else if (program.is_subcommand_used("doc")) {
     opts.is_doc = true;
-  } else if (program.is_subcommand_used("version")) {
-    opts.is_version = true;
   } else if (program.is_subcommand_used("lint")) {
     opts.is_lint = true;
   } else if (program.is_subcommand_used("completion")) {
     opts.is_completion = true;
   } else if (program.is_subcommand_used("complete")) {
     opts.is_complete = true;
+  } else if (program.is_subcommand_used("mcp")) {
+    opts.is_mcp = true;
   } else {
     std::cerr << program;
     return false;
@@ -223,6 +224,8 @@ auto main(int argc, char** argv) -> int {
     return RunFormat(opts);
   else if (opts.is_doc)
     return RunDoc(opts);
+  else if (opts.is_mcp)
+    return RunMcp(opts);
 
   LocalScope* scope = LocalScope::New();
   Module* m = nullptr;

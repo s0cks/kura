@@ -78,6 +78,8 @@ struct CompleteOptions {
   uint64_t cword = 0;
 };
 
+struct McpOptions {};
+
 struct CliOptions {
   std::string error_code{};
   std::string filename{};
@@ -109,11 +111,12 @@ struct CliOptions {
   bool is_doc = false;
   bool is_version = false;
   bool is_completion = false;
-  bool is_complete = true;
+  bool is_complete = false;
   bool is_bench = false;
   bool is_run = false;
   bool is_format = false;
   bool is_explain = false;
+  bool is_mcp = false;
   bool is_explain_list = false;
   bool explain_last = false;
   std::string filter{};
@@ -126,6 +129,7 @@ struct CliOptions {
 
   CompleteOptions complete{};
   CompletionOptions completion{};
+  McpOptions mcp{};
 
   cli::Format format = cli::Format::kPretty;
   DocFormat doc_format = DocFormat::kMarkdown;
@@ -148,6 +152,7 @@ DECLARE_COMMAND(Check);
 DECLARE_COMMAND(Doc);
 DECLARE_COMMAND(Complete);
 DECLARE_COMMAND(Completion);
+DECLARE_COMMAND(Mcp);
 #undef DECLARE_COMMAND
 
 static inline void RegisterPagerArgs(argparse::ArgumentParser& cmd, CliOptions& opts) {
