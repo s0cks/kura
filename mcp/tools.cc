@@ -1,5 +1,45 @@
 #include "mcp/tools.h"
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+
+static const constexpr char kExplainData[] = {
+#if defined(__has_embed)
+#embed "tools/explain.json" if_empty()
+#endif
+};
+static const constexpr std::string_view kExplain{kExplainData, sizeof(kExplainData)};
+
+static const constexpr char kFormatData[] = {
+#if defined(__has_embed)
+#embed "tools/format.json" if_empty()
+#endif
+};
+static const constexpr std::string_view kFormat{kFormatData, sizeof(kFormatData)};
+
+static const constexpr char kTestData[] = {
+#if defined(__has_embed)
+#embed "tools/test.json" if_empty()
+#endif
+};
+static const constexpr std::string_view kTest{kTestData, sizeof(kTestData)};
+
+static const constexpr char kLintData[] = {
+#if defined(__has_embed)
+#embed "tools/lint.json" if_empty()
+#endif
+};
+static const constexpr std::string_view kLint{kLintData, sizeof(kLintData)};
+
+static const constexpr char kBenchmarkData[] = {
+#if defined(__has_embed)
+#embed "tools/benchmark.json" if_empty()
+#endif
+};
+static const constexpr std::string_view kBenchmark{kBenchmarkData, sizeof(kBenchmarkData)};
+
+#pragma clang diagnostic pop
+
 namespace kura::mcp {
 void Tool::ToJson(json_t* doc) const {
   json_object_set(doc, "name", json_string(name.data()));
@@ -31,29 +71,8 @@ void ToolsList::ToJson(json_t* doc) const {
 
 static std::vector<Tool> all_tools{};
 
-static inline auto CreateExplainToolInputSchema() -> json_t* {
-  json_t* input_scheme = json_object();
-  if (input_scheme) {
-    json_object_set(input_scheme, "type", json_string("object"));
-
-    json_t* required = json_array();
-    if (required) {
-      json_array_append(required, json_string("code"));
-      json_object_set(input_scheme, "required", required);
-    }
-
-    json_t* properties = json_object();
-    if (properties) {
-      json_t* code = json_object();
-      if (code) {
-        json_object_set(code, "type", json_string("string"));
-        json_object_set(code, "description", json_string("The code to explain"));
-        json_object_set(properties, "code", code);
-      }
-      json_object_set(input_scheme, "properties", properties);
-    }
-  }
-  return input_scheme;
+static inline auto ParseInputSchema(const std::string_view rhs) -> json_t* {
+  return json_loads(rhs.data(), rhs.size(), 0);
 }
 
 void InitTools() {
@@ -61,7 +80,31 @@ void InitTools() {
       "explain",
       "explain",
       "Explain an error code",
-      CreateExplainToolInputSchema(),
+      ParseInputSchema(kExplain),
+  });
+  all_tools.push_back({
+      "format",
+      "format",
+      "Format a kura source file",
+      ParseInputSchema(kFormat),
+  });
+  all_tools.push_back({
+      "test",
+      "test",
+      "Run tests against a kura source file",
+      ParseInputSchema(kTest),
+  });
+  all_tools.push_back({
+      "benchmark",
+      "benchmark",
+      "Run kura benchmarks",
+      ParseInputSchema(kBenchmark),
+  });
+  all_tools.push_back({
+      "lint",
+      "lint",
+      "Lint a kura source file",
+      ParseInputSchema(kLint),
   });
 }
 
