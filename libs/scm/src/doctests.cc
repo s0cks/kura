@@ -21,7 +21,7 @@ static inline auto CollectHeadingText(const djot::Heading* h) -> std::string {
   return out;
 }
 
-auto CollectDjemeDocTests(const djot::Document* doc) -> std::vector<DocTest> {
+auto CollectDjemeDocTests(const djot::DocumentPtr& doc) -> std::vector<DocTest> {
   std::vector<DocTest> tests;
   if (!doc)
     return tests;

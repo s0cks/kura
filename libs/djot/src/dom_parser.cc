@@ -284,7 +284,7 @@ struct AstBuilderState {
   }
 };
 
-auto ParseToTree(std::string_view doc, const std::vector<uint32_t>& lines) -> Document* {
+auto ParseToTree(std::string_view doc, const std::vector<uint32_t>& lines) -> DocumentPtr {
   AstBuilderState state{.lines = lines};
   DjotParserConfig config{
       .on_enter = &AstBuilderState::OnEnter,
@@ -292,6 +292,6 @@ auto ParseToTree(std::string_view doc, const std::vector<uint32_t>& lines) -> Do
       .on_text = &AstBuilderState::OnText,
   };
   DjotParse(doc.data(), doc.size(), &config, &state);
-  return state.root;
+  return std::unique_ptr<Document>(state.root);
 }
 }  // namespace djot

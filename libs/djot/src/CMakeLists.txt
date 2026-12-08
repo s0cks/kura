@@ -3,4 +3,5 @@ target_sources(djot
           dom_parser.cc
           to_markdown.cc
           to_html.cc
-          to_typst.cc)
+          to_typst.cc
+          to_djot.cc)

@@ -32,7 +32,7 @@ COMMAND_FN(Test) {
 
     const std::string src = ReadFile(file);
     const scm::ExtractedDjot extracted = scm::ExtractDjotDoc(src);
-    djot::Document* doc = djot::ParseToTree(extracted.text, extracted.line_map);
+    const auto doc = djot::ParseToTree(extracted.text, extracted.line_map);
     const std::vector<scm::DocTest> doctests = scm::CollectDjemeDocTests(doc);
 
     scm::SchemeJit jit;

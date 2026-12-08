@@ -77,7 +77,7 @@ void ExtractDocCommentTests(const syntax::SourceFile& source, const syntax::DocC
 
   std::vector<uint32_t> doc_line_map;
   const std::string djot_src = doc.GetTextWithLineMap(source, doc_line_map);
-  const auto* djot_doc = djot::ParseToTree(djot_src, doc_line_map);
+  const auto djot_doc = djot::ParseToTree(djot_src, doc_line_map);
   if (!djot_doc)
     return;
 

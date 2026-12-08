@@ -5,3 +5,7 @@ UI[s]
 (?i)Renderers
 stdout
 (?i)GIR
+Homoiousion
+Homoiconicity
+(?i)kura
+DSL[s]
