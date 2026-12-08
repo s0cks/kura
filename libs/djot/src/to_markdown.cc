@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include "djot.h"
+#include "emitter.h"
 #include "runtime/common.h"
 
 namespace djot {
@@ -41,7 +42,12 @@ class MarkdownEmitter {
     indent_(std::string(options.base_indent_level * 2, ' ')),
     options_(std::move(options)) {}
 
-  auto Emit(const Document* doc) -> std::string {
+  auto Emit(const Block& block) -> std::string {
+    EmitBlocks({const_cast<Block*>(&block)});
+    return CleanOut();
+  }
+
+  auto Emit(const DocumentPtr& doc) -> std::string {
     if (!doc)
       return {};
 
@@ -63,9 +69,7 @@ class MarkdownEmitter {
       }
     }
 
-    while (out_.size() >= 2 && out_.back() == '\n' && out_[out_.size() - 2] == '\n')
-      out_.pop_back();
-    return out_;
+    return CleanOut();
   }
 
  private:
@@ -74,6 +78,13 @@ class MarkdownEmitter {
   std::string out_{};
   std::vector<std::string> line_prefixes_{};  // e.g. "> " for blockquotes/callouts, "  " for nested lists
   bool at_line_start_ = true;
+
+  inline auto CleanOut() -> std::string {
+    while (out_.size() >= 2 && out_.back() == '\n' && out_[out_.size() - 2] == '\n')
+      out_.pop_back();
+
+    return out_;
+  }
 
   void WriteLinePrefix() {
     if (!at_line_start_)
@@ -535,7 +546,5 @@ class MarkdownEmitter {
 
 }  // namespace
 
-auto ToMarkdown(const Document* doc, const MarkdownOptions opts) -> std::string {
-  return MarkdownEmitter(opts).Emit(doc);
-}
+DEFINE_TO(Markdown);
 }  // namespace djot

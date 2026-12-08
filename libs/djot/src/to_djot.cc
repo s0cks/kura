@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "djot.h"
+#include "emitter.h"
 
 namespace djot {
 namespace {
@@ -118,7 +119,12 @@ class DjotEmitter {
       line_prefixes_.emplace_back(static_cast<size_t>(options_.base_indent_level) * 2, ' ');
   }
 
-  auto Emit(const Document* doc) -> std::string {
+  auto Emit(const Block& rhs) -> std::string {
+    EmitBlocks({const_cast<Block*>(&rhs)});
+    return CleanOut();
+  }
+
+  auto Emit(const DocumentPtr& doc) -> std::string {
     if (!doc)
       return {};
 
@@ -149,9 +155,7 @@ class DjotEmitter {
       }
     }
 
-    while (out_.size() >= 2 && out_.back() == '\n' && out_[out_.size() - 2] == '\n')
-      out_.pop_back();
-    return out_;
+    return CleanOut();
   }
 
   void EmitBlocks(const std::vector<Block*>& blocks) {
@@ -174,6 +178,12 @@ class DjotEmitter {
   std::string out_{};
   std::vector<std::string> line_prefixes_{};
   bool at_line_start_ = true;
+
+  inline auto CleanOut() -> std::string {
+    while (out_.size() >= 2 && out_.back() == '\n' && out_[out_.size() - 2] == '\n')
+      out_.pop_back();
+    return out_;
+  }
 
   void WriteLinePrefix() {
     if (!at_line_start_)
@@ -718,7 +728,5 @@ class DjotEmitter {
   }
 };
 
-auto ToDjot(const Document* doc, const DjotOptions& options) -> std::string {
-  return DjotEmitter(options).Emit(doc);
-}
+DEFINE_TO(Djot);
 }  // namespace djot

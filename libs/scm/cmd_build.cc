@@ -21,7 +21,7 @@ COMMAND_ARGS(Build) {
     .store_into(opts.ir_filename);
   cmd.add_argument("--prefix")
     .help("set the prefix")
-    .default_value("djeme")
+    .default_value("kura")
     .store_into(opts.prefix);
   // clang-format on
 }

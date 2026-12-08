@@ -583,7 +583,7 @@ struct ExtractedDjot {
 };
 
 auto ExtractDjotDoc(std::string_view src) -> ExtractedDjot;
-auto CollectDjemeDocTests(const djot::Document* doc) -> std::vector<DocTest>;
+auto CollectDjemeDocTests(const djot::DocumentPtr& doc) -> std::vector<DocTest>;
 
 class Reader {
   SchemeState& state_;

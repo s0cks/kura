@@ -552,7 +552,8 @@ struct DjotOptions {
   int base_indent_level = 0;
 };
 
-[[nodiscard]] auto ToDjot(const DocumentPtr& doc, const DjotOptions& opts) -> std::string;
+[[nodiscard]] auto ToDjot(const Block& doc, const DjotOptions opts = {}) -> std::string;
+[[nodiscard]] auto ToDjot(const DocumentPtr& doc, const DjotOptions opts = {}) -> std::string;
 
 struct MarkdownOptions {
   bool strip_doctest_boilerplate = true;
@@ -560,7 +561,8 @@ struct MarkdownOptions {
   int base_indent_level = 0;
 };
 
-[[nodiscard]] auto ToMarkdown(const DocumentPtr& doc, const MarkdownOptions options) -> std::string;
+[[nodiscard]] auto ToMarkdown(const Block& doc, const MarkdownOptions options = {}) -> std::string;
+[[nodiscard]] auto ToMarkdown(const DocumentPtr& doc, const MarkdownOptions options = {}) -> std::string;
 
 struct HtmlOptions {
   bool strip_doctest_boilerplate = true;
@@ -569,7 +571,8 @@ struct HtmlOptions {
   int base_indent_level = 0;
 };
 
-[[nodiscard]] auto ToHtml(const DocumentPtr& doc, const HtmlOptions opts) -> std::string;
+[[nodiscard]] auto ToHtml(const Block& doc, const HtmlOptions opts = {}) -> std::string;
+[[nodiscard]] auto ToHtml(const DocumentPtr& doc, const HtmlOptions opts = {}) -> std::string;
 
 struct TypstOptions {
   bool strip_doctest_boilerplate = true;
@@ -578,7 +581,8 @@ struct TypstOptions {
   int base_indent_level = 0;
 };
 
-[[nodiscard]] auto ToTypst(const DocumentPtr& doc, const TypstOptions& options = {}) -> std::string;
+[[nodiscard]] auto ToTypst(const Block& node, const TypstOptions options = {}) -> std::string;
+[[nodiscard]] auto ToTypst(const DocumentPtr& doc, const TypstOptions options = {}) -> std::string;
 }  // namespace djot
 
 #endif  // DJOT_H

@@ -111,7 +111,9 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
   V(Explain, explain)          \
   V(Info, info)                \
   V(Version, version)          \
-  V(Doc, doc)
+  V(Doc, doc)                  \
+  V(Completion, completion)    \
+  V(Complete, complete)
 
 #define REGISTER_SUBCOMMAND(Name, Subcommand)             \
   argparse::ArgumentParser Subcommand##_cmd(#Subcommand); \
@@ -155,6 +157,10 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
     opts.is_version = true;
   } else if (program.is_subcommand_used("lint")) {
     opts.is_lint = true;
+  } else if (program.is_subcommand_used("completion")) {
+    opts.is_completion = true;
+  } else if (program.is_subcommand_used("complete")) {
+    opts.is_complete = true;
   } else {
     std::cerr << program;
     return false;
@@ -199,6 +205,10 @@ auto main(int argc, char** argv) -> int {
     return RunInfo(opts);
   else if (opts.is_version)
     return RunVersion(opts);
+  else if (opts.is_completion)
+    return RunCompletion(opts);
+  else if (opts.is_complete)
+    return RunComplete(opts);
 
   const auto heap = new heap::Heap();
   KASSERT(heap);

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "djot.h"
 #include "frontend/span.h"
 #include "frontend/syntax/source.h"
 #include "renderer/renderer_abi.h"
@@ -91,12 +92,16 @@ struct TestResult {
 };
 
 struct TestSuiteState {
+  djot::DocumentPtr doc{};
+  std::string suite_name{};
   std::chrono::high_resolution_clock::time_point suite_start{};
   std::chrono::high_resolution_clock::time_point suite_finish{};
   uint64_t passed = 0;
   uint64_t skipped = 0;
   uint64_t num_failed = 0;
   std::vector<TestResult> failed{};
+  std::string filter{};
+  uint64_t total = 0;
 
   bool global_fail_fast = false;
   bool in_test = false;

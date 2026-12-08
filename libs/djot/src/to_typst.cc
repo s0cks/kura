@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include "djot.h"
+#include "emitter.h"
 
 namespace djot {
 void AppendEscapedTypstText(std::string& out, std::string_view text) {
@@ -94,7 +95,12 @@ class TypstEmitter {
   explicit TypstEmitter(const TypstOptions& options) :
     options_(options) {}
 
-  auto Emit(const Document* doc) -> std::string {
+  auto Emit(const Block& block) -> std::string {
+    EmitBlocks({const_cast<Block*>(&block)});
+    return CleanOut();
+  }
+
+  auto Emit(const DocumentPtr& doc) -> std::string {
     if (!doc)
       return {};
 
@@ -109,11 +115,7 @@ class TypstEmitter {
     }
 
     EmitBlocks(doc->blocks);
-
-    while (out_.size() >= 2 && out_.back() == '\n' && out_[out_.size() - 2] == '\n') {
-      out_.pop_back();
-    }
-    return out_;
+    return CleanOut();
   }
 
  private:
@@ -123,6 +125,13 @@ class TypstEmitter {
   bool at_line_start_ = true;
   std::unordered_map<std::string_view, std::string_view> link_defs_{};
   std::unordered_map<std::string_view, const FootnoteDef*> footnotes_{};
+
+  auto CleanOut() -> std::string {
+    while (out_.size() >= 2 && out_.back() == '\n' && out_[out_.size() - 2] == '\n')
+      out_.pop_back();
+
+    return out_;
+  }
 
   void WriteLinePrefix() {
     if (!at_line_start_)
@@ -386,6 +395,7 @@ class TypstEmitter {
       line_prefixes_.pop_back();
     }
   }
+
   void EmitTable(const Table* table) {
     if (!table || table->rows.empty())
       return;
@@ -441,6 +451,7 @@ class TypstEmitter {
       WriteRaw(")\n");
     }
   }
+
   template <typename T>
   void EmitInlines(const std::vector<T*>& inlines) {
     for (const auto* node : inlines) {
@@ -600,7 +611,5 @@ class TypstEmitter {
   }
 };
 
-auto ToTypst(const Document* doc, const TypstOptions& options) -> std::string {
-  return TypstEmitter(options).Emit(doc);
-}
+DEFINE_TO(Typst);
 }  // namespace djot

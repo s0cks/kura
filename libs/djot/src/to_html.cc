@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include "djot.h"
+#include "emitter.h"
 
 namespace djot {
 void AppendEscapedHtml(std::string& out, std::string_view text, bool escape_quotes = false) {
@@ -100,7 +101,12 @@ class HtmlEmitter {
   explicit HtmlEmitter(const HtmlOptions& options) :
     options_(options) {}
 
-  auto Emit(const Document* doc) -> std::string {
+  auto Emit(const Block& block) -> std::string {
+    EmitBlocks({const_cast<Block*>(&block)});
+    return out_;
+  }
+
+  auto Emit(const DocumentPtr& doc) -> std::string {
     if (!doc)
       return {};
 
@@ -571,7 +577,5 @@ class HtmlEmitter {
   }
 };
 
-auto ToHtml(const Document* doc, const HtmlOptions options) -> std::string {
-  return HtmlEmitter(options).Emit(doc);
-}
+DEFINE_TO(Html);
 }  // namespace djot

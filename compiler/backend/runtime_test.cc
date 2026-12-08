@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "djot.h"
 #include "frontend/syntax/source.h"
 #include "heap/objects.h"
 #include "runtime/binary_op.h"
@@ -310,6 +311,35 @@ auto RecordFailure(const uint64_t line, const uint64_t col, const uint64_t lengt
       .span_label = "assertion failed",
   });
 }
+
+static inline auto NewText(const std::string_view rhs, const uint32_t line = 0) -> djot::Text* {
+  auto text = djot::Text::New(line);
+  text->text = rhs;
+  return text;
+}
+
+static inline auto NewHeading(const uint8_t level, const std::string_view txt, const uint32_t line = 0)
+    -> djot::Heading* {
+  auto heading = djot::Heading::New(line);
+  heading->level = level;
+  heading->inlines.push_back(NewText(txt, line));
+  return heading;
+}
+
+static inline auto NewParagraph(const std::string_view text, const uint32_t line = 0) -> djot::Paragraph* {
+  auto node = djot::Paragraph::New(line);
+  node->inlines.push_back(NewText(text, line));
+  return node;
+}
+
+static inline auto CreateSuiteDjotDocument(kura::rt::TestSuiteState& suite) -> djot::DocumentPtr {
+  auto doc = std::make_unique<djot::Document>();
+  doc->blocks.push_back(NewHeading(1, suite.suite_name));
+  doc->blocks.push_back(NewParagraph(std::format("Running {} tests", suite.total)));
+  if (!suite.filter.empty())
+    doc->blocks.push_back(NewParagraph(std::format("Filter: {}", suite.filter)));
+  return doc;
+}
 }  // namespace
 
 extern "C" {
@@ -321,6 +351,12 @@ void kura_rt_test_suite_begin(const uint64_t total, const char* filter, const bo
   suite_ = kura::rt::TestSuiteState{};
   suite_.global_fail_fast = fail_fast;
   suite_.suite_start = std::chrono::high_resolution_clock::now();
+  suite_.suite_name = source_->GetName();
+  if (filter)
+    suite_.filter = filter;
+  suite_.total = total;
+  suite_.doc = CreateSuiteDjotDocument(suite_);
+  std::println("djot:\n{}\n", djot::ToDjot(suite_.doc));
   if (filter && *filter)
     std::printf("running tests matching \"%s\"...\n\n", filter);
   else
@@ -427,6 +463,7 @@ void kura_rt_test_end() {
     // what it did say, so the difference between that and what was wanted is on the screen
     for (const auto& f : suite_.failed)
       std::cout << "  assertion: " << f.message << "\n";
+
     if (panicked)
       std::cout << "  panic: " << suite_.panic_message << "\n";
   } else {

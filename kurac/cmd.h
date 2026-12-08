@@ -67,6 +67,17 @@ static inline auto ParseDocFormat(std::string rhs) -> std::optional<DocFormat> {
   return std::nullopt;
 }
 
+struct CompletionOptions {
+  std::string shell{};
+  std::string output{};
+};
+
+struct CompleteOptions {
+  std::string shell{};
+  std::string line{};
+  uint64_t cword = 0;
+};
+
 struct CliOptions {
   std::string error_code{};
   std::string filename{};
@@ -97,6 +108,8 @@ struct CliOptions {
   bool is_info = false;
   bool is_doc = false;
   bool is_version = false;
+  bool is_completion = false;
+  bool is_complete = true;
   bool is_bench = false;
   bool is_run = false;
   bool is_format = false;
@@ -110,6 +123,9 @@ struct CliOptions {
 
   std::string function{};
   std::vector<std::string> args{};
+
+  CompleteOptions complete{};
+  CompletionOptions completion{};
 
   cli::Format format = cli::Format::kPretty;
   DocFormat doc_format = DocFormat::kMarkdown;
@@ -130,6 +146,8 @@ DECLARE_COMMAND(Build);
 DECLARE_COMMAND(Bench);
 DECLARE_COMMAND(Check);
 DECLARE_COMMAND(Doc);
+DECLARE_COMMAND(Complete);
+DECLARE_COMMAND(Completion);
 #undef DECLARE_COMMAND
 
 static inline void RegisterPagerArgs(argparse::ArgumentParser& cmd, CliOptions& opts) {

@@ -16,7 +16,9 @@ add_executable(kurac
   cmd_lint.cc
   cmd_run.cc
   cmd_test.cc
-  cmd_version.cc)
+  cmd_version.cc
+  cmd_complete.cc
+  cmd_completion.cc)
 target_include_directories(kurac
   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(kurac
@@ -28,6 +30,12 @@ target_link_libraries(kurac
          re2::re2
          argparse::argparse
          jansson::jansson)
+target_compile_features(kurac
+  PRIVATE cxx_std_26)
+target_compile_options(kurac
+  PRIVATE "--embed-dir=${CMAKE_CURRENT_SOURCE_DIR}")
+set_source_files_properties(cmd_completion.cc PROPERTIES
+  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/completion.zsh;${CMAKE_CURRENT_SOURCE_DIR}/completion.sh;${CMAKE_CURRENT_SOURCE_DIR}/completion.fish")
 
 if(EDITORCONFIG_FOUND)
   message(STATUS "building with editorconfig support")

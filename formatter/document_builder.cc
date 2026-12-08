@@ -82,6 +82,18 @@ struct Parts {
 
 #define LOWER_FN(Name) auto DocumentBuilder::Lower##Name(const syntax::Name& rhs)->NodePtr
 
+LOWER_FN(PtrType) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(RefType) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
 LOWER_FN(LawDecl) {
   Parts parts{};
   // TODO(@s0cks): implement

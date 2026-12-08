@@ -14,7 +14,7 @@ set(COMPILED_RULES_OBJECT
 
 add_custom_command(
   OUTPUT "${COMPILED_RULES_OBJECT}"
-  COMMAND kura-scmc "${COMPILED_RULES_OBJECT}" "${PRELUDE_FILE}" ${RULE_FILES}
+  COMMAND kura-scmc "build" "--prefix" "kura_lint_rules" "--prelude" "${PRELUDE_FILE}" "${COMPILED_RULES_OBJECT}" ${RULE_FILES}
   DEPENDS kura-scmc "${PRELUDE_FILE}" ${RULE_FILES}
   COMMENT "Compiling linter rules (kura-scmc)"
   VERBATIM
