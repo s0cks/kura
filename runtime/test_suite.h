@@ -2,7 +2,8 @@
 #define KURA_TEST_SUITE_H
 
 #include <cstdint>
-#include <string>
+
+#include "function.h"
 
 namespace kura {
 enum TestFlag : uint32_t {

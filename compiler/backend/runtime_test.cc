@@ -4,18 +4,22 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <iomanip>
 #include <rang.hpp>
 #include <string_view>
 #include <vector>
 
-#include "djot.h"
+#include "cli/charts.h"
 #include "frontend/syntax/source.h"
 #include "heap/objects.h"
 #include "runtime/binary_op.h"
 #include "runtime_abi.h"
 #include "test_suite.h"
+#include "test_suite_state.h"
 #include "tracing/tracing.h"
 
+using kura::TestResult;
+using kura::TestSuiteState;
 using kura::heap::StringObj;
 
 namespace kura::rt {
@@ -23,6 +27,7 @@ TestSuiteState suite_{};
 }
 
 using namespace kura::rt;
+using namespace kura::cli::charts;
 
 namespace {
 auto StrView(const kura::heap::StringObj* s) -> std::string_view {
@@ -79,6 +84,7 @@ class TestResultRenderer {
  private:
   std::ostream& stream_;
   Opts opts_{};
+  std::string indent_{};
 
   inline auto stream() -> std::ostream& {
     return stream_;
@@ -127,7 +133,8 @@ class TestResultRenderer {
  public:
   explicit TestResultRenderer(std::ostream& stream, const Opts opts = {}) :
     stream_(stream),
-    opts_(std::move(opts)) {}
+    opts_(std::move(opts)),
+    indent_(4, ' ') {}
   ~TestResultRenderer() = default;
 
   void Render(const TestResult res) {
@@ -138,9 +145,10 @@ class TestResultRenderer {
 
     const auto begin = source_->GetPosition(res.span.begin);
 
+    stream() << indent_;
     switch (res.status) {
       case TestResult::kFailed:
-        red("Failed");
+        red("failed");
         break;
       default:
         break;
@@ -149,14 +157,15 @@ class TestResultRenderer {
     bold(res.message);
     stream() << "\n";
 
+    stream() << indent_;
     magenta("--> ");
     stream() << source_->GetName() << ":" << begin << "\n";
 
+    stream() << indent_;
     stream() << gutter;
     magenta(" |");
     stream() << "\n";
 
-    // The primary span and every label, ordered by line.
     struct Mark {
       kura::Span span;
       const std::string* text;
@@ -175,6 +184,7 @@ class TestResultRenderer {
     for (const auto& mark : marks) {
       const auto start = source_->GetPosition(mark.span.begin);
       if (previous_line != UINT32_MAX && start.line != previous_line) {
+        stream() << indent_;
         stream() << gutter;
         magenta(" |");
         stream() << (start.line > previous_line + 1 ? " ..." : "") << '\n';
@@ -186,6 +196,7 @@ class TestResultRenderer {
       const auto line = ExpandLine(source_->GetText(line_span), opts_.tab_width);
       const auto number = std::to_string(start.line + 1);
       if (!same_line) {
+        stream() << indent_;
         stream() << std::string(gutter.size() - number.size(), ' ');
         magenta(number + " |");
         stream() << " " << line.text << "\n";
@@ -202,6 +213,7 @@ class TestResultRenderer {
         to = from + 1;
 
       const auto marker = std::string(to - from, mark.primary ? '^' : '-');
+      stream() << indent_;
       stream() << gutter;
       magenta(" |");
       stream() << ' ' << std::string(from, ' ');
@@ -242,6 +254,7 @@ class TestResultRenderer {
     }
 
     if (!res.help.empty()) {
+      stream() << indent_;
       stream() << gutter;
       magenta(" = ");
       bold("help: ");
@@ -249,6 +262,7 @@ class TestResultRenderer {
     }
 
     for (const auto& note : res.notes) {
+      stream() << indent_;
       stream() << gutter;
       magenta(" = ");
       bold("note: ");
@@ -264,9 +278,6 @@ static inline void Render(std::ostream& stream, const TestResult& rhs) {
   renderer.Render(rhs);
 }
 
-}  // namespace
-
-namespace {
 // The comparison an assertion made, as it is written, for the label under it.
 auto OpText(const uint64_t op) -> std::string_view {
   switch (static_cast<kura::BinaryOp>(op)) {
@@ -289,7 +300,8 @@ auto OpText(const uint64_t op) -> std::string_view {
 
 // A failed assertion, recorded. The underline covers the assertion, `assert(` to `)`, and not the rest of its line:
 // a line with something after the assertion, or two of them, says which one failed.
-auto RecordFailure(const uint64_t line, const uint64_t col, const uint64_t length, void* msg) -> TestResult& {
+auto RecordFailure(const uint64_t line, const uint64_t col, const uint64_t length, void* msg,
+                   const uint64_t duration_ms) -> TestResult& {
   const auto m = static_cast<StringObj*>(msg);
 
   kura::Span span{0, 0};
@@ -312,33 +324,32 @@ auto RecordFailure(const uint64_t line, const uint64_t col, const uint64_t lengt
   });
 }
 
-static inline auto NewText(const std::string_view rhs, const uint32_t line = 0) -> djot::Text* {
-  auto text = djot::Text::New(line);
-  text->text = rhs;
-  return text;
+static inline void RecordPassedTest(const uint64_t duration_ms) {
+  suite_.times.push_back({
+      suite_.name,
+      duration_ms,
+  });
+  suite_.assertions.push_back({
+      suite_.name,
+      suite_.num_assertions,
+  });
+  suite_.results.push_back(TestResult{
+      .status = TestResult::kPassed,
+      .name = suite_.name,
+      .duration_ms = duration_ms,
+  });
 }
 
-static inline auto NewHeading(const uint8_t level, const std::string_view txt, const uint32_t line = 0)
-    -> djot::Heading* {
-  auto heading = djot::Heading::New(line);
-  heading->level = level;
-  heading->inlines.push_back(NewText(txt, line));
-  return heading;
-}
-
-static inline auto NewParagraph(const std::string_view text, const uint32_t line = 0) -> djot::Paragraph* {
-  auto node = djot::Paragraph::New(line);
-  node->inlines.push_back(NewText(text, line));
-  return node;
-}
-
-static inline auto CreateSuiteDjotDocument(kura::rt::TestSuiteState& suite) -> djot::DocumentPtr {
-  auto doc = std::make_unique<djot::Document>();
-  doc->blocks.push_back(NewHeading(1, suite.suite_name));
-  doc->blocks.push_back(NewParagraph(std::format("Running {} tests", suite.total)));
-  if (!suite.filter.empty())
-    doc->blocks.push_back(NewParagraph(std::format("Filter: {}", suite.filter)));
-  return doc;
+static inline void RecordSkippedTest(const uint64_t duration_ms) {
+  suite_.assertions.push_back({
+      suite_.name,
+      suite_.num_assertions,
+  });
+  suite_.results.push_back(TestResult{
+      .status = TestResult::kSkipped,
+      .name = suite_.name,
+      .duration_ms = duration_ms,
+  });
 }
 }  // namespace
 
@@ -347,16 +358,16 @@ void kura_rt_set_source(const kura::syntax::SourceFile* source) {
   source_ = source;
 }
 
-void kura_rt_test_suite_begin(const uint64_t total, const char* filter, const bool fail_fast) {
-  suite_ = kura::rt::TestSuiteState{};
+void kura_rt_test_suite_begin(const uint64_t total, const char* filter, const bool fail_fast,
+                              const uint64_t max_name_len) {
+  suite_ = TestSuiteState{};
   suite_.global_fail_fast = fail_fast;
   suite_.suite_start = std::chrono::high_resolution_clock::now();
   suite_.suite_name = source_->GetName();
+  suite_.max_name_len = max_name_len + 3;
   if (filter)
     suite_.filter = filter;
   suite_.total = total;
-  suite_.doc = CreateSuiteDjotDocument(suite_);
-  std::println("djot:\n{}\n", djot::ToDjot(suite_.doc));
   if (filter && *filter)
     std::printf("running tests matching \"%s\"...\n\n", filter);
   else
@@ -382,13 +393,17 @@ void kura_rt_test_begin(const char* name, uint32_t flags, const char* expect) {
 
 void kura_rt_test_fail(void* file, uint64_t line, uint64_t col, uint64_t length, void* msg) {
   (void)file;
-  RecordFailure(line, col, length, msg);
+  suite_.finish = std::chrono::high_resolution_clock::now();
+  const auto duration = std::chrono::duration_cast<std::chrono::microseconds>((suite_.finish - suite_.start));
+  RecordFailure(line, col, length, msg, duration.count());
 }
 
 void kura_rt_test_fail_cmp(void* file, uint64_t line, uint64_t col, uint64_t length, void* msg, uint64_t op,
                            uint64_t lt, uint64_t lb, uint64_t rt, uint64_t rb) {
   (void)file;
-  auto& failure = RecordFailure(line, col, length, msg);
+  suite_.finish = std::chrono::high_resolution_clock::now();
+  const auto duration = std::chrono::duration_cast<std::chrono::microseconds>((suite_.finish - suite_.start));
+  auto& failure = RecordFailure(line, col, length, msg, duration.count());
   const auto left = kura::rt::Format(kura::rt::KuraValue{lt, lb});
   const auto right = kura::rt::Format(kura::rt::KuraValue{rt, rb});
   failure.span_label = std::format("expected left {} right", OpText(op));
@@ -401,10 +416,15 @@ void kura_rt_test_end() {
   kura_rt_tracy_unwind(suite_.zone_depth);
   suite_.finish = std::chrono::high_resolution_clock::now();
   const auto duration = std::chrono::duration_cast<std::chrono::microseconds>((suite_.finish - suite_.start));
+  const auto assert_per_us = std::max(static_cast<double>(suite_.num_assertions) / (duration.count() + 1), 1.0);
 
   if (suite_.flags & kura::TestFlag::kSkip) {
     suite_.skipped++;
-    std::cout << "  " << suite_.name << " ... skipped (" << duration << ")" << std::endl;
+
+    const uint64_t name_remaining = suite_.max_name_len - suite_.name.length();
+    std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... skipped (" << duration << ")\n";
+    RecordSkippedTest(duration.count());
+    suite_.num_assertions = 0;
     return;
   }
 
@@ -447,18 +467,24 @@ void kura_rt_test_end() {
 
   if (passed) {
     suite_.passed++;
-    std::cout << "  " << suite_.name << " ... " << rang::style::bold << rang::fg::green << "ok" << rang::style::reset
-              << " (" << duration << ")" << std::endl;
+    const uint64_t name_remaining = suite_.max_name_len - suite_.name.length();
+    std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... " << rang::style::bold
+              << rang::fg::green << std::string(5, ' ') << "ok" << rang::style::reset << " (" << duration << "; "
+              << suite_.num_assertions << " assertions; " << std::fixed << std::setprecision(2) << assert_per_us
+              << " assert/us)\n";
+    RecordPassedTest(duration.count());
+    suite_.num_assertions = 0;
     return;
   }
 
   suite_.num_failed++;
-  std::cout << "  " << suite_.name << " ... " << rang::style::bold << rang::fg::red << "failed" << rang::style::reset
-            << " (" << duration << ")" << std::endl;
-  std::cout << "\nfailures:\n";
+  const uint64_t name_remaining = suite_.max_name_len - suite_.name.length();
+  std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... " << rang::style::bold << rang::fg::red
+            << " failed" << rang::style::reset << " (" << duration << "; " << suite_.num_assertions << " assertions; "
+            << std::fixed << std::setprecision(2) << assert_per_us << " assert/us)\n";
+  std::cout << "  failures:\n";
   if (!why.empty()) {
-    std::cout << "\n"
-              << rang::fg::red << "Failed" << rang::fg::reset << ": " << rang::style::bold << suite_.name
+    std::cout << rang::fg::red << "failed" << rang::fg::reset << ": " << rang::style::bold << suite_.name
               << rang::style::reset << "\n  " << why << "\n";
     // what it did say, so the difference between that and what was wanted is on the screen
     for (const auto& f : suite_.failed)
@@ -476,6 +502,16 @@ void kura_rt_test_end() {
       std::printf("\n  panicked: %s\n", suite_.panic_message.c_str());
   }
   std::cout << "\n";
+
+  suite_.assertions.push_back({
+      suite_.name,
+      suite_.num_assertions,
+  });
+  suite_.times.push_back({
+      suite_.name,
+      duration.count(),
+  });
+  suite_.num_assertions = 0;
 }
 
 // In kura_rt_test_suite_end():
@@ -483,19 +519,83 @@ uint64_t kura_rt_test_suite_end() {
   suite_.suite_finish = std::chrono::high_resolution_clock::now();
   const auto duration =
       std::chrono::duration_cast<std::chrono::microseconds>((suite_.suite_finish - suite_.suite_start));
-  std::cout << "\nresult: ";
-  if (suite_.num_failed == 0) {
-    std::cout << rang::style::bold << rang::fg::green << "ok";
-  } else {
-    std::cout << rang::style::bold << rang::fg::red << "failed";
-  }
-  std::cout << rang::style::reset;
-  std::cout << " (" << duration << ")\n";  // added space before (duration)
 
-  std::cout << suite_.skipped << " skipped; ";
-  std::cout << suite_.passed << " passed; ";
-  std::cout << suite_.num_failed << " failed\n";
+  std::cout << std::endl;
+
+  std::string indent{2, ' '};
+
+  static const auto red = [&indent](const std::string_view rhs) {
+    std::cout << rang::style::bold << rang::fg::red << rhs << rang::style::reset << rang::fg::reset;
+  };
+  static const auto gray = [&indent](const std::string_view rhs) {
+    std::cout << rang::style::bold << rang::fg::gray << rhs << rang::style::reset << rang::fg::reset;
+  };
+  static const auto green = [&indent](const std::string_view rhs) {
+    std::cout << rang::style::bold << rang::fg::green << rhs << rang::style::reset << rang::fg::reset;
+  };
+
+  static const auto separator = [&indent](const int length = 50) {
+    std::cout << rang::style::dim << rang::fg::gray;
+    for (auto idx = 0; idx < length; idx++)
+      std::cout << "─";
+    std::cout << rang::style::reset << rang::fg::reset;
+  };
+
+  std::cout << indent;
+  if (suite_.num_failed > 0) {
+    if (suite_.num_failed == suite_.total) {
+      red("all tests failed");
+    } else {
+      red(std::format("{} failed", suite_.num_failed));
+    }
+    std::cout << "; ";
+  }
+
+  if (suite_.skipped > 0) {
+    if (suite_.skipped == suite_.total) {
+      gray("all tests skipped");
+    } else {
+      gray(std::format("{} skipped", suite_.skipped));
+    }
+    std::cout << "; ";
+  }
+
+  if (suite_.passed > 0) {
+    if (suite_.passed == suite_.total) {
+      green("all tests passed");
+    } else {
+      green(std::format("{} passed", suite_.passed));
+    }
+    std::cout << "\n";
+  }
+
+  std::cout << indent;
+  separator();
+  std::cout << "\n";
+
+  std::cout << indent;
+  spectrum::Chart chart{suite_.num_failed, suite_.skipped, suite_.passed};
+  chart.Render(std::cout) << "\n\n";
+
+  top5::Chart times{suite_.times};
+  times.Render(std::cout, {.indent = 2, .units = "us"}) << "\n";
+
+  std::cout << indent;
+  separator();
+  std::cout << "\n";
+
+  std::cout << indent << "result: ";
+  if (suite_.num_failed == 0) {
+    green("ok");
+  } else {
+    red("failed");
+  }
+  std::cout << " (" << duration << ")" << std::endl;
   return suite_.num_failed;
+}
+
+void kura_rt_test_assert(void) {
+  suite_.num_assertions += 1;
 }
 
 void kura_rt_test_invoke(void (*test_fn)(void)) {

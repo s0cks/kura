@@ -13,6 +13,7 @@
 #include "frontend/syntax/source.h"
 #include "renderer/renderer_abi.h"
 #include "runtime/test_suite.h"
+#include "test_suite_state.h"
 
 namespace kura::rt {
 using kura::TestFlags;
@@ -63,61 +64,6 @@ static inline constexpr auto IsVariantTag(const uint64_t tag) -> bool {
 }
 
 auto Format(const KuraValue& value) -> std::string;
-
-struct TestResult {
-  enum Status {
-    kPassed,
-    kSkipped,
-    kFailed,
-  };
-
-  Status status;
-  std::string name{};
-  std::string message{};
-  uint64_t duration_ms = 0;
-  std::vector<std::string> notes{};
-  std::vector<Label> labels{};
-
-  Span span{};
-  std::string span_label{};
-  std::string help{};
-  std::string file{};
-  uint64_t line = 0;
-  uint64_t column = 0;
-
-  auto WithNote(const std::string rhs) -> TestResult& {
-    notes.emplace_back(std::move(rhs));
-    return *this;
-  }
-};
-
-struct TestSuiteState {
-  djot::DocumentPtr doc{};
-  std::string suite_name{};
-  std::chrono::high_resolution_clock::time_point suite_start{};
-  std::chrono::high_resolution_clock::time_point suite_finish{};
-  uint64_t passed = 0;
-  uint64_t skipped = 0;
-  uint64_t num_failed = 0;
-  std::vector<TestResult> failed{};
-  std::string filter{};
-  uint64_t total = 0;
-
-  bool global_fail_fast = false;
-  bool in_test = false;
-  std::string expect{};
-  // how many views were entered when the test began, for the same reason
-  uint64_t view_depth = 0;
-  // how many Tracy zones were open when the test began, so the zones a panic leaves open can be closed
-  uint64_t zone_depth = 0;
-  std::jmp_buf panic_jmp{};
-  bool panicked = false;
-  std::string panic_message{};
-  std::string name{};
-  kura::TestFlags flags = 0;
-  std::chrono::high_resolution_clock::time_point start{};
-  std::chrono::high_resolution_clock::time_point finish{};
-};
 
 extern TestSuiteState suite_;
 
@@ -290,6 +236,7 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_view_leave)           \
   V(kura_rt_tracy_zone_begin)     \
   V(kura_rt_tracy_zone_end)       \
+  V(kura_rt_test_assert)          \
   V(kura_rt_test_fail)            \
   V(kura_rt_test_fail_cmp)        \
   V(kura_rt_test_suite_begin)     \
@@ -509,7 +456,8 @@ void* kura_rt_string_from_cstr_opt(const char* data);
 [[noreturn]] void kura_rt_ffi_overflow(int64_t value, const char* what);
 [[noreturn]] void kura_rt_ffi_error(const char* message);
 
-void kura_rt_test_suite_begin(const uint64_t total, const char* filter, const bool fail_fast);
+void kura_rt_test_suite_begin(const uint64_t total, const char* filter, const bool fail_fast,
+                              const uint64_t max_name_len);
 // `expect` is what the failure of a @should-fail or @should-panic test has to contain, or null.
 void kura_rt_test_begin(const char* name, uint32_t flags, const char* expect);
 // A failed assertion: where it is (`length` bytes from the line and column), and what it said.
@@ -521,6 +469,7 @@ void kura_rt_test_end();
 bool kura_rt_test_matches(const char* name, const char* filter);
 uint64_t kura_rt_test_suite_end();
 void kura_rt_test_invoke(void (*fn)(void));
+void kura_rt_test_assert(void);
 
 void kura_rt_bench_suite_begin(uint64_t total, const char* filter);
 void kura_rt_bench_begin(const char* name, uint32_t flags);

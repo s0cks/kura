@@ -748,6 +748,7 @@ class Generator {
     auto* pass_bb = llvm::BasicBlock::Create(ctx_, "assert.pass", fn);
     auto* fail_bb = llvm::BasicBlock::Create(ctx_, "assert.fail", fn);
 
+    CallRt("kura_rt_test_assert", void_ty_, {});
     llvm::Value* cond = As(instr->GetCond(), CompileType::Bool());
     b_.CreateCondBr(cond, pass_bb, fail_bb);
 
@@ -3331,7 +3332,13 @@ class Generator {
     b_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", run));
 
     const auto& tests = kura_module->tests;
-    CallRt("kura_rt_test_suite_begin", void_ty_, {b_.getInt64(tests.size()), filter_arg, fail_fast_arg});
+
+    uint64_t max_test_name = 1;
+    for (const auto& test : tests)
+      max_test_name = std::max(max_test_name, test.name.length());
+
+    CallRt("kura_rt_test_suite_begin", void_ty_,
+           {b_.getInt64(tests.size()), filter_arg, fail_fast_arg, b_.getInt64(max_test_name)});
 
     for (size_t idx = 0; idx < tests.size(); idx++) {
       const auto& test = tests[idx];

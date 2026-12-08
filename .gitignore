@@ -16,3 +16,5 @@ node_modules/
 /misc/
 counter-ir.txt
 TODO.md
+/*.mp4
+/*.tape
