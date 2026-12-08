@@ -1,12 +1,14 @@
 #ifndef KURA_MCP_SERVER_H
 #define KURA_MCP_SERVER_H
 
+#include <clang/AST/StmtIterator.h>
 #include <jansson.h>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <uv.h>
+#include <vector>
 
 template <typename T>
 concept convertible_to_json = requires(T value, json_t* doc) {
@@ -14,6 +16,22 @@ concept convertible_to_json = requires(T value, json_t* doc) {
 };
 
 namespace kura::mcp {
+struct JsonDeleter {
+  void operator()(json_t* doc) const {
+    if (!doc)
+      return;
+    json_decref(doc);
+  }
+};
+
+using JsonPtr = std::unique_ptr<json_t, JsonDeleter>;
+
+namespace json {
+static inline auto NewObject() -> JsonPtr {
+  return JsonPtr(json_object());
+}
+}  // namespace json
+
 namespace jsonrpc {
 
 struct Request {
@@ -56,6 +74,20 @@ struct Error {
   }
 };
 
+struct EmptyResponse {
+  json_int_t id{};
+
+  void operator>>(json_t* doc) const {
+    json_object_set(doc, "jsonrpc", json_string("2.0"));
+    json_object_set(doc, "id", json_integer(id));
+    json_object_set(doc, "result", json_object());
+  }
+
+  void operator>>(JsonPtr& doc) const {
+    return operator>>(doc.get());
+  }
+};
+
 template <convertible_to_json T>
 struct Response {
   json_int_t id{};
@@ -84,6 +116,10 @@ struct Response {
     value >> value_node;
     json_object_set(doc, "error", value_node);
   }
+
+  void operator>>(JsonPtr& doc) const {
+    return operator>>(doc.get());
+  }
 };
 
 struct ServerInfo {
@@ -96,17 +132,39 @@ struct ServerInfo {
   }
 };
 
+struct ToolsCapabilities {
+  bool list_changed = true;
+
+  void operator>>(json_t* doc) const {
+    json_object_set(doc, "listChanged", json_boolean(list_changed));
+  }
+};
+
+struct Capabilities {
+  ToolsCapabilities tools{};
+
+  void operator>>(json_t* doc) const {
+    json_t* tools_node = json_object();
+    if (!tools_node)
+      return;
+    tools >> tools_node;
+    json_object_set(doc, "tools", tools_node);
+  }
+};
+
 struct InitializeData {
   std::string_view protocol_version = "2025-03-26";
+  Capabilities capabilities{};
   ServerInfo server_info{};
 
   void operator>>(json_t* doc) const {
     json_object_set(doc, "protocolVersion", json_string(protocol_version.data()));
 
-    json_t* capabilities = json_object();
-    if (!capabilities)
+    json_t* capabilities_node = json_object();
+    if (!capabilities_node)
       return;
-    json_object_set(doc, "capabilities", capabilities);
+    capabilities >> capabilities_node;
+    json_object_set(doc, "capabilities", capabilities_node);
 
     json_t* serverInfo = json_object();
     if (!serverInfo)
@@ -117,6 +175,50 @@ struct InitializeData {
 };
 
 using InitializeResponse = Response<InitializeData>;
+
+struct Tool {
+  std::string name{};
+  std::string title{};
+  std::string description{};
+  json_t* input_scheme = nullptr;
+
+  void operator>>(json_t* doc) const {
+    json_object_set(doc, "name", json_string(name.data()));
+    json_object_set(doc, "title", json_string(title.data()));
+    json_object_set(doc, "description", json_string(description.data()));
+    if (input_scheme)
+      json_object_set(doc, "inputSchema", input_scheme);
+  }
+};
+
+struct ToolsList {
+  std::string result_type = "complete";
+  uint64_t ttl = 300000;
+  std::string cache_scope = "public";
+  std::vector<Tool> tools{};
+
+  void operator>>(json_t* doc) const {
+    json_object_set(doc, "resultType", json_string(result_type.data()));
+    json_object_set(doc, "ttlMs", json_integer(ttl));
+    json_object_set(doc, "cacheScope", json_string(cache_scope.data()));
+
+    json_t* tools_node = json_array();
+    if (!tools_node)
+      return;
+
+    for (const auto& tool : tools) {
+      json_t* tool_node = json_object();
+      if (!tool_node)
+        return;
+
+      tool >> tool_node;
+      json_array_append_new(tools_node, tool_node);
+    }
+    json_object_set(doc, "tools", tools_node);
+  }
+};
+
+using ToolsListResponse = Response<ToolsList>;
 }  // namespace jsonrpc
 
 class Server;
@@ -153,14 +255,25 @@ class Server {
   void Send(json_t* doc);
   void HandleRequest(const jsonrpc::Request& req);
 
+  inline void Send(const JsonPtr& doc) {
+    return Send(doc.get());
+  }
+
+  inline void Send(const jsonrpc::EmptyResponse& rhs) {
+    auto doc = json::NewObject();
+    if (!doc)
+      return;
+    rhs >> doc;
+    Send(doc);
+  }
+
   template <convertible_to_json T>
   inline void Send(const T& value) {
-    json_t* doc = json_object();
+    auto doc = json::NewObject();
     if (!doc)
       return;
     value >> doc;
     Send(doc);
-    json_decref(doc);
   }
 
   static inline void OnAlloc(uv_handle_t*, size_t suggested_size, uv_buf_t* buf) {

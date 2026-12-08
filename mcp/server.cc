@@ -6,97 +6,6 @@
 #include <string_view>
 
 namespace kura::mcp {
-// void handle_request(McpServer& srv, const json& req) {
-//
-//     // 2. Resources (e.g., kura://skill, kura://explain/{id})
-//     if (method == "resources/list") {
-//         send_result(srv, id, {
-//             {"resources", json::array({
-//                 {
-//                     {"uri", "kura://skill"},
-//                     {"name", "Kura Language Skill Card"},
-//                     {"description", "Concise syntax, MVU architecture, and distinct types reference"},
-//                     {"mimeType", "text/plain"}
-//                 }
-//             })}
-//         });
-//         return;
-//     }
-//
-//     if (method == "resources/read") {
-//         const std::string uri = params.value("uri", "");
-//         if (uri == "kura://skill") {
-//             send_result(srv, id, {
-//                 {"contents", json::array({
-//                     {
-//                         {"uri", uri},
-//                         {"mimeType", "text/plain"},
-//                         {"text", "# Kura Quick Reference\nPurely functional MVU UI DSL..."}
-//                     }
-//                 })}
-//             });
-//         } else {
-//             send_error(srv, id, -32602, "Unknown resource URI");
-//         }
-//         return;
-//     }
-//
-//     // 3. Tools (e.g., kura_explain, kura_check, kura_test)
-//     if (method == "tools/list") {
-//         send_result(srv, id, {
-//             {"tools", json::array({
-//                 {
-//                     {"name", "kura_explain"},
-//                     {"description", "Look up Kura compiler diagnostic or language concept documentation"},
-//                     {"inputSchema", {
-//                         {"type", "object"},
-//                         {"properties", {
-//                             {"topic", {
-//                                 {"type", "string"},
-//                                 {"description", "Error code (e.g. E0001) or concept name"}
-//                             }}
-//                         }},
-//                         {"required", json::array({"topic"})}
-//                     }}
-//                 }
-//             })}
-//         });
-//         return;
-//     }
-//
-//     if (method == "tools/call") {
-//         const std::string name = params.value("name", "");
-//         const json args = params.value("arguments", json::object());
-//
-//         if (name == "kura_explain") {
-//             const std::string topic = args.value("topic", "");
-//             // Hook into Kura's packed Djot explain database here
-//             send_result(srv, id, {
-//                 {"content", json::array({
-//                     {
-//                         {"type", "text"},
-//                         {"text", "Explanation for: " + topic}
-//                     }
-//                 })},
-//                 {"isError", false}
-//             });
-//         } else {
-//             send_error(srv, id, -32602, "Unknown tool: " + name);
-//         }
-//         return;
-//     }
-//
-//     send_error(srv, id, -32601, "Method not found: " + method);
-// }
-//
-
-//
-//
-//     if (method == "ping") {
-//         send_result(srv, id, json::object());
-//         return;
-//     }
-
 void Server::Send(json_t* doc) {
   auto* wr = new WriteRequest();
   wr->data = json_dumps(doc, JSON_COMPACT);
@@ -115,21 +24,49 @@ void Server::Send(json_t* doc) {
   }
 }
 
-void Server::HandleRequest(const jsonrpc::Request& req) {
-  //     const std::string method = req["method"].get<std::string>();
-  //     const bool has_id = req.contains("id") && !req["id"].is_null();
-  //     const json id = has_id ? req["id"] : json(nullptr);
-  //     const json params = req.value("params", json::object());
-  //
-  //     // Notifications (no id -> must not send a response)
-  //     if (!has_id) {
-  //         if (method == "notifications/initialized") {
-  //             srv.initialized = true;
-  //         }
-  //         return;
-  //     }
+static inline void GetExplainInfo(std::vector<jsonrpc::Tool>& tools) {
+  json_t* input_scheme = json_object();
+  if (input_scheme) {
+    json_object_set(input_scheme, "type", json_string("object"));
 
-  if (req.method == "initialize") {
+    json_t* required = json_array();
+    if (required) {
+      json_array_append(required, json_string("code"));
+      json_object_set(input_scheme, "required", required);
+    }
+
+    json_t* properties = json_object();
+    if (properties) {
+      json_t* code = json_object();
+      if (code) {
+        json_object_set(code, "type", json_string("string"));
+        json_object_set(code, "description", json_string("The code to explain"));
+        json_object_set(properties, "code", code);
+      }
+      json_object_set(input_scheme, "properties", properties);
+    }
+  }
+  tools.push_back({
+      "explain",
+      "explain",
+      "Explain an error code",
+      input_scheme,
+  });
+}
+
+void Server::HandleRequest(const jsonrpc::Request& req) {
+  if (!req.id.has_value()) {
+    if (req.method == "notifications/initialized") {
+      initialized_ = true;
+      return;
+    }
+  }
+
+  if (req.method == "ping") {
+    jsonrpc::EmptyResponse response{.id = req.id.value()};
+    Send(response);
+    return;
+  } else if (req.method == "initialize") {
     jsonrpc::InitializeResponse response{.id = req.id.value(),
                                          .value = jsonrpc::InitializeData{
                                              .server_info =
@@ -140,7 +77,22 @@ void Server::HandleRequest(const jsonrpc::Request& req) {
                                          }};
     Send(response);
     return;
+  } else if (req.method == "tools/list") {
+    std::vector<jsonrpc::Tool> tools{};
+    GetExplainInfo(tools);
+    jsonrpc::ToolsListResponse response{.id = req.id.value(),
+                                        .value = jsonrpc::ToolsList{
+                                            .tools = tools,
+                                        }};
+    Send(response);
+    return;
   }
+
+  // TODO(@s0cks):
+  //  - handle invalid messages and methods
+  //  - tools/call
+  //  - resources/list
+  //  - resources/read
 }
 
 void Server::OnRead(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf) {
