@@ -150,6 +150,45 @@ struct ToolsList {
 
 using ToolsListResponse = jsonrpc::TemplateResponse<ToolsList>;
 
+struct Resource {
+  std::string_view uri{};
+  std::string_view name{};
+  std::string_view title{};
+  std::string_view description{};
+  std::string_view mime_type{};
+
+  void ToJson(json_t* doc) const {
+    json_object_set_new(doc, "uri", json_string(uri.data()));
+    json_object_set_new(doc, "name", json_string(name.data()));
+    json_object_set_new(doc, "title", json_string(title.data()));
+    json_object_set_new(doc, "description", json_string(description.data()));
+    json_object_set_new(doc, "mimeType", json_string(mime_type.data()));
+  }
+};
+
+struct Resources {
+  std::string_view result_type = "complete";
+  std::vector<Resource> resources{};
+  uint64_t ttl = 300000;
+  std::string cache_scope = "public";
+
+  void ToJson(json_t* doc) const {
+    json_object_set_new(doc, "ttlMs", json_integer(ttl));
+    json_object_set_new(doc, "resultType", json_string(result_type.data()));
+    json_object_set_new(doc, "cacheScope", json_string(cache_scope.data()));
+
+    json_t* items = json_array();
+    for (const auto& resource : resources) {
+      json_t* item = json_object();
+      resource.ToJson(item);
+      json_array_append_new(items, item);
+    }
+    json_object_set_new(doc, "resources", items);
+  }
+};
+
+using ResourcesResponse = jsonrpc::TemplateResponse<Resources>;
+
 class Server;
 using ServerPtr = std::unique_ptr<Server>;
 
@@ -167,8 +206,7 @@ class Server : public jsonrpc::TemplateServer<jsonrpc::Request> {
   void ReadStart() override;
 
  public:
-  explicit Server(ServerInfo info = {}) :
-    info_(std::move(info)) {}
+  explicit Server(ServerInfo info = {});
   ~Server() = default;
 
   auto IsInitialized() const -> bool {

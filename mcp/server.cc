@@ -36,6 +36,32 @@ static inline void GetExplainInfo(std::vector<Tool>& tools) {
   });
 }
 
+Server::Server(ServerInfo info) :
+  info_(std::move(info)) {
+  Register("initialize", [this](const jsonrpc::Request& req) {
+    InitializeResponse response{};
+    response.id = req.id.value();
+    response.result = InitializeData{
+        .server_info = info_,
+    };
+    Send(response);
+    return;
+  });
+  Register("ping", [this](const jsonrpc::Request& req) {
+    jsonrpc::EmptyResponse response{};
+    response.id = req.id.value();
+    Send(response);
+    return;
+  });
+  Register("tools/list", [this](const jsonrpc::Request& req) {
+    ToolsListResponse response{};
+    response.id = req.id.value();
+    GetExplainInfo(response.result.tools);
+    Send(response);
+    return;
+  });
+}
+
 void Server::HandleRequest(const jsonrpc::Request& req) {
   if (!req.id.has_value()) {
     if (req.method == "notifications/initialized") {
@@ -44,26 +70,11 @@ void Server::HandleRequest(const jsonrpc::Request& req) {
     }
   }
 
-  if (req.method == "ping") {
-    jsonrpc::EmptyResponse response{};
-    response.id = req.id.value();
-    Send(response);
+  const auto route = GetRoute(req);
+  if (!route)
     return;
-  } else if (req.method == "initialize") {
-    InitializeResponse response{};
-    response.id = req.id.value();
-    response.result = InitializeData{
-        .server_info = info_,
-    };
-    Send(response);
-    return;
-  } else if (req.method == "tools/list") {
-    ToolsListResponse response{};
-    response.id = req.id.value();
-    GetExplainInfo(response.result.tools);
-    Send(response);
-    return;
-  }
+
+  return (*route)(req);
 
   // TODO(@s0cks):
   //  - handle invalid messages and methods

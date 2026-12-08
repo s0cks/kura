@@ -218,6 +218,16 @@ class TemplateServer : public Server {
  protected:
   TemplateServer() = default;
 
+  auto GetRoute(const std::string_view rhs) const -> std::optional<typename Router<Request>::RouteHandler> {
+    return router_.Search(rhs);
+  }
+
+  inline auto GetRoute(const Request& rhs) const -> std::optional<typename Router<Request>::RouteHandler> {
+    if (!rhs.id)
+      return std::nullopt;
+    return GetRoute(rhs.method);
+  }
+
   inline void Register(const std::string_view method, Router<Request>::RouteHandler func) {
     return router_.Insert(method, func);
   }
