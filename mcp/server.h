@@ -10,36 +10,21 @@
 #include <uv.h>
 #include <vector>
 
-template <typename T>
-concept convertible_to_json = requires(T value, json_t* doc) {
-  { value >> doc };
-};
+#include "jsonrpc.h"
 
-namespace kura::mcp {
-struct JsonDeleter {
-  void operator()(json_t* doc) const {
-    if (!doc)
-      return;
-    json_decref(doc);
+namespace jsonrpc {
+struct Request {
+  std::optional<jsonrpc::Id> id{};
+  std::string_view method{};
+
+  void ToJson(json_t* doc) const {
+    if (id.has_value())
+      json_object_set_new(doc, "id", json_integer(id.value()));
+    json_object_set_new(doc, "method", json_string(method.data()));
   }
 };
 
-using JsonPtr = std::unique_ptr<json_t, JsonDeleter>;
-
-namespace json {
-static inline auto NewObject() -> JsonPtr {
-  return JsonPtr(json_object());
-}
-}  // namespace json
-
-namespace jsonrpc {
-
-struct Request {
-  std::optional<json_int_t> id{};
-  std::string_view method{};
-};
-
-static inline auto DecodeRequest(json_t* doc) -> std::optional<jsonrpc::Request> {
+static inline auto DecodeRequest(json_t* doc) -> std::optional<Request> {
   if (!doc || !json_is_object(doc))
     return std::nullopt;
 
@@ -63,68 +48,13 @@ static inline auto DecodeRequest(json_t* doc) -> std::optional<jsonrpc::Request>
       method_node ? std::string_view(json_string_value(method_node)) : std::string_view{},
   }};
 }
+}  // namespace jsonrpc
 
-struct Error {
-  int code = 0;
-  std::string_view message{};
-
-  void operator>>(json_t* doc) const {
-    json_object_set(doc, "code", json_integer(code));
-    json_object_set(doc, "message", json_string(message.data()));
-  }
-};
-
-struct EmptyResponse {
-  json_int_t id{};
-
-  void operator>>(json_t* doc) const {
-    json_object_set(doc, "jsonrpc", json_string("2.0"));
-    json_object_set(doc, "id", json_integer(id));
-    json_object_set(doc, "result", json_object());
-  }
-
-  void operator>>(JsonPtr& doc) const {
-    return operator>>(doc.get());
-  }
-};
-
-template <convertible_to_json T>
-struct Response {
-  json_int_t id{};
-  T value{};
-
-  void operator>>(json_t* doc) const {
-    json_object_set(doc, "jsonrpc", json_string("2.0"));
-    json_object_set(doc, "id", json_integer(id));
-
-    json_t* value_node = json_object();
-    if (!value_node)
-      return;
-    value >> value_node;
-    json_object_set(doc, "result", value_node);
-  }
-
-  void operator>>(json_t* doc) const
-    requires std::convertible_to<T, Error>
-  {
-    json_object_set(doc, "jsonrpc", json_string("2.0"));
-    json_object_set(doc, "id", json_integer(id));
-
-    json_t* value_node = json_object();
-    if (!value_node)
-      return;
-    value >> value_node;
-    json_object_set(doc, "error", value_node);
-  }
-
-  void operator>>(JsonPtr& doc) const {
-    return operator>>(doc.get());
-  }
-};
-
+namespace kura::mcp {
 struct ServerInfo {
-  std::string_view name{};
-  std::string_view version{};
+  // TODO(@s0cks): generate this at build time
+  std::string_view name = "kura";
+  std::string_view version = "0.1.0";
 
   void operator>>(json_t* doc) const {
     json_object_set(doc, "name", json_string(name.data()));
@@ -157,7 +87,7 @@ struct InitializeData {
   Capabilities capabilities{};
   ServerInfo server_info{};
 
-  void operator>>(json_t* doc) const {
+  void ToJson(json_t* doc) const {
     json_object_set(doc, "protocolVersion", json_string(protocol_version.data()));
 
     json_t* capabilities_node = json_object();
@@ -174,7 +104,7 @@ struct InitializeData {
   }
 };
 
-using InitializeResponse = Response<InitializeData>;
+using InitializeResponse = jsonrpc::TemplateResponse<InitializeData>;
 
 struct Tool {
   std::string name{};
@@ -182,7 +112,7 @@ struct Tool {
   std::string description{};
   json_t* input_scheme = nullptr;
 
-  void operator>>(json_t* doc) const {
+  void ToJson(json_t* doc) const {
     json_object_set(doc, "name", json_string(name.data()));
     json_object_set(doc, "title", json_string(title.data()));
     json_object_set(doc, "description", json_string(description.data()));
@@ -197,7 +127,7 @@ struct ToolsList {
   std::string cache_scope = "public";
   std::vector<Tool> tools{};
 
-  void operator>>(json_t* doc) const {
+  void ToJson(json_t* doc) const {
     json_object_set(doc, "resultType", json_string(result_type.data()));
     json_object_set(doc, "ttlMs", json_integer(ttl));
     json_object_set(doc, "cacheScope", json_string(cache_scope.data()));
@@ -211,91 +141,39 @@ struct ToolsList {
       if (!tool_node)
         return;
 
-      tool >> tool_node;
+      tool.ToJson(tool_node);
       json_array_append_new(tools_node, tool_node);
     }
     json_object_set(doc, "tools", tools_node);
   }
 };
 
-using ToolsListResponse = Response<ToolsList>;
-}  // namespace jsonrpc
+using ToolsListResponse = jsonrpc::TemplateResponse<ToolsList>;
 
 class Server;
 using ServerPtr = std::unique_ptr<Server>;
 
-struct LoopDeleter {
-  void operator()(uv_loop_t* rhs) const noexcept {
-    if (!rhs)
-      return;
-    uv_loop_delete(rhs);
-  }
-};
-
-using LoopPtr = std::unique_ptr<uv_loop_t, LoopDeleter>;
-
-struct WriteRequest {
-  uv_write_t handle{};
-  std::string data{};
-  uv_buf_t buf{};
-};
-
-class Server {
+class Server : public jsonrpc::TemplateServer<jsonrpc::Request> {
  private:
-  LoopPtr loop_{};
-  uv_pipe_t stdin_pipe_{};
-  uv_pipe_t stdout_pipe_{};
+  ServerInfo info_{};
   std::string read_buffer_{};
   bool initialized_ = false;
 
-  auto loop() -> LoopPtr& {
-    return loop_;
-  }
-
-  void Send(json_t* doc);
   void HandleRequest(const jsonrpc::Request& req);
-
-  inline void Send(const JsonPtr& doc) {
-    return Send(doc.get());
-  }
-
-  inline void Send(const jsonrpc::EmptyResponse& rhs) {
-    auto doc = json::NewObject();
-    if (!doc)
-      return;
-    rhs >> doc;
-    Send(doc);
-  }
-
-  template <convertible_to_json T>
-  inline void Send(const T& value) {
-    auto doc = json::NewObject();
-    if (!doc)
-      return;
-    value >> doc;
-    Send(doc);
-  }
-
-  static inline void OnAlloc(uv_handle_t*, size_t suggested_size, uv_buf_t* buf) {
-    buf->base = static_cast<char*>(std::malloc(suggested_size));
-    buf->len = suggested_size;
-  }
 
   static void OnRead(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf);
 
- public:
-  explicit Server();
-  ~Server();
+ protected:
+  void ReadStart() override;
 
-  auto GetLoop() const -> const LoopPtr& {
-    return loop_;
-  }
+ public:
+  explicit Server(ServerInfo info = {}) :
+    info_(std::move(info)) {}
+  ~Server() = default;
 
   auto IsInitialized() const -> bool {
     return initialized_;
   }
-
-  auto Run() -> int;
 
  public:
   static inline auto New() -> ServerPtr {
