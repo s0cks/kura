@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "jsonrpc.h"
+#include "mcp/tools.h"
 
 namespace jsonrpc {
 struct Request {
@@ -106,50 +107,6 @@ struct InitializeData {
 
 using InitializeResponse = jsonrpc::TemplateResponse<InitializeData>;
 
-struct Tool {
-  std::string name{};
-  std::string title{};
-  std::string description{};
-  json_t* input_scheme = nullptr;
-
-  void ToJson(json_t* doc) const {
-    json_object_set(doc, "name", json_string(name.data()));
-    json_object_set(doc, "title", json_string(title.data()));
-    json_object_set(doc, "description", json_string(description.data()));
-    if (input_scheme)
-      json_object_set(doc, "inputSchema", input_scheme);
-  }
-};
-
-struct ToolsList {
-  std::string result_type = "complete";
-  uint64_t ttl = 300000;
-  std::string cache_scope = "public";
-  std::vector<Tool> tools{};
-
-  void ToJson(json_t* doc) const {
-    json_object_set(doc, "resultType", json_string(result_type.data()));
-    json_object_set(doc, "ttlMs", json_integer(ttl));
-    json_object_set(doc, "cacheScope", json_string(cache_scope.data()));
-
-    json_t* tools_node = json_array();
-    if (!tools_node)
-      return;
-
-    for (const auto& tool : tools) {
-      json_t* tool_node = json_object();
-      if (!tool_node)
-        return;
-
-      tool.ToJson(tool_node);
-      json_array_append_new(tools_node, tool_node);
-    }
-    json_object_set(doc, "tools", tools_node);
-  }
-};
-
-using ToolsListResponse = jsonrpc::TemplateResponse<ToolsList>;
-
 struct Resource {
   std::string_view uri{};
   std::string_view name{};
@@ -206,7 +163,7 @@ class Server : public jsonrpc::TemplateServer<jsonrpc::Request> {
   void ReadStart() override;
 
  public:
-  explicit Server(ServerInfo info = {});
+  Server();
   ~Server() = default;
 
   auto IsInitialized() const -> bool {
@@ -217,6 +174,8 @@ class Server : public jsonrpc::TemplateServer<jsonrpc::Request> {
   static inline auto New() -> ServerPtr {
     return std::make_unique<Server>();
   }
+
+  static auto Init(const ServerInfo info = {}) -> ServerPtr;
 };
 }  // namespace kura::mcp
 

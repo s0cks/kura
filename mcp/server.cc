@@ -5,44 +5,23 @@
 #include <jansson.h>
 #include <string_view>
 
+#include "mcp/tools.h"
+
 namespace kura::mcp {
-static inline void GetExplainInfo(std::vector<Tool>& tools) {
-  json_t* input_scheme = json_object();
-  if (input_scheme) {
-    json_object_set(input_scheme, "type", json_string("object"));
+static ServerInfo server_info{};
 
-    json_t* required = json_array();
-    if (required) {
-      json_array_append(required, json_string("code"));
-      json_object_set(input_scheme, "required", required);
-    }
-
-    json_t* properties = json_object();
-    if (properties) {
-      json_t* code = json_object();
-      if (code) {
-        json_object_set(code, "type", json_string("string"));
-        json_object_set(code, "description", json_string("The code to explain"));
-        json_object_set(properties, "code", code);
-      }
-      json_object_set(input_scheme, "properties", properties);
-    }
-  }
-  tools.push_back({
-      "explain",
-      "explain",
-      "Explain an error code",
-      input_scheme,
-  });
+auto Server::Init(const ServerInfo info) -> ServerPtr {
+  InitTools();
+  server_info = std::move(info);
+  return std::make_unique<Server>();
 }
 
-Server::Server(ServerInfo info) :
-  info_(std::move(info)) {
+Server::Server() {
   Register("initialize", [this](const jsonrpc::Request& req) {
     InitializeResponse response{};
     response.id = req.id.value();
     response.result = InitializeData{
-        .server_info = info_,
+        .server_info = server_info,
     };
     Send(response);
     return;
@@ -56,7 +35,7 @@ Server::Server(ServerInfo info) :
   Register("tools/list", [this](const jsonrpc::Request& req) {
     ToolsListResponse response{};
     response.id = req.id.value();
-    GetExplainInfo(response.result.tools);
+    GetAvailableTools(response.result);
     Send(response);
     return;
   });
