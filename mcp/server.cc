@@ -5,6 +5,7 @@
 #include <jansson.h>
 #include <string_view>
 
+#include "mcp/resources.h"
 #include "mcp/tools.h"
 
 namespace kura::mcp {
@@ -12,8 +13,19 @@ static ServerInfo server_info{};
 
 auto Server::Init(const ServerInfo info) -> ServerPtr {
   InitTools();
+  InitResources();
   server_info = std::move(info);
   return std::make_unique<Server>();
+}
+
+static inline auto GetRequestUri(const jsonrpc::Request& rhs) -> std::optional<std::string> {
+  if (!rhs.params)
+    return std::nullopt;
+
+  if (auto* uri_node = json_object_get(rhs.params, "uri"); uri_node && json_is_string(uri_node))
+    return std::string(json_string_value(uri_node));
+
+  return std::nullopt;
 }
 
 Server::Server() {
@@ -23,21 +35,36 @@ Server::Server() {
     response.result = InitializeData{
         .server_info = server_info,
     };
-    Send(response);
-    return;
+    return Send(response);
   });
   Register("ping", [this](const jsonrpc::Request& req) {
     jsonrpc::EmptyResponse response{};
     response.id = req.id.value();
-    Send(response);
-    return;
+    return Send(response);
   });
   Register("tools/list", [this](const jsonrpc::Request& req) {
     ToolsListResponse response{};
     response.id = req.id.value();
     GetAvailableTools(response.result);
-    Send(response);
-    return;
+    return Send(response);
+  });
+  Register("resources/list", [this](const jsonrpc::Request& req) {
+    ResourceListResponse response{};
+    response.id = req.id.value();
+    GetAvailableResources(response.result);
+    return Send(response);
+  });
+  Register("resources/read", [this](const jsonrpc::Request& req) {
+    ReadResourceResponse response{};
+    response.id = req.id.value();
+
+    const auto uri = GetRequestUri(req);
+    if (!uri)
+      return;  // TODO(@s0cks): invalid request
+
+    if (const auto result = ReadResource(uri.value()))
+      response.result = (*result);
+    return Send(response);
   });
 }
 

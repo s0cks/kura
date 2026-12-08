@@ -1,0 +1,71 @@
+#ifndef KURA_MCP_RESOURCES_H
+#define KURA_MCP_RESOURCES_H
+
+#include <jansson.h>
+#include <string>
+#include <vector>
+
+#include "jsonrpc.h"
+#include "mcp/cache_scope.h"
+#include "mcp/result_type.h"
+
+namespace kura::mcp {
+struct Resource {
+  std::string uri{};
+  std::string name{};
+  std::string title{};
+  std::string description{};
+  std::string mime_type{};
+  std::string text{};
+  uint64_t size = 0;
+
+  void ToJson(json_t* doc) const;
+};
+
+struct ResourceList {
+  uint64_t ttl_ms = 60000;
+  ResultType result_type = ResultType::kDefaultResultType;
+  CacheScope cache_scope = CacheScope::kDefaultCacheScope;
+  std::vector<Resource> data{};
+
+  void ToJson(json_t* doc) const;
+};
+
+using ResourceListResponse = jsonrpc::TemplateResponse<ResourceList>;
+
+struct ReadResourceParams {
+  std::string uri{};
+
+  void ToJson(json_t* doc) const;
+};
+
+struct ResourceContent {
+  std::string_view uri{};
+  std::string_view mime_type{};
+  std::string_view text{};
+
+  void ToJson(json_t* doc) const;
+};
+
+struct ReadResourceResult {
+  std::vector<ResourceContent> contents{};
+
+  void ToJson(json_t* doc) const;
+};
+
+using ReadResourceResponse = jsonrpc::TemplateResponse<ReadResourceResult>;
+
+void InitResources();
+void GetAvailableResources(std::vector<Resource>& resources);
+auto ReadResource(const std::string uri) -> std::optional<ReadResourceResult>;
+
+static inline auto ReadResource(const ReadResourceParams& params) -> std::optional<ReadResourceResult> {
+  return ReadResource(params.uri);
+}
+
+static inline void GetAvailableResources(ResourceList& rhs) {
+  return GetAvailableResources(rhs.data);
+}
+}  // namespace kura::mcp
+
+#endif  // KURA_MCP_RESOURCES_H

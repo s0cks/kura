@@ -17,6 +17,7 @@ namespace jsonrpc {
 struct Request {
   std::optional<jsonrpc::Id> id{};
   std::string_view method{};
+  json_t* params = nullptr;
 
   void ToJson(json_t* doc) const {
     if (id.has_value())
@@ -37,16 +38,20 @@ static inline auto DecodeRequest(json_t* doc) -> std::optional<Request> {
   if (method_node && !json_is_string(method_node))
     return std::nullopt;
 
+  json_t* params = json_object_get(doc, "params");
+
   json_t* id_node = json_object_get(doc, "id");
   if (!id_node || !json_is_integer(id_node))
     return {{
         std::nullopt,
         method_node ? std::string_view(json_string_value(method_node)) : std::string_view{},
+        params,
     }};
 
   return {{
       json_integer_value(id_node),
       method_node ? std::string_view(json_string_value(method_node)) : std::string_view{},
+      params,
   }};
 }
 }  // namespace jsonrpc
@@ -63,6 +68,16 @@ struct ServerInfo {
   }
 };
 
+struct ResourceCapabilities {
+  bool list_changed = false;
+  bool subscribe = false;
+
+  void ToJson(json_t* doc) const {
+    json_object_set_new(doc, "listChanged", json_boolean(list_changed));
+    json_object_set_new(doc, "subscribe", json_boolean(subscribe));
+  }
+};
+
 struct ToolsCapabilities {
   bool list_changed = true;
 
@@ -73,13 +88,18 @@ struct ToolsCapabilities {
 
 struct Capabilities {
   ToolsCapabilities tools{};
+  ResourceCapabilities resources{};
 
   void operator>>(json_t* doc) const {
-    json_t* tools_node = json_object();
-    if (!tools_node)
-      return;
-    tools >> tools_node;
-    json_object_set(doc, "tools", tools_node);
+    if (auto* tools_node = json_object()) {
+      tools >> tools_node;
+      json_object_set_new(doc, "tools", tools_node);
+    }
+
+    if (auto* resources_node = json_object()) {
+      resources.ToJson(resources_node);
+      json_object_set_new(doc, "resources", resources_node);
+    }
   }
 };
 
@@ -106,45 +126,6 @@ struct InitializeData {
 };
 
 using InitializeResponse = jsonrpc::TemplateResponse<InitializeData>;
-
-struct Resource {
-  std::string_view uri{};
-  std::string_view name{};
-  std::string_view title{};
-  std::string_view description{};
-  std::string_view mime_type{};
-
-  void ToJson(json_t* doc) const {
-    json_object_set_new(doc, "uri", json_string(uri.data()));
-    json_object_set_new(doc, "name", json_string(name.data()));
-    json_object_set_new(doc, "title", json_string(title.data()));
-    json_object_set_new(doc, "description", json_string(description.data()));
-    json_object_set_new(doc, "mimeType", json_string(mime_type.data()));
-  }
-};
-
-struct Resources {
-  std::string_view result_type = "complete";
-  std::vector<Resource> resources{};
-  uint64_t ttl = 300000;
-  std::string cache_scope = "public";
-
-  void ToJson(json_t* doc) const {
-    json_object_set_new(doc, "ttlMs", json_integer(ttl));
-    json_object_set_new(doc, "resultType", json_string(result_type.data()));
-    json_object_set_new(doc, "cacheScope", json_string(cache_scope.data()));
-
-    json_t* items = json_array();
-    for (const auto& resource : resources) {
-      json_t* item = json_object();
-      resource.ToJson(item);
-      json_array_append_new(items, item);
-    }
-    json_object_set_new(doc, "resources", items);
-  }
-};
-
-using ResourcesResponse = jsonrpc::TemplateResponse<Resources>;
 
 class Server;
 using ServerPtr = std::unique_ptr<Server>;
