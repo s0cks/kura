@@ -1,12 +1,14 @@
 #ifndef KURA_MCP_RESOURCES_H
 #define KURA_MCP_RESOURCES_H
 
+#include <atomic>
 #include <jansson.h>
 #include <string>
 #include <vector>
 
 #include "jsonrpc.h"
 #include "mcp/cache_scope.h"
+#include "mcp/collection.h"
 #include "mcp/result_type.h"
 
 namespace kura::mcp {
@@ -45,6 +47,7 @@ struct ResourceList {
   ResultType result_type = ResultType::kDefaultResultType;
   CacheScope cache_scope = CacheScope::kDefaultCacheScope;
   std::vector<Resource> data{};
+  std::optional<std::string> next_cursor{};
 
   void ToJson(json_t* doc) const;
 };
@@ -72,8 +75,10 @@ struct ReadResourceResult {
 };
 
 using ReadResourceResponse = jsonrpc::TemplateResponse<ReadResourceResult>;
+using ResourceCollection = Collection<Resource>;
 
 void InitResources();
+auto GetResources() -> const ResourceCollection&;
 void GetAvailableResources(std::vector<Resource>& resources);
 void GetAvailableResourceTemplates(std::vector<ResourceTemplate>& resources);
 auto ReadResource(const std::string uri) -> std::optional<ReadResourceResult>;

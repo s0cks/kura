@@ -5,8 +5,10 @@
 #include <jansson.h>
 #include <string_view>
 
+#include "mcp/page.h"
 #include "mcp/prompts.h"
 #include "mcp/resources.h"
+#include "mcp/rx.h"
 #include "mcp/tools.h"
 
 namespace kura::mcp {
@@ -30,7 +32,15 @@ static inline auto GetRequestUri(const jsonrpc::Request& rhs) -> std::optional<s
   return std::nullopt;
 }
 
-Server::Server() {
+void Server::HandleNotificationCancelled(jsonrpc::Id target_id) {
+  if (auto it = inflight_.find(target_id); it != inflight_.end()) {
+    it->second.dispose();
+    inflight_.erase(it);
+  }
+}
+
+Server::Server() :
+  scheduler_(std::make_shared<uv::LoopContext>(GetLoop().get())) {
   Register("initialize", [this](const jsonrpc::Request& req) {
     InitializeResponse response{};
     response.id = req.id.value();
@@ -46,24 +56,21 @@ Server::Server() {
   });
   // prompts
   Register("prompts/list", [this](const jsonrpc::Request& req) {
-    PromptInfoListResponse response{};
-    response.id = req.id.value();
-    GetAvailablePrompts(response.result);
-    return Send(response);
+    if (!req.id.has_value())
+      return;
+    HandleListCollection<PromptInfo, PromptInfoListResponse>(req, GetPrompts());
   });
   // tools
   Register("tools/list", [this](const jsonrpc::Request& req) {
-    ToolsListResponse response{};
-    response.id = req.id.value();
-    GetAvailableTools(response.result);
-    return Send(response);
+    if (!req.id.has_value())
+      return;
+    HandleListCollection<Tool, ToolsListResponse>(req, GetTools());
   });
   // resources
   Register("resources/list", [this](const jsonrpc::Request& req) {
-    ResourceListResponse response{};
-    response.id = req.id.value();
-    GetAvailableResources(response.result);
-    return Send(response);
+    if (!req.id.has_value())
+      return;
+    HandleListCollection<Resource, ResourceListResponse>(req, GetResources());
   });
   Register("resources/read", [this](const jsonrpc::Request& req) {
     ReadResourceResponse response{};
@@ -83,6 +90,12 @@ void Server::HandleRequest(const jsonrpc::Request& req) {
   if (!req.id.has_value()) {
     if (req.method == "notifications/initialized") {
       initialized_ = true;
+      return;
+    }
+
+    if (req.method == "notifications/cancelled" && req.params && json_is_object(req.params)) {
+      if (auto* rid = json_object_get(req.params, "requestId"); rid && json_is_integer(rid))
+        HandleNotificationCancelled(json_integer_value(rid));
       return;
     }
   }
@@ -133,11 +146,33 @@ void Server::OnRead(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf) {
       std::cerr << "stdin read error: " << uv_strerror(static_cast<int>(nread)) << '\n';
 
     uv_read_stop(stream);
-    uv_close(srv->stdin_handle(), nullptr);
-    uv_close(srv->stdout_handle(), nullptr);
+    if (!uv_is_closing(srv->stdin_handle()))
+      uv_close(srv->stdin_handle(), nullptr);
+
+    srv->stdin_eof_ = true;
+    srv->MaybeShutdown();
   }
 
   std::free(buf->base);
+}
+
+void Server::MaybeShutdown() {
+  if (!stdin_eof_ || !inflight_.empty())
+    return;
+
+  if (loop_ctx_)
+    loop_ctx_->Close();
+
+  if (stdout_handle() && !uv_is_closing(stdout_handle()))
+    uv_close(stdout_handle(), nullptr);
+
+  uv_walk(
+      GetLoop().get(),
+      [](uv_handle_t* h, void*) {
+        if (!uv_is_closing(h) && uv_has_ref(h))
+          std::cerr << "open ref handle: " << uv_handle_type_name(h->type) << '\n';
+      },
+      nullptr);
 }
 
 void Server::ReadStart() {

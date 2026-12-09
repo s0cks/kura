@@ -50,15 +50,15 @@ void Tool::ToJson(json_t* doc) const {
 }
 
 void ToolsList::ToJson(json_t* doc) const {
-  json_object_set(doc, "resultType", json_string(result_type.data()));
-  json_object_set(doc, "ttlMs", json_integer(ttl));
-  json_object_set(doc, "cacheScope", json_string(cache_scope.data()));
+  json_object_set(doc, "ttlMs", json_integer(ttl_ms));
+  json_object_set_new(doc, "cacheScope", json_string(Name(cache_scope).data()));
+  json_object_set_new(doc, "resultType", json_string(Name(result_type).data()));
 
   json_t* tools_node = json_array();
   if (!tools_node)
     return;
 
-  for (const auto& tool : tools) {
+  for (const auto& tool : data) {
     json_t* tool_node = json_object();
     if (!tool_node)
       return;
@@ -69,38 +69,38 @@ void ToolsList::ToJson(json_t* doc) const {
   json_object_set(doc, "tools", tools_node);
 }
 
-static std::vector<Tool> all_tools{};
+static Collection<Tool> tools_{};
 
 static inline auto ParseInputSchema(const std::string_view rhs) -> json_t* {
   return json_loads(rhs.data(), rhs.size(), 0);
 }
 
 void InitTools() {
-  all_tools.push_back({
+  tools_.Add({
       "explain",
       "explain",
       "Explain an error code",
       ParseInputSchema(kExplain),
   });
-  all_tools.push_back({
+  tools_.Add({
       "format",
       "format",
       "Format a kura source file",
       ParseInputSchema(kFormat),
   });
-  all_tools.push_back({
+  tools_.Add({
       "test",
       "test",
       "Run tests against a kura source file",
       ParseInputSchema(kTest),
   });
-  all_tools.push_back({
+  tools_.Add({
       "benchmark",
       "benchmark",
       "Run kura benchmarks",
       ParseInputSchema(kBenchmark),
   });
-  all_tools.push_back({
+  tools_.Add({
       "lint",
       "lint",
       "Lint a kura source file",
@@ -108,7 +108,7 @@ void InitTools() {
   });
 }
 
-void GetAvailableTools(ToolsList& rhs) {
-  rhs.tools.append_range(all_tools);
+auto GetTools() -> const ToolCollection& {
+  return tools_;
 }
 }  // namespace kura::mcp

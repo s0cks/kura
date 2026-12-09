@@ -51,12 +51,12 @@ void PromptGetResult::ToJson(json_t* doc) const {
 }
 
 void PromptInfoList::ToJson(json_t* doc) const {
-  json_object_set_new(doc, "ttlMs", json_integer(ttl_ms));
+  json_object_set(doc, "ttlMs", json_integer(ttl_ms));
   json_object_set_new(doc, "cacheScope", json_string(Name(cache_scope).data()));
   json_object_set_new(doc, "resultType", json_string(Name(result_type).data()));
 
   if (auto* prompts_node = json_array()) {
-    for (const auto& resource : prompts) {
+    for (const auto& resource : data) {
       if (auto* prompt_node = json_object()) {
         resource.ToJson(prompt_node);
         json_array_append_new(prompts_node, prompt_node);
@@ -67,32 +67,32 @@ void PromptInfoList::ToJson(json_t* doc) const {
   }
 }
 
-static std::vector<PromptInfo> prompts_{};
+static PromptCollection prompts_{};
 
 void InitPrompts() {
-  prompts_.push_back({
+  prompts_.Add({
       .name = "scaffold-mvu",
       .title = "Scaffold MVU",
       .description = "",
   });
-  prompts_.push_back({
+  prompts_.Add({
       .name = "write-tests",
       .title = "Write Tests",
       .description = "",
   });
-  prompts_.push_back({
+  prompts_.Add({
       .name = "add-contracts",
       .title = "Add Contracts",
       .description = "",
   });
-  prompts_.push_back({
+  prompts_.Add({
       .name = "fix-diagnostic",
       .title = "Fix Diagnostics",
       .description = "",
   });
 }
 
-void GetAvailablePrompts(std::vector<PromptInfo>& rhs) {
-  rhs.append_range(prompts_);
+auto GetPrompts() -> const PromptCollection& {
+  return prompts_;
 }
 }  // namespace kura::mcp

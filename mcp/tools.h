@@ -7,6 +7,9 @@
 #include <vector>
 
 #include "jsonrpc.h"
+#include "mcp/cache_scope.h"
+#include "mcp/collection.h"
+#include "mcp/result_type.h"
 
 namespace kura::mcp {
 struct Tool {
@@ -18,19 +21,16 @@ struct Tool {
   void ToJson(json_t* doc) const;
 };
 
-struct ToolsList {
-  std::string result_type = "complete";
-  uint64_t ttl = 300000;
-  std::string cache_scope = "public";
-  std::vector<Tool> tools{};
-
+struct ToolsList : List<Tool> {
   void ToJson(json_t* doc) const;
 };
 
 using ToolsListResponse = jsonrpc::TemplateResponse<ToolsList>;
 
+using ToolCollection = Collection<Tool>;
+
 void InitTools();
-void GetAvailableTools(ToolsList& tools);
+auto GetTools() -> const Collection<Tool>&;
 }  // namespace kura::mcp
 
 #endif  //  KURA_MCP_TOOLS_H

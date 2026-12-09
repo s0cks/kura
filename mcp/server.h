@@ -5,13 +5,17 @@
 #include <jansson.h>
 #include <memory>
 #include <optional>
+#include <rpp/rpp.hpp>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <uv.h>
 #include <vector>
 
 #include "jsonrpc.h"
 #include "mcp/capabilities.h"
+#include "mcp/page.h"
+#include "mcp/rx.h"
 #include "mcp/tools.h"
 
 namespace jsonrpc {
@@ -96,12 +100,53 @@ class Server;
 using ServerPtr = std::unique_ptr<Server>;
 
 class Server : public jsonrpc::TemplateServer<jsonrpc::Request> {
+  static inline auto GetRequestCursor(const jsonrpc::Request& rhs) -> std::optional<std::string> {
+    if (!rhs.params || !json_is_object(rhs.params))
+      return std::nullopt;
+
+    if (auto* node = json_object_get(rhs.params, "cursor"); node && json_is_string(node))
+      return std::string(json_string_value(node));
+
+    return std::nullopt;
+  }
+
  private:
   ServerInfo info_{};
   std::string read_buffer_{};
   bool initialized_ = false;
+  bool stdin_eof_ = false;
+  std::unordered_map<jsonrpc::Id, rpp::composite_disposable_wrapper> inflight_{};
+  uv::LoopContextPtr loop_ctx_{};
+  uv::Scheduler scheduler_;
 
+  void MaybeShutdown();
   void HandleRequest(const jsonrpc::Request& req);
+  void HandleNotificationCancelled(const jsonrpc::Id id);
+
+  template <typename T, typename R>
+  void HandleListCollection(const jsonrpc::Request& req, const Collection<T>& collection) {
+    auto disp = rpp::composite_disposable_wrapper::make();
+    inflight_[req.id.value()] = disp;
+    PaginateAsync<T>(GetLoop().get(), scheduler_, GetRequestCursor(req), /*page_size=*/10, collection) |
+        rpp::operators::finally([this, req]() noexcept {
+          inflight_.erase(req.id.value());
+          MaybeShutdown();
+        }) |
+        rpp::operators::subscribe(
+            disp,
+            [this, req](const PageResult<T>& page) {
+              Send(page.template ToResponse<R>(req.id.value()));
+            },
+            [this, req](std::exception_ptr ep) {
+              try {
+                std::rethrow_exception(ep);
+              } catch (const std::invalid_argument& e) {
+                // SendError(req_id, -32602, e.what());
+              } catch (const std::exception& e) {
+                // SendError(req_id, -32603, e.what());
+              }
+            });
+  }
 
   static void OnRead(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf);
 

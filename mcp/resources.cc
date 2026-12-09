@@ -1,9 +1,11 @@
 #include "mcp/resources.h"
 
+#include <atomic>
 #include <jansson.h>
 
 #include "explain/index.h"
 #include "libs/djot/include/djot.h"
+#include "mcp/collection.h"
 #include "mcp/result_type.h"
 
 namespace kura::mcp {
@@ -42,6 +44,8 @@ void ResourceList::ToJson(json_t* doc) const {
   json_object_set_new(doc, "ttlMs", json_integer(ttl_ms));
   json_object_set_new(doc, "cacheScope", json_string(Name(cache_scope).data()));
   json_object_set_new(doc, "resultType", json_string(Name(result_type).data()));
+  if (next_cursor)
+    json_object_set_new(doc, "nextCursor", json_string(next_cursor->data()));
 
   json_t* resources = json_array();
   if (!resources)
@@ -81,11 +85,15 @@ struct ResourceDef {
   std::string content{};
 };
 
-static std::vector<Resource> resources_{};
+static Collection<Resource> resources_{};
 static std::vector<std::string> contents_{};
 
+auto GetResources() -> const ResourceCollection& {
+  return resources_;
+}
+
 static inline void RegisterResource(const ResourceDef def) {
-  resources_.push_back(std::move(def.info));
+  resources_.Add(std::move(def.info));
   contents_.push_back(std::move(def.content));
 }
 
@@ -104,10 +112,6 @@ void InitResources() {
   InitStaticResources();
 }
 
-void GetAvailableResources(std::vector<Resource>& resources) {
-  resources.append_range(resources_);
-}
-
 static constexpr const std::string_view kExplainPrefix = "kura://explain/";
 void GetAvailableResourceTemplates(std::vector<ResourceTemplate>& resources) {
   resources.push_back({
@@ -121,7 +125,7 @@ void GetAvailableResourceTemplates(std::vector<ResourceTemplate>& resources) {
 
 auto ReadResource(const std::string uri) -> std::optional<ReadResourceResult> {
   ReadResourceResult result{};
-  for (auto idx = 0; idx < resources_.size(); idx++) {
+  for (auto idx = 0; idx < resources_.GetLength(); idx++) {
     const auto& info = resources_[idx];
     if (info.uri != uri)
       continue;

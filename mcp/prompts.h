@@ -7,6 +7,7 @@
 
 #include "jsonrpc.h"
 #include "mcp/cache_scope.h"
+#include "mcp/collection.h"
 #include "mcp/result_type.h"
 
 namespace kura::mcp {
@@ -29,12 +30,7 @@ struct PromptInfo {
   void ToJson(json_t* doc) const;
 };
 
-struct PromptInfoList {
-  std::vector<PromptInfo> prompts{};
-  ResultType result_type = ResultType::kCompleteResult;
-  uint64_t ttl_ms = 60000;
-  CacheScope cache_scope = CacheScope::kPublicCacheScope;
-
+struct PromptInfoList : List<PromptInfo> {
   void ToJson(json_t* doc) const;
 };
 
@@ -61,12 +57,10 @@ struct PromptGetResult {
   void ToJson(json_t* doc) const;
 };
 
-void InitPrompts();
-void GetAvailablePrompts(std::vector<PromptInfo>& rhs);
+using PromptCollection = Collection<PromptInfo>;
 
-static inline void GetAvailablePrompts(PromptInfoList& rhs) {
-  return GetAvailablePrompts(rhs.prompts);
-}
+void InitPrompts();
+auto GetPrompts() -> const PromptCollection&;
 }  // namespace kura::mcp
 
 #endif  // KURA_MCP_PROMPTS_H
