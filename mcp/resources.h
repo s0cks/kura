@@ -10,6 +10,24 @@
 #include "mcp/result_type.h"
 
 namespace kura::mcp {
+struct ResourceTemplate {
+  std::string uri{};
+  std::string name{};
+  std::string title{};
+  std::string description{};
+  std::string mime_type{};
+
+  void ToJson(json_t* doc) const;
+};
+
+struct ResourceTemplateList {
+  std::vector<ResourceTemplate> data{};
+
+  void ToJson(json_t* doc) const;
+};
+
+using ResourceTemplateListResponse = jsonrpc::TemplateResponse<ResourceTemplateList>;
+
 struct Resource {
   std::string uri{};
   std::string name{};
@@ -40,9 +58,9 @@ struct ReadResourceParams {
 };
 
 struct ResourceContent {
-  std::string_view uri{};
-  std::string_view mime_type{};
-  std::string_view text{};
+  std::string uri{};
+  std::string mime_type{};
+  std::string text{};
 
   void ToJson(json_t* doc) const;
 };
@@ -57,6 +75,7 @@ using ReadResourceResponse = jsonrpc::TemplateResponse<ReadResourceResult>;
 
 void InitResources();
 void GetAvailableResources(std::vector<Resource>& resources);
+void GetAvailableResourceTemplates(std::vector<ResourceTemplate>& resources);
 auto ReadResource(const std::string uri) -> std::optional<ReadResourceResult>;
 
 static inline auto ReadResource(const ReadResourceParams& params) -> std::optional<ReadResourceResult> {
@@ -65,6 +84,10 @@ static inline auto ReadResource(const ReadResourceParams& params) -> std::option
 
 static inline void GetAvailableResources(ResourceList& rhs) {
   return GetAvailableResources(rhs.data);
+}
+
+static inline void GetAvailableResourceTemplates(ResourceTemplateList& rhs) {
+  return GetAvailableResourceTemplates(rhs.data);
 }
 }  // namespace kura::mcp
 

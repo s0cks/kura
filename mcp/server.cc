@@ -5,6 +5,7 @@
 #include <jansson.h>
 #include <string_view>
 
+#include "mcp/prompts.h"
 #include "mcp/resources.h"
 #include "mcp/tools.h"
 
@@ -14,6 +15,7 @@ static ServerInfo server_info{};
 auto Server::Init(const ServerInfo info) -> ServerPtr {
   InitTools();
   InitResources();
+  InitPrompts();
   server_info = std::move(info);
   return std::make_unique<Server>();
 }
@@ -42,12 +44,21 @@ Server::Server() {
     response.id = req.id.value();
     return Send(response);
   });
+  // prompts
+  Register("prompts/list", [this](const jsonrpc::Request& req) {
+    PromptInfoListResponse response{};
+    response.id = req.id.value();
+    GetAvailablePrompts(response.result);
+    return Send(response);
+  });
+  // tools
   Register("tools/list", [this](const jsonrpc::Request& req) {
     ToolsListResponse response{};
     response.id = req.id.value();
     GetAvailableTools(response.result);
     return Send(response);
   });
+  // resources
   Register("resources/list", [this](const jsonrpc::Request& req) {
     ResourceListResponse response{};
     response.id = req.id.value();

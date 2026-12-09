@@ -2,9 +2,31 @@
 
 #include <jansson.h>
 
+#include "explain/index.h"
+#include "libs/djot/include/djot.h"
 #include "mcp/result_type.h"
 
 namespace kura::mcp {
+void ResourceTemplate::ToJson(json_t* doc) const {
+  json_object_set_new(doc, "uriTemplate", json_string(uri.data()));
+  json_object_set_new(doc, "name", json_string(name.data()));
+  json_object_set_new(doc, "title", json_string(title.data()));
+  json_object_set_new(doc, "description", json_string(description.data()));
+  json_object_set_new(doc, "mimeType", json_string(mime_type.data()));
+}
+
+void ResourceTemplateList::ToJson(json_t* doc) const {
+  if (auto* resources = json_array()) {
+    for (const auto& resource : data) {
+      if (auto* res = json_object()) {
+        resource.ToJson(res);
+        json_array_append_new(resources, res);
+      }
+    }
+
+    json_object_set_new(doc, "resources", resources);
+  }
+}
 
 void Resource::ToJson(json_t* doc) const {
   json_object_set_new(doc, "name", json_string(name.data()));
@@ -86,6 +108,17 @@ void GetAvailableResources(std::vector<Resource>& resources) {
   resources.append_range(resources_);
 }
 
+static constexpr const std::string_view kExplainPrefix = "kura://explain/";
+void GetAvailableResourceTemplates(std::vector<ResourceTemplate>& resources) {
+  resources.push_back({
+      .uri = "kur://explain/{code}",
+      .name = "explain",
+      .title = "Explain Error Code",
+      .description = "Lookup compiler diagnostic or lint explanation",
+      .mime_type = "text/markdown",
+  });
+}
+
 auto ReadResource(const std::string uri) -> std::optional<ReadResourceResult> {
   ReadResourceResult result{};
   for (auto idx = 0; idx < resources_.size(); idx++) {
@@ -101,8 +134,26 @@ auto ReadResource(const std::string uri) -> std::optional<ReadResourceResult> {
     });
   }
 
+  if (uri.starts_with(kExplainPrefix)) {
+    const auto code = uri.substr(kExplainPrefix.size());
+    const auto explanation = kura::explain::load_explanation(code);
+    if (!explanation)
+      return std::nullopt;
+
+    const auto doc = djot::ParseToTree(explanation->text);
+    if (!doc)
+      return std::nullopt;
+
+    result.contents.push_back({
+        uri,
+        "text/markdown",
+        djot::ToMarkdown(doc),
+    });
+  }
+
   if (result.contents.empty())
     return std::nullopt;
+
   return result;
 }
 }  // namespace kura::mcp

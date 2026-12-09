@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "jsonrpc.h"
+#include "mcp/capabilities.h"
 #include "mcp/tools.h"
 
 namespace jsonrpc {
@@ -68,41 +69,6 @@ struct ServerInfo {
   }
 };
 
-struct ResourceCapabilities {
-  bool list_changed = false;
-  bool subscribe = false;
-
-  void ToJson(json_t* doc) const {
-    json_object_set_new(doc, "listChanged", json_boolean(list_changed));
-    json_object_set_new(doc, "subscribe", json_boolean(subscribe));
-  }
-};
-
-struct ToolsCapabilities {
-  bool list_changed = true;
-
-  void operator>>(json_t* doc) const {
-    json_object_set(doc, "listChanged", json_boolean(list_changed));
-  }
-};
-
-struct Capabilities {
-  ToolsCapabilities tools{};
-  ResourceCapabilities resources{};
-
-  void operator>>(json_t* doc) const {
-    if (auto* tools_node = json_object()) {
-      tools >> tools_node;
-      json_object_set_new(doc, "tools", tools_node);
-    }
-
-    if (auto* resources_node = json_object()) {
-      resources.ToJson(resources_node);
-      json_object_set_new(doc, "resources", resources_node);
-    }
-  }
-};
-
 struct InitializeData {
   std::string_view protocol_version = "2025-03-26";
   Capabilities capabilities{};
@@ -111,11 +77,10 @@ struct InitializeData {
   void ToJson(json_t* doc) const {
     json_object_set(doc, "protocolVersion", json_string(protocol_version.data()));
 
-    json_t* capabilities_node = json_object();
-    if (!capabilities_node)
-      return;
-    capabilities >> capabilities_node;
-    json_object_set(doc, "capabilities", capabilities_node);
+    if (auto* capabilities_node = json_object()) {
+      capabilities.ToJson(capabilities_node);
+      json_object_set_new(doc, "capabilities", capabilities_node);
+    }
 
     json_t* serverInfo = json_object();
     if (!serverInfo)
