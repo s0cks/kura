@@ -9,6 +9,9 @@
 
 namespace kura::fmt {
 template <typename T>
+concept IsNodeList = std::convertible_to<T, const std::vector<syntax::Node*>&>;
+
+template <typename T>
 concept HasDocComment = requires(T value) {
   { value.doc } -> std::convertible_to<const syntax::DocComment&>;
 };
@@ -16,6 +19,11 @@ concept HasDocComment = requires(T value) {
 template <typename T>
 concept HasDirectives = requires(const T value) {
   { value.directives } -> std::convertible_to<const std::vector<syntax::Node*>&>;
+};
+
+template <typename T>
+concept HasParams = requires(const T value) {
+  { value.params } -> IsNodeList;
 };
 
 using NodeList = std::vector<NodePtr>;
@@ -63,6 +71,66 @@ class DocumentBuilder {
       parts.push_back(Lower(*dir));
       parts.push_back(NewLine(true, true));
     }
+  }
+
+  inline auto FormatMembers(const std::vector<syntax::Node*>& rhs, const bool enclose = true,
+                            const bool separate = false, const bool force_multiline = false) -> NodePtr {
+    if (rhs.empty())
+      return enclose ? NewText("{}") : NewEmpty();
+
+    NodeList members{};
+    members.reserve(rhs.size());
+    for (const auto& member : rhs)
+      members.push_back(Lower(*member));
+
+    const bool multiline = separate || force_multiline;
+    const auto line_break = multiline ? NewHardLine() : NewLine();
+
+    const auto sep = NewConcat({
+        NewText(","),
+        line_break,
+        separate ? NewHardLine() : NewEmpty(),
+    });
+
+    const auto punctuated = Punctuate(sep, members);
+
+    if (enclose) {
+      // Note: if Enclose's bool parameters are for space-vs-empty rather than hardline,
+      // pass `NewConcat({line_break, punctuated})` or handle multiline directly:
+      if (multiline) {
+        return NewConcat({
+            NewText("{"),
+            NewIndent(GetTabWidth(), NewConcat({NewHardLine(), punctuated})),
+            NewHardLine(),
+            NewText("}"),
+        });
+      }
+      return Enclose("{", "}", punctuated, GetTabWidth());
+    }
+
+    return NewGroup(NewIndent(GetTabWidth(), NewConcat({line_break, punctuated})));
+  }
+
+  template <HasParams T>
+  inline auto FormatParams(const T& rhs) -> NodePtr {
+    if (rhs.params.empty())
+      return NewText("()");
+
+    NodeList args{};
+    args.reserve(rhs.params.size());
+    for (const auto& arg : rhs.params)
+      args.push_back(Lower(*arg));
+
+    return NewGroup(NewConcat({
+        NewText("("),
+        NewIndent(GetTabWidth(), NewConcat({
+                                     NewSoftLine(),
+                                     Punctuate(NewConcat({NewText(","), NewLine()}), args),
+                                     NewBreakIf(NewText(","), NewEmpty()),
+                                 })),
+        NewSoftLine(),
+        NewText(")"),
+    }));
   }
 
  public:

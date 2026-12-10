@@ -8,7 +8,9 @@
 #include "formatter/document.h"
 
 namespace kura::fmt {
-static inline auto FormatName(const syntax::Name& rhs) -> NodePtr {
+using Name = syntax::Name;
+
+static inline auto FormatName(const Name& rhs) -> NodePtr {
   return NewText(!rhs.missing ? rhs.text : "");
 }
 
@@ -60,7 +62,7 @@ struct Parts {
     nodes.push_back(NewText(rhs));
   }
 
-  inline void push_back(const syntax::Name& rhs) {
+  inline void push_back(const Name& rhs) {
     nodes.push_back(FormatName(rhs));
   }
 
@@ -80,7 +82,33 @@ struct Parts {
   }
 };
 
-#define LOWER_FN(Name) auto DocumentBuilder::Lower##Name(const syntax::Name& rhs)->NodePtr
+static inline auto FormatTypeParams(const std::vector<Name>& type_params) -> NodePtr {
+  Parts parts{};
+  for (const auto& type : type_params)
+    parts.push_back(type);
+
+  if (parts.empty())
+    return NewEmpty();
+
+  return Enclose("<", ">",
+                 Punctuate(NewConcat({
+                               NewText(", "),
+                           }),
+                           parts),
+                 0, false);
+}
+
+template <typename T>
+concept HasTypeParams = requires(const T value) {
+  { value.type_params } -> std::convertible_to<const std::vector<Name>>;
+};
+
+template <HasTypeParams T>
+static inline auto FormatTypeParams(const T& rhs) -> NodePtr {
+  return FormatTypeParams(rhs.type_params);
+}
+
+#define LOWER_FN(N) auto DocumentBuilder::Lower##N(const syntax::N& rhs)->NodePtr
 
 LOWER_FN(PtrType) {
   Parts parts{};
@@ -96,19 +124,83 @@ LOWER_FN(RefType) {
 
 LOWER_FN(LawDecl) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(rhs.is_static ? "static-law " : "law ");
+  parts.push_back(rhs.name);
+  parts.push_back(FormatParams(rhs));
+  parts.push_back(" =>");
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewHardLine(),
+                                               Lower(*rhs.body),
+                                           })));
   return parts;
 }
 
+/*
+concept Ord<T> {
+  compare: (T, T) => Int,
+
+  law reflexive(a: T) =>
+    compare(a, a) == 0
+
+  law antisymmetric(a: T, b: T) =>
+    compare(a, b) == 0 == (compare(b, a) == 0)
+
+  law transitive(a: T, b: T, c: T) =>
+    compare(a, b) <= 0 && compare(b, c) <= 0 implies compare(a, c) <= 0
+}
+ */
 LOWER_FN(ConceptDecl) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
+
+  parts.push_back("concept ");
+  parts.push_back(rhs.name);
+  parts.push_back(FormatTypeParams(rhs));
+
+  if (rhs.alias_type) {
+    parts.push_back(" = ");
+    parts.push_back(Lower(*rhs.alias_type));
+  } else {
+    parts.push_back(" {");
+
+    std::vector<syntax::Node*> fields{};
+    std::vector<syntax::Node*> laws{};
+    for (const auto& member : rhs.members) {
+      if (auto* fn = member->As<syntax::Field>())
+        fields.push_back(fn);
+      else
+        laws.push_back(member);
+    }
+
+    if (!fields.empty())
+      parts.push_back(FormatMembers(fields, /*enclose=*/false, /*separate=*/false, /*force_multiline=*/true));
+
+    if (!fields.empty() && !laws.empty()) {
+      parts.push_back(",");
+      parts.push_back(NewHardLine());
+    }
+
+    if (!laws.empty()) {
+      parts.push_back(FormatMembers(laws, /*enclose=*/false, /*separate=*/true, /*force_multiline=*/true));
+    }
+
+    parts.push_back(NewHardLine());
+    parts.push_back("}");
+  }
+
   return parts;
 }
 
 LOWER_FN(IntersectionType) {
   Parts parts{};
-  // TODO(@s0cks): implement
+
+  Parts members{};
+  for (const auto& member : rhs.members)
+    members.push_back(Lower(*member));
+
+  parts.push_back(Punctuate(NewText(" & "), members));
+
   return parts;
 }
 
@@ -452,25 +544,7 @@ LOWER_FN(FnDecl) {
 
   parts.push_back("fn ");
   parts.push_back(rhs.name);
-
-  std::vector<NodePtr> args{};
-  for (const auto& arg : rhs.params)
-    args.push_back(Lower(*arg));
-
-  if (args.empty()) {
-    parts.push_back("()");
-  } else {
-    parts.push_back(NewGroup(NewConcat({
-        NewText("("),
-        NewIndent(GetTabWidth(), NewConcat({
-                                     NewSoftLine(),
-                                     Punctuate(NewConcat({NewText(","), NewLine()}), args),
-                                     NewBreakIf(NewText(","), NewEmpty()),
-                                 })),
-        NewSoftLine(),
-        NewText(")"),
-    })));
-  }
+  parts.push_back(FormatParams(rhs));
 
   if (rhs.result) {
     parts.push_back(": ");
@@ -497,7 +571,7 @@ LOWER_FN(FnDecl) {
   } else {
     parts.push_back(NewBreakIf(NewEmpty(), NewText(" ")));
     parts.push_back(NewIndent(GetTabWidth(), NewConcat({
-                                                 NewSoftLine(),
+                                                 NewHardLine(),
                                                  Lower(*rhs.body),
                                              })));
   }
@@ -689,6 +763,9 @@ LOWER_FN(Unary) {
     case kura::syntax::Unary::kNot:
       parts.push_back("!");
       break;
+    case kura::syntax::Unary::kAddrOf:
+      parts.push_back("&");
+      break;
   }
   parts.push_back(Lower(*rhs.operand));
 
@@ -749,9 +826,23 @@ LOWER_FN(Binary) {
     case kura::syntax::Binary::kImplies:
       op_str = "implies";
       break;
+    case kura::syntax::Binary::kIntersect:
+      op_str = "&";
+      break;
     default:
       std::cerr << "invalid binary op: " << rhs.op << std::endl;
       break;
+  }
+
+  if (rhs.op == kura::syntax::Binary::kImplies) {
+    return NewGroup(NewConcat({
+        Lower(*rhs.lhs),
+        NewText(" implies"),
+        NewIndent(GetTabWidth(), NewConcat({
+                                     NewLine(),
+                                     Lower(*rhs.rhs),
+                                 })),
+    }));
   }
 
   return NewGroup(NewConcat({
@@ -833,9 +924,22 @@ LOWER_FN(Arg) {
 LOWER_FN(Param) {
   Parts parts{};
 
-  parts.push_back(rhs.name);
+  if (rhs.is_ghost)
+    parts.push_back("ghost ");
+
+  if (rhs.pattern) {
+    parts.push_back(Lower(*rhs.pattern));
+  } else {
+    parts.push_back(rhs.name);
+  }
+
   parts.push_back(": ");
   parts.push_back(Lower(*rhs.type));
+
+  if (rhs.default_value) {
+    parts.push_back(" = ");
+    parts.push_back(Lower(*rhs.default_value));
+  }
 
   return parts;
 }
@@ -1323,20 +1427,7 @@ LOWER_FN(TypeDecl) {
 
   parts.push_back("type ");
   parts.push_back(rhs.name);
-
-  if (!rhs.type_params.empty()) {
-    std::vector<NodePtr> type_params{};
-    for (const auto& type : rhs.type_params)
-      type_params.push_back(FormatName(type));
-
-    parts.push_back(Enclose("<", ">",
-                            Punctuate(NewConcat({
-                                          NewText(", "),
-                                      }),
-                                      type_params),
-                            0, false));
-  }
-
+  parts.push_back(FormatTypeParams(rhs));
   parts.push_back(" = ");
 
   if (rhs.type)

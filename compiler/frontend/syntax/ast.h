@@ -958,6 +958,7 @@ struct Binary : Node {
     kImplies,
     kIntersect,
   };
+
   DEFINE_NODE(Binary)
   Op op = kAdd;
   Span op_span{};
@@ -969,6 +970,49 @@ struct Binary : Node {
     detail::Visit(fn, rhs);
   }
 };
+
+static inline auto operator<<(std::ostream& stream, const Binary::Op& rhs) -> std::ostream& {
+  switch (rhs) {
+    case Binary::Op::kAdd:
+      return stream << "Add";
+    case Binary::Op::kSub:
+      return stream << "Sub";
+    case Binary::Op::kMul:
+      return stream << "Mul";
+    case Binary::Op::kDiv:
+      return stream << "Div";
+    case Binary::Op::kLt:
+      return stream << "Lt";
+    case Binary::Op::kLe:
+      return stream << "Le";
+    case Binary::Op::kGt:
+      return stream << "Gt";
+    case Binary::Op::kGe:
+      return stream << "Ge";
+    case Binary::Op::kEq:
+      return stream << "Eq";
+    case Binary::Op::kNeq:
+      return stream << "Neq";
+    case Binary::Op::kAnd:
+      return stream << "And";
+    case Binary::Op::kOr:
+      return stream << "Or";
+    case Binary::Op::kMod:
+      return stream << "Mod";
+    case Binary::Op::kCoalesce:
+      return stream << "Coalesce";
+    case Binary::Op::kCompose:
+      return stream << "Compose";
+    case Binary::Op::kComposeBack:
+      return stream << "ComposeBack";
+    case Binary::Op::kImplies:
+      return stream << "Implies";
+    case Binary::Op::kIntersect:
+      return stream << "Intersect";
+    default:
+      return stream << "unknown";
+  }
+}
 
 struct Cast : Node {
   DEFINE_NODE(Cast);
