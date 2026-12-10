@@ -1,6 +1,6 @@
 #include <fstream>
 
-#include "cmd.h"
+#include "cmd/cmd.h"
 #include "linter/linter.h"
 
 namespace {

@@ -27,10 +27,9 @@
 #include "backend/type_analysis.h"
 #include "c_import.h"
 #include "cli/format.h"
-#include "cmd.h"
+#include "cmd/cmd.h"
 #include "common.h"
 #include "compiler/frontend/doc/doctest_builder.h"
-#include "editorconfig_wrapper.h"
 #include "formatter/formatter.h"
 #include "frontend/parser.h"
 #include "frontend/syntax/parser.h"
@@ -40,6 +39,7 @@
 #include "kura.h"
 #include "linter/linter.h"
 #include "module.h"
+#include "util/editorconfig_wrapper.h"
 
 #ifdef KURA_HAS_HEADLESS_RENDERER
 #include "renderer/headless/renderer.h"

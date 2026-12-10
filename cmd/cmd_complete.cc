@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "cli/completion.h"
-#include "cmd.h"
+#include "cmd/cmd.h"
 
 namespace kura::cmd {
 COMMAND_ARGS(Complete) {

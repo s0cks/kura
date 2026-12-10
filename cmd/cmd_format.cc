@@ -1,10 +1,10 @@
 #include <fstream>
 #include <rang.hpp>
 
-#include "cmd.h"
-#include "editorconfig_wrapper.h"
+#include "cmd/cmd.h"
 #include "formatter/config.h"
 #include "formatter/formatter.h"
+#include "util/editorconfig_wrapper.h"
 #include "util/pretty_stream.h"
 
 namespace {

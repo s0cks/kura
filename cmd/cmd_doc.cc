@@ -5,7 +5,7 @@
 #include <re2/re2.h>
 #include <type_traits>
 
-#include "cmd.h"
+#include "cmd/cmd.h"
 #include "common.h"
 #include "compiler/frontend/syntax/parser.h"
 #include "djot.h"

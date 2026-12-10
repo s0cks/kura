@@ -58,7 +58,36 @@ add_subdirectory(mcp)
 
 add_subdirectory(renderer)
 
-add_subdirectory(kurac)
+find_package(jansson CONFIG REQUIRED)
+find_package(argparse CONFIG REQUIRED)
+find_package(re2 CONFIG REQUIRED)
+
+add_executable(kurac
+  main.cc)
+target_include_directories(kurac
+  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(kurac
+  PUBLIC kura-compiler
+         kura-explain
+         kura-util
+         kura-build-info
+         kura-linter
+         kura-mcp-server
+         re2::re2
+         argparse::argparse
+         jansson::jansson)
+target_compile_features(kurac
+  PRIVATE cxx_std_26)
+target_compile_options(kurac
+  PRIVATE "--embed-dir=${CMAKE_CURRENT_SOURCE_DIR}")
+add_subdirectory(cmd)
+
+if(TARGET kura-renderer-headless)
+  target_link_libraries(kurac
+    PRIVATE kura-renderer-headless)
+  target_compile_definitions(kurac
+    PRIVATE KURA_HAS_HEADLESS_RENDERER)
+endif()
 
 option(KURA_BUILD_DEBUGGER "Build debugger (needs GTK4, EGL and epoxy)" OFF)
 if(KURA_BUILD_DEBUGGER)

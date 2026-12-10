@@ -1,5 +1,5 @@
 #include "build_info.h"
-#include "cmd.h"
+#include "cmd/cmd.h"
 #include "mcp/server.h"
 
 namespace kura::cmd {

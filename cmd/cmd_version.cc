@@ -1,4 +1,4 @@
-#include "cmd.h"
+#include "cmd/cmd.h"
 #include "info/build_info.h"
 
 namespace kura::cmd {

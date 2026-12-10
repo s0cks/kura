@@ -3,11 +3,11 @@
 #include <iomanip>
 #include <rang.hpp>
 
-#include "cmd.h"
-#include "editorconfig_wrapper.h"
+#include "cmd/cmd.h"
 #include "explain/index.h"
 #include "explain/renderer.h"
 #include "explain/suggest.h"
+#include "util/editorconfig_wrapper.h"
 
 namespace kura::cmd {
 namespace fs = std::filesystem;
