@@ -41,3 +41,7 @@ type MyRecord = {
   message: String,
   success: Bool,
 }
+
+test "a basic test" {
+  assert(true == true)
+}

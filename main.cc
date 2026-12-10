@@ -49,50 +49,6 @@ using namespace kura;
 using namespace kura::cmd;
 
 namespace {
-// What `--trace` means for the graphs: zones in the program, attributed to the file it was built from. A kurac built
-// without tracing support can still compile them (they are two runtime calls that do nothing), but says so, because
-// a profiler would otherwise just show nothing.
-auto TraceOptionsFor(const CliOptions& options) -> TraceOptions {
-  TraceOptions trace{};
-  trace.enabled = options.trace;
-  trace.file = options.filename;
-  if (options.trace && kura_rt_tracy_enabled() == 0)
-    std::cerr << "warning: --trace: this kurac was built without tracing support (KURA_ADD_TRACING_SUPPORT), so "
-                 "the zones are compiled in but nothing records them"
-              << std::endl;
-  return trace;
-}
-
-auto FindLibrary(const CliOptions& options, const std::string& name) -> std::string {
-  std::vector<std::string> dirs = options.library_dirs;
-  for (const auto* dir : {"/usr/local/lib", "/usr/lib", "/usr/lib/x86_64-linux-gnu", "/lib", "/lib/x86_64-linux-gnu"})
-    dirs.emplace_back(dir);
-  for (const auto& dir : dirs) {
-    for (const auto* ext : {".so", ".dylib"}) {
-      const auto path = dir + "/lib" + name + ext;
-      if (std::filesystem::exists(path))
-        return path;
-    }
-  }
-  return {};
-}
-
-static inline auto Slurp(const std::string& filename) -> std::optional<std::string> {
-  std::ifstream file(filename, std::ios::in | std::ios::binary);
-  if (!file.is_open())
-    return std::nullopt;
-
-  return {std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())};
-}
-
-static inline auto ParseTree(const std::string filename) -> std::unique_ptr<kura::syntax::SyntaxTree> {
-  const auto contents = Slurp(filename);
-  if (!contents)
-    return nullptr;
-
-  return kura::syntax::ParseText(filename, *contents);
-}
-
 template <IsCommand C>
 static inline void RegisterArgs(argparse::ArgumentParser& args, CliOptions& opts) {
   return C::RegisterArgs(args, opts);
@@ -208,6 +164,11 @@ auto main(int argc, char** argv) -> int {
   if (!ParseCli(argc, argv, opts))
     return EXIT_FAILURE;
 
+  const auto heap = new heap::Heap();
+  KASSERT(heap);
+  heap::Heap::SetCurrent(heap);
+  Type::Init();
+
   if (opts.is_info)
     return Run<cmd::info>(opts);
   else if (opts.is_version)
@@ -216,13 +177,7 @@ auto main(int argc, char** argv) -> int {
     return Run<cmd::completion>(opts);
   else if (opts.is_complete)
     return Run<cmd::complete>(opts);
-
-  const auto heap = new heap::Heap();
-  KASSERT(heap);
-  heap::Heap::SetCurrent(heap);
-  Type::Init();
-
-  if (opts.is_explain)
+  else if (opts.is_explain)
     return Run<cmd::explain>(opts);
   else if (opts.is_lint)
     return Run<cmd::lint>(opts);
@@ -232,45 +187,18 @@ auto main(int argc, char** argv) -> int {
     return Run<cmd::doc>(opts);
   else if (opts.is_mcp)
     return Run<cmd::mcp>(opts);
+  else if (opts.is_test)
+    return Run<cmd::test>(opts);
+  else if (opts.is_bench)
+    return Run<cmd::bench>(opts);
 
   LocalScope* scope = LocalScope::New();
   Module* m = nullptr;
   Parser parser(scope);
 
-  std::unique_ptr<kura::syntax::SyntaxTree> active_tree{};
-  SynthesizedDocTests synth{};
-
   const auto comp_start = std::chrono::high_resolution_clock::now();
 
-  if (opts.is_test && opts.run_doctests) {
-    const auto host_tree = ParseTree(opts.filename);
-    if (!host_tree || !host_tree->IsValid()) {
-      std::cerr << "parse error in `" << opts.filename << "`\n";
-      return EXIT_FAILURE;
-    }
-
-    synth = BuildSynthesizedDocTests(*host_tree, opts.filter);
-    active_tree = kura::syntax::ParseText(opts.filename, synth.source);
-    if (!active_tree || !active_tree->IsValid()) {
-      std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";
-      return EXIT_FAILURE;
-    }
-
-    const auto parse_res = parser.ParseModuleFromTree(*active_tree, &m, /*is_test=*/true, /*is_bench=*/false);
-    if (!parse_res) {
-      std::cerr << "parse error: " << parse_res;
-      return EXIT_FAILURE;
-    }
-  } else {
-    const auto parse_res = parser.ParseModuleFromFile(opts.filename, &m, opts.is_test, opts.is_bench);
-    if (!parse_res) {
-      std::cerr << "parse error: " << parse_res;
-      return EXIT_FAILURE;
-    }
-  }
-
-  if (!opts.is_run && !opts.is_test && !opts.is_bench && !opts.emit_llvm && !opts.is_lint && opts.emit_object.empty() &&
-      opts.emit_header.empty()) {
+  if (!opts.is_run && !opts.emit_llvm && !opts.is_lint && opts.emit_object.empty() && opts.emit_header.empty()) {
     return RunCheck(m, opts) ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
@@ -296,7 +224,7 @@ auto main(int argc, char** argv) -> int {
     out << GenerateCHeader(m, guard);
   }
 
-  if (!opts.is_run && !opts.is_test && !opts.is_bench && !opts.emit_llvm && opts.emit_object.empty())
+  if (!opts.is_run && !opts.emit_llvm && opts.emit_object.empty())
     return EXIT_SUCCESS;
 
   std::string error{};
@@ -315,22 +243,26 @@ auto main(int argc, char** argv) -> int {
       std::cerr << "error: " << error << '\n';
       return EXIT_FAILURE;
     }
+
     if (module->getDataLayoutStr().empty())
       module->setDataLayout(compiled->getDataLayout());
+
     if (module->getTargetTriple().empty())
       module->setTargetTriple(compiled->getTargetTriple());
+
     if (llvm::Linker::linkModules(*module, std::move(compiled))) {
       std::cerr << "error: can't link " << path << " into the module\n";
       return EXIT_FAILURE;
     }
   }
+
   if (!opts.emit_object.empty()) {
     if (!EmitObjectFile(*module, opts.emit_object, &error)) {
       std::cerr << "error: " << error << '\n';
       return EXIT_FAILURE;
     }
 
-    if (!opts.emit_llvm && !opts.is_run && !opts.is_test && !opts.is_bench)
+    if (!opts.emit_llvm && !opts.is_run)
       return EXIT_SUCCESS;
   }
 
@@ -369,34 +301,6 @@ auto main(int argc, char** argv) -> int {
   kura_rt_set_renderer(&headless_abi);
 #endif  // KURA_HAS_HEADLESS_RENDERER
 
-  // ── kurac test ────────────────────────────────────────────────────────────
-  if (opts.is_test) {
-    if (!active_tree)
-      active_tree = ParseTree(opts.filename);
-
-    kura_rt_set_source(&active_tree->GetSource());
-
-    uint64_t failed = 0;
-    if (!jit->RunTests(opts.filter.empty() ? nullptr : opts.filter.c_str(), opts.fail_fast, &failed, &error)) {
-      std::cerr << "error: " << error << '\n';
-      return EXIT_FAILURE;
-    }
-
-    return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
-  }
-
-  // ── kurac bench ───────────────────────────────────────────────────────────
-  if (opts.is_bench) {
-    uint64_t over_budget = 0;
-    if (!jit->RunBenchmarks(opts.filter.empty() ? nullptr : opts.filter.c_str(), &over_budget, &error)) {
-      std::cerr << "error: " << error << '\n';
-      return EXIT_FAILURE;
-    }
-
-    return over_budget == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
-  }
-
-  // ── kurac run ─────────────────────────────────────────────────────────────
   std::vector<rt::KuraValue> args{};
   for (const auto& arg : opts.args)
     args.push_back(ParseArgument(arg));

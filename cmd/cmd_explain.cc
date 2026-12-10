@@ -34,12 +34,23 @@ static inline auto GetLastErrorCodePath() -> fs::path {
 }
 
 COMMAND_ARGS(explain) {
+  cmd.add_description("Explain an error");
 #ifdef KURA_HAS_EDITORCONFIG
   RegisterEditorconfigArgs(cmd, opts);
 #endif  // KURA_HAS_EDITORCONFIG
   RegisterPagerArgs(cmd, opts);
-  cmd.add_description("Explain an error");
-  cmd.add_argument("error_code").store_into(opts.error_code).nargs(argparse::nargs_pattern::optional);
+
+  auto& o = opts.explain;
+  // clang-format off
+  cmd.add_argument("error_code")
+    .nargs(argparse::nargs_pattern::optional)
+    .action([&o](const std::string& value) {
+      o.code = value;
+      std::ranges::transform(o.code, o.code.begin(), [](unsigned char c) {
+        return static_cast<char>(std::toupper(c));
+      });
+    })
+    .store_into(o.code);
   cmd.add_argument("-f", "--format")
       .default_value("pretty")
       .choices("plain", "pretty")
@@ -48,8 +59,16 @@ COMMAND_ARGS(explain) {
         if (format)
           opts.format = format.value();
       });
-  cmd.add_argument("--list").flag().default_value(false).store_into(opts.is_explain_list);
-  cmd.add_argument("--last").flag().default_value(false).implicit_value(true).store_into(opts.explain_last);
+  cmd.add_argument("--list")
+    .flag()
+    .default_value(false)
+    .store_into(o.is_list);
+  cmd.add_argument("--last")
+    .flag()
+    .default_value(false)
+    .implicit_value(true)
+    .store_into(o.is_last);
+  // clang-format on
 }
 
 COMMAND_FN(explain) {
@@ -81,12 +100,13 @@ COMMAND_FN(explain) {
   }
 #endif  // KURA_HAS_EDITORCONFIG
 
-  if (opts.is_explain_list) {
+  auto& o = opts.explain;
+  if (o.is_list) {
     list_error_codes(render_opts);
     return EXIT_SUCCESS;
   }
 
-  if (opts.explain_last || opts.error_code.empty()) {
+  if (o.is_last || o.code.empty()) {
     const auto filename = GetLastErrorCodePath();
     std::ifstream file(filename);
     if (!file.is_open()) {
@@ -147,7 +167,6 @@ COMMAND_FN(explain) {
       json_decref(root);
     }
 
-    // File existed but had 0 valid records (clean build truncated the file)
     if (rendered_count == 0 && missing.empty()) {
       std::cerr << rang::style::bold << rang::fg::cyan << "note: " << rang::style::reset << rang::fg::reset
                 << "no diagnostics recorded from the last run (everything compiled cleanly)\n";
@@ -175,16 +194,12 @@ COMMAND_FN(explain) {
   }
 
   // Explicit error code path: `kurac explain K0034`
-  std::ranges::transform(opts.error_code, opts.error_code.begin(), [](unsigned char c) {
-    return static_cast<char>(std::toupper(c));
-  });
-
-  const auto explanation = load_explanation(opts.error_code);
+  const auto explanation = load_explanation(o.code);
   if (!explanation) {
     std::cerr << rang::style::bold << rang::fg::red << "error" << rang::style::reset << rang::fg::reset
-              << ": unknown error code: `" << opts.error_code << "`\n";
+              << ": unknown error code: `" << o.code << "`\n";
 
-    auto suggestions = suggest_error_codes(opts.error_code);
+    auto suggestions = suggest_error_codes(o.code);
     print_suggestions(std::cerr, suggestions.span());
     return EXIT_FAILURE;
   }

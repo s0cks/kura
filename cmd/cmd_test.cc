@@ -1,6 +1,47 @@
 #include "cmd/cmd.h"
 
+#include <argparse/argparse.hpp>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/Linker/Linker.h>
+#include <print>
+
+#include "backend/c_compile.h"
+#include "backend/c_header.h"
+#include "backend/escape_analysis.h"
+#include "backend/flow_graph.h"
+#include "backend/flow_graph_builder.h"
+#include "backend/flow_graph_compiler.h"
+#include "backend/ir_printer.h"
+#include "backend/jit.h"
+#include "backend/llvm_codegen.h"
+#include "backend/program.h"
+#include "backend/purity_analysis.h"
+#include "backend/runtime_abi.h"
+#include "backend/type_analysis.h"
+#include "c_import.h"
+#include "cli/format.h"
+#include "cmd/cmd.h"
+#include "common.h"
+#include "compiler/frontend/doc/doctest_builder.h"
+#include "formatter/formatter.h"
+#include "frontend/parser.h"
+#include "frontend/syntax/parser.h"
+#include "frontend/syntax/source.h"
+#include "heap/heap.h"
+#include "info/build_info.h"
+#include "kura.h"
+#include "linter/linter.h"
+#include "module.h"
+#include "util/editorconfig_wrapper.h"
 
 namespace kura::cmd {
 COMMAND_ARGS(test) {
@@ -32,6 +73,60 @@ COMMAND_ARGS(test) {
 }
 
 COMMAND_FN(test) {
-  return EXIT_SUCCESS;
+  LocalScope* scope = LocalScope::New();
+  Module* m = nullptr;
+  Parser parser(scope);
+
+#ifdef KURA_DEBUG
+  const auto comp_start = std::chrono::high_resolution_clock::now();
+#endif  // KURA_DEBUG
+
+  SynthesizedDocTests synth{};
+  auto contents = Slurp(opts.filename);
+  if (!contents)
+    return EXIT_FAILURE;
+
+  if (opts.run_doctests) {
+    const auto host_tree = syntax::ParseText(opts.filename, *contents);
+    if (!host_tree || !host_tree->IsValid()) {
+      std::cerr << "parse error in `" << opts.filename << "`\n";
+      return EXIT_FAILURE;
+    }
+
+    synth = BuildSynthesizedDocTests(*host_tree, opts.filter);
+    contents->append("\n");
+    contents->append(synth.source);
+  }
+
+  const auto tree = kura::syntax::ParseText(opts.filename, *contents);
+  if (!tree || !tree->IsValid()) {
+    std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";
+    return EXIT_FAILURE;
+  }
+
+  const auto parse_res = parser.ParseModuleFromTree(*tree, &m, /*is_test=*/true, /*is_bench=*/false);
+  if (!parse_res) {
+    std::cerr << "parse error: " << parse_res;
+    return EXIT_FAILURE;
+  }
+
+  std::unique_ptr<llvm::LLVMContext> ctx{};
+  std::unique_ptr<llvm::Module> module{};
+  CompileAndLink(opts, ctx, module, m);
+  const auto jit = CreateJit(opts, ctx, module);
+#ifdef KURA_DEBUG
+  const auto comp_end = std::chrono::high_resolution_clock::now();
+  const auto comp_dur = std::chrono::duration_cast<std::chrono::milliseconds>(comp_end - comp_start);
+  std::cout << "compilation finished in " << comp_dur.count() << "ms\n";
+#endif  // KURA_DEBUG
+
+  kura_rt_set_source(&tree->GetSource());
+
+  uint64_t failed = 0;
+  std::string error{};
+  if (!jit->RunTests(opts.filter.empty() ? nullptr : opts.filter.c_str(), opts.fail_fast, &failed, &error))
+    throw CommandError(error);
+
+  return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 }  // namespace kura::cmd
