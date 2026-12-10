@@ -33,7 +33,7 @@ static inline auto GetLastErrorCodePath() -> fs::path {
   return cache_dir / std::format("last_{:016x}.txt", hash);
 }
 
-COMMAND_ARGS(Explain) {
+COMMAND_ARGS(explain) {
 #ifdef KURA_HAS_EDITORCONFIG
   RegisterEditorconfigArgs(cmd, opts);
 #endif  // KURA_HAS_EDITORCONFIG
@@ -52,7 +52,7 @@ COMMAND_ARGS(Explain) {
   cmd.add_argument("--last").flag().default_value(false).implicit_value(true).store_into(opts.explain_last);
 }
 
-COMMAND_FN(Explain) {
+COMMAND_FN(explain) {
   const auto color_mode = (opts.format == cli::Format::kPlain) ? rang::control::Off : rang::control::Auto;
   rang::setControlMode(color_mode);
 

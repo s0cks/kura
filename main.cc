@@ -93,6 +93,28 @@ static inline auto ParseTree(const std::string filename) -> std::unique_ptr<kura
   return kura::syntax::ParseText(filename, *contents);
 }
 
+template <IsCommand C>
+static inline void RegisterArgs(argparse::ArgumentParser& args, CliOptions& opts) {
+  return C::RegisterArgs(args, opts);
+}
+
+template <IsCommand C>
+static inline auto Run(CliOptions& opts) -> int {
+  int code = EXIT_FAILURE;
+  try {
+    code = C::Execute(opts);
+  } catch (const CommandError& exc) {
+    std::cerr << "\n";
+    std::cerr << "  ";
+    std::cerr << rang::style::bold << rang::fg::red << nf::kError << " error: " << rang::style::reset
+              << rang::fg::reset;
+    std::cerr << exc.what();
+    std::cerr << std::endl;
+  }
+
+  return code;
+}
+
 auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
   const std::string_view binary_path(argv[0]);
   const auto binary_name = binary_path.substr(binary_path.find_last_of('/') + 1);
@@ -100,28 +122,12 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
   argparse::ArgumentParser program(binary_name.data(), KURA_VERSION);
   program.add_description("Compiler, runner, and test harness for the Kura UI DSL");
 
-#define FOR_EACH_SUBCOMMAND(V) \
-  V(Run, run)                  \
-  V(Test, test)                \
-  V(Bench, bench)              \
-  V(Build, build)              \
-  V(Check, check)              \
-  V(Lint, lint)                \
-  V(Format, fmt)               \
-  V(Explain, explain)          \
-  V(Info, info)                \
-  V(Version, version)          \
-  V(Doc, doc)                  \
-  V(Completion, completion)    \
-  V(Complete, complete)        \
-  V(Mcp, mcp)
+#define REGISTER_SUBCOMMAND(Name)                                         \
+  argparse::ArgumentParser Name##_cmd(kura::cmd::Name::GetName().data()); \
+  kura::cmd::Name::RegisterArgs(Name##_cmd, opts);                        \
+  program.add_subparser(Name##_cmd);
 
-#define REGISTER_SUBCOMMAND(Name, Subcommand)             \
-  argparse::ArgumentParser Subcommand##_cmd(#Subcommand); \
-  Register##Name##Args(Subcommand##_cmd, opts);           \
-  program.add_subparser(Subcommand##_cmd);
-
-  FOR_EACH_SUBCOMMAND(REGISTER_SUBCOMMAND)
+  FOR_EACH_COMMAND(REGISTER_SUBCOMMAND)
 #undef REGISTER_SUBCOMMAND
 
   try {
@@ -203,13 +209,13 @@ auto main(int argc, char** argv) -> int {
     return EXIT_FAILURE;
 
   if (opts.is_info)
-    return RunInfo(opts);
+    return Run<cmd::info>(opts);
   else if (opts.is_version)
-    return RunVersion(opts);
+    return Run<cmd::version>(opts);
   else if (opts.is_completion)
-    return RunCompletion(opts);
+    return Run<cmd::completion>(opts);
   else if (opts.is_complete)
-    return RunComplete(opts);
+    return Run<cmd::complete>(opts);
 
   const auto heap = new heap::Heap();
   KASSERT(heap);
@@ -217,15 +223,15 @@ auto main(int argc, char** argv) -> int {
   Type::Init();
 
   if (opts.is_explain)
-    return RunExplain(opts);
+    return Run<cmd::explain>(opts);
   else if (opts.is_lint)
-    return RunLint(opts);
+    return Run<cmd::lint>(opts);
   else if (opts.is_format)
-    return RunFormat(opts);
+    return Run<cmd::format>(opts);
   else if (opts.is_doc)
-    return RunDoc(opts);
+    return Run<cmd::doc>(opts);
   else if (opts.is_mcp)
-    return RunMcp(opts);
+    return Run<cmd::mcp>(opts);
 
   LocalScope* scope = LocalScope::New();
   Module* m = nullptr;

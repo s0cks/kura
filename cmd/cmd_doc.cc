@@ -216,7 +216,7 @@ static inline void PrintAllDocs(const PrintContext& ctx, const Module& m) {
 }  // namespace
 
 namespace kura::cmd {
-COMMAND_ARGS(Doc) {
+COMMAND_ARGS(doc) {
   RegisterCommonArgs(cmd, opts);
   // clang-format off
   cmd.add_argument("-f", "--filter")
@@ -234,7 +234,7 @@ COMMAND_ARGS(Doc) {
       });
 }
 
-COMMAND_FN(Doc) {
+COMMAND_FN(doc) {
   const auto tree = ParseSyntaxTreeFromFile(opts.filename);
   if (!tree || !tree->IsValid()) {
     std::cerr << "\n";

@@ -3,17 +3,17 @@
 #include "mcp/server.h"
 
 namespace kura::cmd {
-static const mcp::ServerInfo kServerInfo = {
+static const kura::mcp::ServerInfo kServerInfo = {
     .name = "kura-mcp",
     .version = KURA_VERSION_STR,
 };
 
-COMMAND_ARGS(Mcp) {
+COMMAND_ARGS(mcp) {
   cmd.add_description("Run kura's builtin MCP server");
 }
 
-COMMAND_FN(Mcp) {
-  const auto server = mcp::Server::Init(kServerInfo);
+COMMAND_FN(mcp) {
+  const auto server = kura::mcp::Server::Init(kServerInfo);
   if (!server) {
     std::cerr << "failed to create mcp::Server" << std::endl;
     return EXIT_FAILURE;

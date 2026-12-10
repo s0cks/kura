@@ -25,7 +25,7 @@ static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::
 }  // namespace
 
 namespace kura::cmd {
-COMMAND_ARGS(Format) {
+COMMAND_ARGS(format) {
   cmd.add_description("Format a file");
   // clang-format off
   cmd.add_argument("file")
@@ -37,7 +37,7 @@ COMMAND_ARGS(Format) {
 #endif  // KURA_HAS_EDITORCONFIG
 }
 
-COMMAND_FN(Format) {
+COMMAND_FN(format) {
   fmt::Config config{};
 
 #ifdef KURA_HAS_EDITORCONFIG

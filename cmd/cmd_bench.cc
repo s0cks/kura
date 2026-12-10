@@ -1,7 +1,7 @@
 #include "cmd/cmd.h"
 
 namespace kura::cmd {
-COMMAND_ARGS(Bench) {
+COMMAND_ARGS(bench) {
   cmd.add_description("Compile and run all `bench` blocks in a file");
   RegisterCommonArgs(cmd, opts);
   cmd.add_argument("-f", "--filter")
@@ -10,7 +10,7 @@ COMMAND_ARGS(Bench) {
       .store_into(opts.filter);
 }
 
-COMMAND_FN(Bench) {
+COMMAND_FN(bench) {
   return EXIT_SUCCESS;
 }
 }  // namespace kura::cmd

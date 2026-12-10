@@ -135,25 +135,21 @@ struct CliOptions {
   DocFormat doc_format = DocFormat::kMarkdown;
 };
 
-#define DECLARE_COMMAND(Name, ...)                                            \
-  void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts); \
-  auto Run##Name(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int;
-
-DECLARE_COMMAND(Info);
-DECLARE_COMMAND(Version);
-DECLARE_COMMAND(Explain);
-DECLARE_COMMAND(Lint);
-DECLARE_COMMAND(Format);
-DECLARE_COMMAND(Run);
-DECLARE_COMMAND(Test);
-DECLARE_COMMAND(Build);
-DECLARE_COMMAND(Bench);
-DECLARE_COMMAND(Check);
-DECLARE_COMMAND(Doc);
-DECLARE_COMMAND(Complete);
-DECLARE_COMMAND(Completion);
-DECLARE_COMMAND(Mcp);
-#undef DECLARE_COMMAND
+#define FOR_EACH_COMMAND(V) \
+  V(info)                   \
+  V(version)                \
+  V(explain)                \
+  V(lint)                   \
+  V(format)                 \
+  V(run)                    \
+  V(test)                   \
+  V(build)                  \
+  V(bench)                  \
+  V(check)                  \
+  V(doc)                    \
+  V(complete)               \
+  V(completion)             \
+  V(mcp)
 
 static inline void RegisterPagerArgs(argparse::ArgumentParser& cmd, CliOptions& opts) {
   auto& pager_group = cmd.add_mutually_exclusive_group();
@@ -204,27 +200,31 @@ static inline void RegisterCommonArgs(argparse::ArgumentParser& cmd, CliOptions&
       .flag()
       .store_into(opts.trace);
 }
+
+class Command {};
+
+template <typename T>
+concept IsCommand = requires(argparse::ArgumentParser cmd, CliOptions opts) {
+  { T::GetName() } -> std::convertible_to<std::string_view>;
+  { T::RegisterArgs(cmd, opts) };
+  { T::Execute(opts) } -> std::convertible_to<int>;
+};
+
+#define DECLARE_COMMAND(Name)                                                  \
+  struct Name {                                                                \
+    static constexpr auto GetName() -> std::string_view {                      \
+      return #Name;                                                            \
+    }                                                                          \
+    static void RegisterArgs(argparse::ArgumentParser& cmd, CliOptions& opts); \
+    static auto Execute(CliOptions& opts) -> int;                              \
+  };
+
+FOR_EACH_COMMAND(DECLARE_COMMAND)
+#undef DECLARE_COMMAND
+
+#define COMMAND_FN(Name)   auto Name::Execute(CliOptions& opts) -> int
+#define COMMAND_ARGS(Name) void Name::RegisterArgs(argparse::ArgumentParser& cmd, CliOptions& opts)
+
 }  // namespace kura::cmd
-
-#define COMMAND_FN(Name, ...)                                                                           \
-  auto Run##Name##Command(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int;                          \
-  auto Run##Name(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int {                                  \
-    int code = EXIT_FAILURE;                                                                            \
-    try {                                                                                               \
-      code = Run##Name##Command(opts __VA_OPT__(, ) __VA_ARGS__);                                       \
-    } catch (const CommandError& ex) {                                                                  \
-      std::cerr << "\n";                                                                                \
-      std::cerr << "  ";                                                                                \
-      std::cerr << rang::style::bold << rang::fg::red << nf::kError << " error: " << rang::style::reset \
-                << rang::fg::reset;                                                                     \
-      std::cerr << ex.what();                                                                           \
-      std::cerr << std::endl;                                                                           \
-      return EXIT_FAILURE;                                                                              \
-    }                                                                                                   \
-    return code;                                                                                        \
-  }                                                                                                     \
-  auto Run##Name##Command(CliOptions& opts __VA_OPT__(, ) __VA_ARGS__) -> int
-
-#define COMMAND_ARGS(Name) void Register##Name##Args(argparse::ArgumentParser& cmd, CliOptions& opts)
 
 #endif  // KURA_CMD_H

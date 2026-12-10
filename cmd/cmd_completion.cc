@@ -5,7 +5,7 @@
 #include "cmd/cmd.h"
 
 namespace kura::cmd {
-COMMAND_ARGS(Completion) {
+COMMAND_ARGS(completion) {
   // clang-format off
   cmd.add_description("generate a completion script for a shell");
   cmd.add_argument("-o", "--output")
@@ -73,7 +73,7 @@ static inline void GenerateCompletion(std::ostream& stream, const CompletionOpti
   }
 }
 
-COMMAND_FN(Completion) {
+COMMAND_FN(completion) {
   if (!HasOutputFile(opts.completion)) {
     GenerateCompletion(std::cout, opts.completion);
     return EXIT_SUCCESS;

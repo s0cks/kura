@@ -15,7 +15,7 @@ static inline auto Slurp(const std::string& filename) -> std::optional<std::stri
 
 namespace kura::cmd {
 
-COMMAND_ARGS(Lint) {
+COMMAND_ARGS(lint) {
   cmd.add_description("Lint a file");
   RegisterCommonArgs(cmd, opts);
 #ifdef KURA_HAS_EDITORCONFIG
@@ -34,7 +34,7 @@ COMMAND_ARGS(Lint) {
   // clang-format on
 }
 
-COMMAND_FN(Lint) {
+COMMAND_FN(lint) {
   const auto contents = Slurp(opts.filename);
   const auto tree = kura::syntax::ParseText(opts.filename, *contents);
   if (!tree) {
@@ -42,7 +42,7 @@ COMMAND_FN(Lint) {
     return EXIT_FAILURE;
   }
 
-  lint::Linter linter(opts.format);
+  kura::lint::Linter linter(opts.format);
   linter.Lint(*tree);
   return EXIT_SUCCESS;
 }

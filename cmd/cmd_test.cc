@@ -3,7 +3,7 @@
 #include <cstdlib>
 
 namespace kura::cmd {
-COMMAND_ARGS(Test) {
+COMMAND_ARGS(test) {
   cmd.add_description("Compile and run all `test` blocks in a file");
   RegisterCommonArgs(cmd, opts);
   cmd.add_argument("-f", "--filter")
@@ -31,7 +31,7 @@ COMMAND_ARGS(Test) {
   // clang-format on
 }
 
-COMMAND_FN(Test) {
+COMMAND_FN(test) {
   return EXIT_SUCCESS;
 }
 }  // namespace kura::cmd

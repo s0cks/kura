@@ -42,7 +42,7 @@ using JsonPtr = std::unique_ptr<json_t, JsonDeleter>;
   return doc;
 }
 
-COMMAND_ARGS(Info) {
+COMMAND_ARGS(info) {
   cmd.add_description("Print the runtime info");
   auto& color_group = cmd.add_mutually_exclusive_group();
   // clang-format off
@@ -118,7 +118,7 @@ class TablePrinter {
   }
 };
 
-COMMAND_FN(Info) {
+COMMAND_FN(info) {
   switch (opts.format) {
     case cli::Format::kJson: {
       const auto doc = GetInfoJson();

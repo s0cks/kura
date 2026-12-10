@@ -9,7 +9,7 @@
 #include "cmd/cmd.h"
 
 namespace kura::cmd {
-COMMAND_ARGS(Complete) {
+COMMAND_ARGS(complete) {
   // clang-format off
   cmd.add_description("Complete a shell");
   cmd.add_argument("shell")
@@ -95,7 +95,7 @@ static const std::vector<cli::CompletionItem> kDefaultCompletionItems = {
     {"--help", "Show help message and exit"},
 };
 
-COMMAND_FN(Complete) {
+COMMAND_FN(complete) {
   const auto& shell = opts.complete.shell;
   const int cword = opts.complete.cword;
   std::string_view raw_line = opts.complete.line.empty() ? std::string_view{} : std::string_view(opts.complete.line);

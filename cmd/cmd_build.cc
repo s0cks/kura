@@ -3,7 +3,7 @@
 #include "cmd/cmd.h"
 
 namespace kura::cmd {
-COMMAND_ARGS(Build) {
+COMMAND_ARGS(build) {
   cmd.add_description("Compile a Kura module to LLVM IR, object file, or C header");
   RegisterCommonArgs(cmd, opts);
   cmd.add_argument("--emit-llvm").help("Print generated LLVM IR to stdout").flag().store_into(opts.emit_llvm);
@@ -17,7 +17,7 @@ COMMAND_ARGS(Build) {
       .store_into(opts.emit_header);
 }
 
-COMMAND_FN(Build) {
+COMMAND_FN(build) {
   return EXIT_SUCCESS;
 }
 }  // namespace kura::cmd
