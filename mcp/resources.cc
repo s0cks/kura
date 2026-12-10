@@ -30,6 +30,26 @@ void ResourceTemplateList::ToJson(json_t* doc) const {
   }
 }
 
+void ResourceAnnotation::ToJson(json_t* doc) const {
+  if (auto* audience_node = json_array()) {
+    switch (audience) {
+      case kUser:
+        json_array_append_new(audience_node, json_string("user"));
+        break;
+      case kAssistant:
+        json_array_append_new(audience_node, json_string("assistant"));
+        break;
+      case kBoth:
+        json_array_append_new(audience_node, json_string("user"));
+        json_array_append_new(audience_node, json_string("assistant"));
+        break;
+    }
+    json_object_set_new(doc, "audience", audience_node);
+  }
+  json_object_set_new(doc, "priority", json_real(priority));
+  json_object_set_new(doc, "lastModified", json_string(last_modified.data()));
+}
+
 void Resource::ToJson(json_t* doc) const {
   json_object_set_new(doc, "name", json_string(name.data()));
   json_object_set_new(doc, "uri", json_string(uri.data()));
@@ -38,6 +58,13 @@ void Resource::ToJson(json_t* doc) const {
   json_object_set_new(doc, "description", json_string(description.data()));
   if (size > 0)
     json_object_set_new(doc, "size", json_integer(size));
+  json_object_set_new(doc, "text", json_string(text.data()));
+  if (annotations) {
+    if (auto* annotations_node = json_object()) {
+      annotations->ToJson(annotations_node);
+      json_object_set_new(doc, "annotations", annotations_node);
+    }
+  }
 }
 
 void ResourceList::ToJson(json_t* doc) const {

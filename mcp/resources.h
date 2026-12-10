@@ -30,6 +30,20 @@ struct ResourceTemplateList {
 
 using ResourceTemplateListResponse = jsonrpc::TemplateResponse<ResourceTemplateList>;
 
+struct ResourceAnnotation {
+  enum Audience {
+    kUser,
+    kAssistant,
+    kBoth,
+  };
+
+  Audience audience = kBoth;
+  float priority = 0.5;
+  std::string last_modified{};
+
+  void ToJson(json_t* doc) const;
+};
+
 struct Resource {
   std::string uri{};
   std::string name{};
@@ -38,6 +52,7 @@ struct Resource {
   std::string mime_type{};
   std::string text{};
   uint64_t size = 0;
+  std::optional<ResourceAnnotation> annotations{};
 
   void ToJson(json_t* doc) const;
 };

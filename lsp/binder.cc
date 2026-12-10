@@ -56,7 +56,7 @@ auto ToString(const DeclKind kind) -> std::string_view {
 
 auto GetBuiltinTypes() -> const std::vector<std::string_view>& {
   static const std::vector<std::string_view> types{
-      "Bool", "None", "Int",  "Float", "Number", "String", "Color", "Rgba", "Hsla", "Hsba", "Hsva",
+      "Bool", "None", "Int",  "Float", "Number", "String", "Color", "Rgba", "Hsla",     "Hsba", "Hsva",
       "Vec2", "Vec3", "Rect", "Px",    "Pct",    "Fr",     "Node",  "Seq",  "Optional", "Size", "SystemMessage",
   };
   return types;
@@ -274,8 +274,8 @@ class Binder {
       case TypeKnowledge::kUser: {
         const auto field = FindField(info.decl, name.GetValue());
         if (field >= 0)
-          AddOccurrence(Occurrence{
-              .span = name.span, .decl = static_cast<uint32_t>(field), .pun = pun, .pun_end = pun_end});
+          AddOccurrence(
+              Occurrence{.span = name.span, .decl = static_cast<uint32_t>(field), .pun = pun, .pun_end = pun_end});
         break;
       }
       case TypeKnowledge::kExternal:
@@ -347,7 +347,8 @@ class Binder {
       if (!mount || !IsUsable(mount->alias))
         continue;
 
-      const auto id = Declare(DeclKind::kField, mount->alias, mount->span, mount, static_cast<int32_t>(state->second), 0);
+      const auto id =
+          Declare(DeclKind::kField, mount->alias, mount->span, mount, static_cast<int32_t>(state->second), 0);
       // The text of the name belongs to the alias; this is only where the field is "written".
       if (id >= 0)
         out_.occurrences_.pop_back();
@@ -419,7 +420,8 @@ class Binder {
         // `Resized(size)` binds what `Resized(Size)` carries.
         const Node* payload_type = nullptr;
         if (variant >= 0) {
-          if (const auto* v = out_.decls_[variant].node ? out_.decls_[variant].node->As<syntax::VariantType>() : nullptr)
+          if (const auto* v =
+                  out_.decls_[variant].node ? out_.decls_[variant].node->As<syntax::VariantType>() : nullptr)
             payload_type = v->payload;
         }
         VisitPattern(p->payload, kind, visible_from, payload_type);
@@ -430,8 +432,10 @@ class Binder {
         const auto* p = pattern->As<syntax::TypePattern>();
         const auto alias = Resolve(p->qualifier, Ns::kValue);
         if (alias >= 0 && IsUsable(p->member)) {
-          out_.qualified_.push_back(QualifiedRef{
-              .span = p->member.span, .alias = static_cast<uint32_t>(alias), .name = p->member.GetValue(), .ns = Ns::kType});
+          out_.qualified_.push_back(QualifiedRef{.span = p->member.span,
+                                                 .alias = static_cast<uint32_t>(alias),
+                                                 .name = p->member.GetValue(),
+                                                 .ns = Ns::kType});
         }
         break;
       }
@@ -501,8 +505,10 @@ class Binder {
         const auto* t = type->As<syntax::QualifiedType>();
         const auto alias = Resolve(t->qualifier, Ns::kValue);
         if (alias >= 0 && IsUsable(t->member)) {
-          out_.qualified_.push_back(QualifiedRef{
-              .span = t->member.span, .alias = static_cast<uint32_t>(alias), .name = t->member.GetValue(), .ns = Ns::kType});
+          out_.qualified_.push_back(QualifiedRef{.span = t->member.span,
+                                                 .alias = static_cast<uint32_t>(alias),
+                                                 .name = t->member.GetValue(),
+                                                 .ns = Ns::kType});
         }
         for (const auto* arg : t->args)
           VisitType(arg);
@@ -516,7 +522,9 @@ class Binder {
         break;
       }
       default:
-        type->ForEachChild([&](const Node* child) { VisitType(child); });
+        type->ForEachChild([&](const Node* child) {
+          VisitType(child);
+        });
         break;
     }
   }
@@ -794,7 +802,9 @@ class Binder {
         Resolve(node->As<syntax::MountDecl>()->alias, Ns::kValue);
         break;
       default:
-        node->ForEachChild([&](const Node* child) { Visit(child); });
+        node->ForEachChild([&](const Node* child) {
+          Visit(child);
+        });
         break;
     }
   }
@@ -843,8 +853,10 @@ auto Bindings::FindOccurrenceAt(const uint32_t offset) const -> const Occurrence
   // Names don't overlap (apart from puns, which share a span), so the only
   // candidate is the last occurrence that starts at or before the offset.
   // Cursors at the end of a name count.
-  auto it = std::upper_bound(occurrences_.begin(), occurrences_.end(), offset,
-                             [](const uint32_t value, const Occurrence& o) { return value < o.span.begin; });
+  auto it =
+      std::upper_bound(occurrences_.begin(), occurrences_.end(), offset, [](const uint32_t value, const Occurrence& o) {
+        return value < o.span.begin;
+      });
   if (it == occurrences_.begin())
     return nullptr;
 
@@ -866,8 +878,9 @@ auto Bindings::GetOccurrences(const uint32_t decl, const bool include_guesses) c
       continue;
     result.push_back(&o);
   }
-  std::stable_sort(result.begin(), result.end(),
-                   [](const Occurrence* a, const Occurrence* b) { return a->is_declaration > b->is_declaration; });
+  std::stable_sort(result.begin(), result.end(), [](const Occurrence* a, const Occurrence* b) {
+    return a->is_declaration > b->is_declaration;
+  });
   return result;
 }
 

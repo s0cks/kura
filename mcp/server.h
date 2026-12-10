@@ -122,6 +122,7 @@ class Server : public jsonrpc::TemplateServer<jsonrpc::Request> {
   void MaybeShutdown();
   void HandleRequest(const jsonrpc::Request& req);
   void HandleNotificationCancelled(const jsonrpc::Id id);
+  void HandleCallTool(const jsonrpc::Id& id, const std::string_view name, json_t* args);
 
   template <typename T, typename R>
   void HandleListCollection(const jsonrpc::Request& req, const Collection<T>& collection) {

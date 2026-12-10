@@ -66,6 +66,11 @@ Server::Server() :
       return;
     HandleListCollection<Tool, ToolsListResponse>(req, GetTools());
   });
+  Register("tools/call", [this](const jsonrpc::Request& req) {
+    // TODO(@s0cks): check name param
+    std::string name(json_string_value(json_object_get(req.params, "name")));
+    HandleCallTool(req.id.value(), name, json_object_get(req.params, "arguments"));
+  });
   // resources
   Register("resources/list", [this](const jsonrpc::Request& req) {
     if (!req.id.has_value())
@@ -84,6 +89,19 @@ Server::Server() :
       response.result = (*result);
     return Send(response);
   });
+}
+
+using ToolResultResponse = jsonrpc::TemplateResponse<ToolResult>;
+
+void Server::HandleCallTool(const jsonrpc::Id& id, const std::string_view name, json_t* args) {
+  const auto result = CallTool(name, args);
+  if (!result)
+    return;
+
+  ToolResultResponse response{};
+  response.id = id;
+  response.result = (*result);
+  return Send(response);
 }
 
 void Server::HandleRequest(const jsonrpc::Request& req) {

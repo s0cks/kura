@@ -2,6 +2,7 @@
 #define KURA_LSP_DOCUMENT_SYMBOLS_H
 
 #include "lsp/types.h"
+
 namespace kura::lsp {
 struct DocumentSymbolsParams {
   TextDocument textDocument;

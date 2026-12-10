@@ -28,9 +28,11 @@ struct List {
 
 template <typename T>
 class Collection {
+  using ItemList = std::vector<T>;
+
  private:
   uint64_t version_ = 1;
-  std::vector<T> items_{};
+  ItemList items_{};
 
  public:
   Collection() = default;
@@ -55,6 +57,22 @@ class Collection {
 
   auto GetVersion() const -> uint64_t {
     return version_;
+  }
+
+  auto begin() const -> ItemList::const_iterator {
+    return items_.begin();
+  }
+
+  auto begin() -> ItemList::iterator {
+    return items_.begin();
+  }
+
+  auto end() const -> ItemList::const_iterator {
+    return items_.end();
+  }
+
+  auto end() -> ItemList::iterator {
+    return items_.end();
   }
 
   auto Query(Query<T> query) const -> std::vector<T> {
