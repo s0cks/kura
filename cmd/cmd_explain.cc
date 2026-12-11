@@ -44,12 +44,6 @@ COMMAND_ARGS(explain) {
   // clang-format off
   cmd.add_argument("error_code")
     .nargs(argparse::nargs_pattern::optional)
-    .action([&o](const std::string& value) {
-      o.code = value;
-      std::ranges::transform(o.code, o.code.begin(), [](unsigned char c) {
-        return static_cast<char>(std::toupper(c));
-      });
-    })
     .store_into(o.code);
   cmd.add_argument("-f", "--format")
       .default_value("pretty")
@@ -192,6 +186,10 @@ COMMAND_FN(explain) {
 
     return missing.empty() ? EXIT_SUCCESS : EXIT_FAILURE;
   }
+
+  std::ranges::transform(o.code, o.code.begin(), [](unsigned char c) {
+    return static_cast<char>(std::toupper(c));
+  });
 
   // Explicit error code path: `kurac explain K0034`
   const auto explanation = load_explanation(o.code);

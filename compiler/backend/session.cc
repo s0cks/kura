@@ -5,10 +5,46 @@
 #include <iostream>
 #include <print>
 
+#include "backend/runtime_abi.h"
 #include "heap/heap.h"
 #include "tracing/tracing.h"
 
 namespace kura {
+struct SessionScope {
+  explicit SessionScope(Session* s) {
+    kura_rt_session_enter(
+        s,
+        [](void* ptr) -> rt::KuraValue {
+          return static_cast<Session*>(ptr)->GetState();
+        },
+        [](void* ptr, rt::KuraValue next) {
+          static_cast<Session*>(ptr)->SetState(next);
+        },
+        [](void* ptr, rt::KuraValue msg) {
+          std::string ignored;
+          static_cast<Session*>(ptr)->Send(msg, &ignored);
+        });
+  }
+  ~SessionScope() {
+    kura_rt_session_leave();
+  }
+};
+
+auto Session::Update(const double dt_seconds, std::string* error) -> bool {
+  const rt::PhaseScope model(rt::Phase::kModel);
+  SessionScope scope(this);
+  kura_rt_coro_tick(dt_seconds);
+  while (!queue_.empty()) {
+    const auto next = queue_.front();
+    queue_.pop_front();
+    if (!Deliver(next, error)) {
+      queue_.clear();
+      return false;
+    }
+  }
+  return true;
+}
+
 auto Session::Create(Program* program, std::string* error) -> std::unique_ptr<Session> {
   if (program == nullptr) {
     *error = "there is no program";
@@ -31,16 +67,20 @@ auto Session::Create(Program* program, std::string* error) -> std::unique_ptr<Se
       return nullptr;
   }
 
-  if (session->has_update_ && program->GetArity("update") != 2) {
-    *error = "`update` takes a Message and the state, but it takes " + std::to_string(program->GetArity("update")) +
-             " argument(s)";
-    return nullptr;
+  if (session->has_update_) {
+    session->update_arity_ = program->GetArity("update");
+    if (session->update_arity_ != 1 && session->update_arity_ != 2) {
+      *error = "`update` takes (Message, State) or (Message), but it takes " + std::to_string(session->update_arity_) +
+               " argument(s)";
+      return nullptr;
+    }
   }
   return session;
 }
 
 Session::~Session() {
   View::Destroy(view_);
+  kura_rt_coro_reset();
 }
 
 auto Session::AddListener(Listener listener) -> ListenerId {
@@ -90,10 +130,18 @@ auto Session::Deliver(const rt::KuraValue& message, std::string* error) -> bool 
   // listeners still do, since the host is the one that knows what it sent.
   const auto wanted = !rt::IsBuiltinMessage(message) || program_->Accepts("update", 0, message);
   if (has_update_ && wanted) {
-    rt::KuraValue next{};
-    if (!program_->Call("update", {message, state_}, &next, error, view_))
-      return false;
-    state_ = next;
+    kura_rt_coro_cancel_by_tag(static_cast<uint32_t>(message.tag & 0xFFFFFFFFULL));
+    SessionScope session_scope(this);
+    if (update_arity_ == 2) {
+      rt::KuraValue next{};
+      if (!program_->Call("update", {message, state_}, &next, error, view_))
+        return false;
+      state_ = next;
+    } else {
+      rt::KuraValue ignored{};
+      if (!program_->Call("update", {message}, &ignored, error, view_))
+        return false;
+    }
   }
 
   // Listeners come after update. They are called from a copy of the list, so one that adds or removes

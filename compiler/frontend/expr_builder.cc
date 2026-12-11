@@ -411,6 +411,8 @@ void ExprBuilder::CollectDeclaredNames() {
       info_->functions.insert(ext->c_name.GetValue());
     else if (const auto* binding = item->As<syntax::Binding>(); binding && binding->pattern == nullptr)
       info_->bindings.insert(binding->name.text);
+    else if (const auto* cmd = item->As<syntax::CmdDecl>())
+      info_->types.insert(cmd->name.text);
   }
 
   // The variants of a type: the ones written with a payload, and a bare name in a union that is not a type
@@ -537,10 +539,37 @@ auto ExprBuilder::BuildCall(Expr* target, ExprList args, const syntax::Node* cal
       CheckCallSiteContracts(call_site, fn_name, args);
 
     if (const auto fn_it = fn_decls_.find(fn_name); fn_it != fn_decls_.end()) {
-      const auto* fn_decl = fn_it->second;
-      if (fn_decl->params.size() == args.size()) {
+      const auto* callee_decl = fn_it->second;
+
+      // 1. Enforce `co` propagation & `defer` ban
+      if (callee_decl->is_co && !effect_scopes_.empty()) {
+        const auto& caller_eff = effect_scopes_.back();
+        if (!caller_eff.is_co)
+          Error(call_site, "cannot call `co fn` '" + callee_decl->name.text + "' from synchronous function");
+        if (caller_eff.in_defer)
+          Error(call_site, "cannot call `co fn` '" + callee_decl->name.text + "' inside a `defer` block");
+      }
+
+      // 2. Propagate callee's required commands into caller's observed commands
+      if (const auto cmds_it = fn_used_cmds_.find(fn_name); cmds_it != fn_used_cmds_.end()) {
+        if (current_function_name_ == "view" && !cmds_it->second.empty())
+          Error(call_site, "`view` must be pure and cannot call '" + callee_decl->name.text + "'");
+
+        if (!effect_scopes_.empty()) {
+          auto& caller_eff = effect_scopes_.back();
+          for (const auto& cmd : cmds_it->second) {
+            caller_eff.observed_cmds.insert(cmd);
+            if (caller_eff.has_explicit_uses && !caller_eff.allowed_cmds.contains(cmd)) {
+              Error(call_site, "function '" + std::string(current_function_name_) + "' calls '" +
+                                   callee_decl->name.text + "', which uses undeclared command '" + cmd + "'");
+            }
+          }
+        }
+      }
+
+      if (callee_decl->params.size() == args.size()) {
         for (size_t i = 0; i < args.size(); ++i) {
-          const auto* param = fn_decl->params[i]->As<syntax::Param>();
+          const auto* param = callee_decl->params[i]->As<syntax::Param>();
           if (param && param->type != nullptr)
             args[i] = EnforceRefinement(call_site, param->type, args[i]);
         }
@@ -755,6 +784,8 @@ auto ExprBuilder::SpecializeGenericCall(const syntax::Node* call_site, const std
     // Emit `requires` / `static-requires`
     std::vector<const syntax::ContractClause*> ensures_clauses{};
     for (const auto* clause : fn->contracts) {
+      if (clause->Is<syntax::Uses>())
+        continue;
       if (clause->Is<syntax::Ensures>()) {
         ensures_clauses.push_back(clause);
         continue;
@@ -841,6 +872,11 @@ auto ExprBuilder::BuildItems() -> void {
       BuildConceptDecl(concept_decl);
   }
 
+  for (const auto* item : items) {
+    if (const auto* cmd_decl = item->As<syntax::CmdDecl>())
+      BuildCmdDecl(cmd_decl);
+  }
+
   // Pass 1: declare every function so calls may refer to functions declared
   // later in the file. (Recursion is rejected later, by the call-graph check.)
   // An `extern fn` with a body is a function that C can call.
@@ -848,7 +884,7 @@ auto ExprBuilder::BuildItems() -> void {
     const Node* decl;
     Span where;
     std::string name;
-    const std::vector<Node*>* directives;
+    const std::vector<syntax::Directive*>* directives;
     const std::vector<Node*>* params;
     const Node* result;
     const Node* body;
@@ -896,7 +932,16 @@ auto ExprBuilder::BuildItems() -> void {
       Error(next.where, "function '" + next.name + "' is already defined");
     next.func = Function::New(Qualify(next.name));
     if (const auto* fn = item->As<syntax::FnDecl>()) {
-      fn_decls_[std::string(next.func->GetName()->GetData())] = fn;
+      const auto qname = std::string(next.func->GetName()->GetData());
+      fn_decls_[qname] = fn;
+      for (const auto* clause : fn->contracts) {
+        if (const auto* uses = clause->As<syntax::Uses>()) {
+          for (const auto* cmd_node : uses->commands) {
+            if (const auto* named = cmd_node->As<syntax::NamedType>())
+              fn_used_cmds_[qname].insert(Qualify(named->name.text));
+          }
+        }
+      }
       if (!fn->contracts.empty())
         fn_contracts_[std::string(next.func->GetName()->GetData())] = FnContractSpec{fn, &fn->params, &fn->contracts};
     } else if (const auto* ext = item->As<syntax::ExternDecl>(); ext && !ext->contracts.empty()) {
@@ -969,6 +1014,7 @@ auto ExprBuilder::BuildItems() -> void {
       if (std::find(items.begin(), items.end(), at) < std::find(items.begin(), items.end(), decl))
         set_scopes_.back().insert(set_scopes_.back().end(), entries.begin(), entries.end());
     }
+
     LocalsScope func_scope(GetOwner());
     Function::ParameterList parameters{};
     std::vector<std::pair<const syntax::Node*, std::string>> param_patterns{};
@@ -984,9 +1030,11 @@ auto ExprBuilder::BuildItems() -> void {
         parameters.push_back({local, BuildType(param->type)});
       }
     }
+
     func->SetParameters(std::move(parameters));
     if (result)
       func->SetReturnType(BuildType(result));
+
     func->SetDirectives(BuildDirectives(*directives));
     func->SetCExport(exported);
 
@@ -1005,6 +1053,24 @@ auto ExprBuilder::BuildItems() -> void {
     current_function_name_ = name;
 
     const auto* fn_decl = decl->As<syntax::FnDecl>();
+    EffectScope fn_eff{};
+    if (fn_decl != nullptr) {
+      fn_eff.is_co = fn_decl->is_co;
+      for (const auto* clause : fn_decl->contracts) {
+        if (const auto* uses = clause->As<syntax::Uses>()) {
+          fn_eff.has_explicit_uses = true;
+          for (const auto* cmd_node : uses->commands) {
+            if (const auto* named = cmd_node->As<syntax::NamedType>()) {
+              const auto qcmd = Qualify(named->name.text);
+              if (!commands_.contains(qcmd) && named->name.text != "State")
+                Error(cmd_node, "unknown command '" + named->name.text + "' in `uses` clause");
+              fn_eff.allowed_cmds.insert(qcmd);
+            }
+          }
+        }
+      }
+    }
+    effect_scopes_.push_back(std::move(fn_eff));
 
     const auto* ext_decl = decl->As<syntax::ExternDecl>();
     const auto* contracts = fn_decl ? &fn_decl->contracts : (ext_decl ? &ext_decl->contracts : nullptr);
@@ -1020,6 +1086,8 @@ auto ExprBuilder::BuildItems() -> void {
     std::vector<const syntax::ContractClause*> ensures_clauses{};
     if (contracts != nullptr) {
       for (const auto* clause : *contracts) {
+        if (clause->Is<syntax::Uses>())
+          continue;
         if (clause->Is<syntax::Ensures>()) {
           ensures_clauses.push_back(clause);
           continue;
@@ -1055,6 +1123,15 @@ auto ExprBuilder::BuildItems() -> void {
     }
 
     SeqExpr* function_body = SeqExpr::New(std::move(body_stmts));
+    EffectScope completed_eff = std::move(effect_scopes_.back());
+    effect_scopes_.pop_back();
+
+    if (completed_eff.has_explicit_uses) {
+      for (const auto& cmd : completed_eff.allowed_cmds) {
+        if (!completed_eff.observed_cmds.contains(cmd))
+          Error(fn_decl, std::format("command `{}` declared in `uses` is never used", cmd));
+      }
+    }
 
     if (name == "view") {
       // The View is the root of every view, and it isn't written: what the rules give it is the properties of a
@@ -1066,6 +1143,8 @@ auto ExprBuilder::BuildItems() -> void {
       }
     }
     func->SetBody(function_body);
+    const auto qname = std::string(func->GetName()->GetData());
+    fn_used_cmds_[qname].insert_range(completed_eff.observed_cmds);
     m->AddFunction(func);
   }
 
@@ -1212,7 +1291,13 @@ auto ExprBuilder::BuildItems() -> void {
         LocalsScope test_scope(GetOwner());
         const auto fn = Function::New(std::format("%test.{}", num_tests_++));
         fn->SetReturnType(new NamedTypeExpr("None"));
+        effect_scopes_.push_back(EffectScope{
+            .is_co = true,
+        });
         fn->SetBody(BuildSeq(test->body));
+        if (!effect_scopes_.back().observed_cmds.empty())
+          Error(test, "commands not discharged by handlers");
+        effect_scopes_.pop_back();
         fn->SetDirectives(BuildDirectives(test->directives));
 
         in_test_ = false;
@@ -1349,7 +1434,7 @@ auto ExprBuilder::BuildUseDecl(const syntax::UseDecl* ctx) -> UseDecl* {
   headers_.emplace(alias, std::move(loaded));
   // `@pure use "m.h"` and `@pure(sqrt, sin) use "m.h"` say which of the
   // header's functions have no effects.
-  std::vector<Node*> others{};
+  std::vector<syntax::Directive*> others{};
   for (auto* node : ctx->directives) {
     const auto* directive = node->As<syntax::Directive>();
     if (directive->name.text != "pure") {
@@ -1511,12 +1596,189 @@ auto ExprBuilder::BuildCSignature(const syntax::ExternDecl* ctx, const std::stri
   return signature;
 }
 
+auto ExprBuilder::IsCommandTypeNode(const syntax::Node* type_node) const -> bool {
+  const auto* named = type_node ? type_node->As<syntax::NamedType>() : nullptr;
+  if (!named)
+    return false;
+  return commands_.contains(named->name.text) || commands_.contains(Qualify(named->name.text));
+}
+
+auto ExprBuilder::BuildCommandHandlerFromRecord(const syntax::Node* where, const std::string& qcmd,
+                                                const syntax::RecordLit* rec) -> WithExpr::CommandHandler {
+  const auto& spec = commands_.at(qcmd);
+  WithExpr::CommandHandler out{.cmd_name = qcmd};
+  std::unordered_set<std::string> handled_ops{};
+
+  for (const auto* entry_node : rec->entries) {
+    const auto* entry = entry_node->As<syntax::Arg>();
+    if (entry->form != syntax::Arg::kNamed)
+      Error(entry, "command handler entries must be named operations `op: (args) => body`");
+
+    const auto& op_name = entry->name.text;
+    const auto op_it = spec.ops.find(op_name);
+    if (op_it == spec.ops.end())
+      Error(entry, "command '" + qcmd + "' has no operation named '" + op_name + "'");
+
+    if (!handled_ops.insert(op_name).second)
+      Error(entry, "duplicate handler arm for operation '" + op_name + "'");
+
+    const auto* lam = entry->value ? entry->value->As<syntax::Lambda>() : nullptr;
+    if (!lam)
+      Error(entry->value, "handler entry '" + op_name + "' must be a lambda `(args) => body`");
+
+    const auto& op_spec = op_it->second;
+    if (lam->is_co != op_spec.is_co) {
+      Error(lam, std::string("handler arm for '") + op_name + "' must " +
+                     (op_spec.is_co ? "be marked `co (args) => ...`" : "not be marked `co`"));
+    }
+    if (lam->params.size() != op_spec.param_types.size()) {
+      Error(lam, "handler arm for '" + op_name + "' expects " + std::to_string(op_spec.param_types.size()) +
+                     " parameter(s), got " + std::to_string(lam->params.size()));
+    }
+
+    LocalsScope arm_scope(GetOwner());
+    WithExpr::Arm built_arm{.op_name = op_name, .is_co = lam->is_co, .is_tail_resumptive = true};
+    std::vector<std::pair<const syntax::Node*, std::string>> param_patterns{};
+
+    for (size_t i = 0; i < lam->params.size(); ++i) {
+      const syntax::Node* pat = i < lam->param_patterns.size() ? lam->param_patterns[i] : nullptr;
+      if (pat != nullptr) {
+        const auto hidden = "%handler_param" + std::to_string(pipe_count_++);
+        built_arm.params.push_back(CreateLocal(pat->span, hidden));
+        param_patterns.emplace_back(pat, hidden);
+      } else {
+        built_arm.params.push_back(CreateLocal(lam->params[i].span, lam->params[i].text));
+      }
+    }
+
+    const bool saved_in_arm = in_with_arm_;
+    in_with_arm_ = true;
+
+    ExprList arm_stmts{};
+    for (const auto& [pat, hidden] : param_patterns) {
+      std::vector<StoreLocalExpr*> stores{};
+      Destructure(pat, hidden, stores);
+      for (auto* s : stores)
+        arm_stmts.push_back(s);
+    }
+    arm_stmts.push_back(Build(lam->body));
+    built_arm.body = SeqExpr::New(std::move(arm_stmts));
+
+    in_with_arm_ = saved_in_arm;
+    out.arms.push_back(std::move(built_arm));
+  }
+
+  for (const auto& [op_name, _] : spec.ops) {
+    if (!handled_ops.contains(op_name))
+      Error(where, "handler for '" + qcmd + "' is missing operation '" + op_name + "'");
+  }
+
+  return out;
+}
+
+auto ExprBuilder::EvalComptimeHandler(const syntax::Node* expr_node, const syntax::Node* expected_type,
+                                      const syntax::Node* inline_record) -> std::vector<WithExpr::CommandHandler> {
+  // 1. Bare command name (`CounterCmd`), paired with `inline_record`
+  if (const auto* variant = expr_node->As<syntax::VariantRef>()) {
+    const auto qcmd = commands_.contains(variant->name.text) ? variant->name.text : Qualify(variant->name.text);
+    if (!commands_.contains(qcmd))
+      Error(expr_node, "unknown command '" + variant->name.text + "'");
+    const auto* rec = inline_record ? inline_record->As<syntax::RecordLit>() : nullptr;
+    if (!rec)
+      Error(expr_node, "expected `{ op: ... }` record implementation for command '" + variant->name.text + "'");
+    return {BuildCommandHandlerFromRecord(expr_node, qcmd, rec)};
+  }
+
+  // 2. Named handler binding (`fast-timer`)
+  if (const auto* var = expr_node->As<syntax::VarRef>()) {
+    const auto it = handlers_.find(var->name.text);
+    if (it == handlers_.end())
+      Error(expr_node, "undefined command handler '" + var->name.text + "'");
+    return it->second;
+  }
+
+  // 3. Handler composition (`CounterCmd & fast-timer`)
+  if (const auto* bin = expr_node->As<syntax::Binary>(); bin && bin->op == syntax::Binary::kIntersect) {
+    auto lhs = EvalComptimeHandler(bin->lhs, nullptr, inline_record);
+    auto rhs = EvalComptimeHandler(bin->rhs, nullptr, inline_record);
+    std::unordered_set<std::string> seen{};
+    for (const auto& h : lhs)
+      seen.insert(h.cmd_name);
+    for (auto& h : rhs) {
+      if (!seen.insert(h.cmd_name).second)
+        Error(expr_node, "duplicate handler for command '" + h.cmd_name + "' in `&` composition");
+      lhs.push_back(std::move(h));
+    }
+    return lhs;
+  }
+
+  // 4. Annotated record literal (`let fast-timer: Timer = { sleep: (ms: Float) => None }`)
+  if (const auto* rec = expr_node->As<syntax::RecordLit>(); rec && expected_type != nullptr) {
+    if (const auto* named = expected_type->As<syntax::NamedType>()) {
+      const auto qcmd = commands_.contains(named->name.text) ? named->name.text : Qualify(named->name.text);
+      if (commands_.contains(qcmd))
+        return {BuildCommandHandlerFromRecord(expr_node, qcmd, rec)};
+    }
+  }
+
+  Error(expr_node, "expected a command handler expression");
+}
+
+void ExprBuilder::BuildCmdDecl(const syntax::CmdDecl* decl) {
+  const auto qname = Qualify(decl->name.text);
+  if (commands_.contains(qname))
+    Error(decl, "command '" + decl->name.text + "' is already defined");
+
+  CommandSpec spec{.name = qname, .is_extern = decl->is_extern};
+  for (const auto& tp : decl->type_params)
+    spec.type_params.push_back(tp.text);
+
+  const auto saved_tp = active_type_params_;
+  for (const auto& tp : decl->type_params)
+    active_type_params_.insert(tp.text);
+
+  const auto add_op = [&](const syntax::Node* where, const std::string& op_name, const syntax::Node* type_node) {
+    const auto* fn_ty = type_node ? type_node->As<syntax::FunctionType>() : nullptr;
+    if (!fn_ty)
+      Error(where, "command operation '" + op_name + "' must have a function type `(Args) => ReturnType`");
+
+    CommandOpSpec op_spec{
+        .cmd_name = qname,
+        .op_name = op_name,
+        .is_co = fn_ty->is_co,
+        .is_extern = decl->is_extern,
+        .result_type = BuildType(fn_ty->result),
+    };
+    for (const auto* p_ty : fn_ty->params)
+      op_spec.param_types.push_back(BuildType(p_ty));
+
+    if (command_ops_.contains(op_name))
+      Error(where, "command operation '" + op_name + "' conflicts with an existing command operation");
+
+    command_ops_[op_name] = op_spec;
+    spec.ops[op_name] = std::move(op_spec);
+  };
+
+  if (decl->alias_type != nullptr) {
+    add_op(decl->alias_type, PascalToKebab(decl->name.text), decl->alias_type);
+  } else {
+    for (const auto* op_node : decl->ops) {
+      const auto* field = op_node->As<syntax::Field>();
+      add_op(field, field->name.text, field->type);
+    }
+  }
+
+  active_type_params_ = saved_tp;
+  module_->commands.push_back(spec);
+  commands_[qname] = std::move(spec);
+}
+
 // ╭────────────╮
 // │ Directives │
 // ╰────────────╯
 // Directives are hints (wiki: Language-Directives); they are recorded on the
 // node they annotate and may be ignored by every later pass.
-auto ExprBuilder::BuildDirectives(const std::vector<Node*>& directives) -> DirectiveList {
+auto ExprBuilder::BuildDirectives(const std::vector<syntax::Directive*>& directives) -> DirectiveList {
   DirectiveList result{};
   for (const auto* node : directives) {
     const auto* d = node->As<syntax::Directive>();
@@ -1813,6 +2075,8 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
     }
     case Node::kBoolLit:
       return Literal(node->As<syntax::BoolLit>()->value ? Bool::True() : Bool::False());
+    case Node::kGivenExpr:
+      return BuildGiven(node->As<syntax::GivenExpr>());
     case Node::kNoneLit:
       return Literal(None::Get());
     case Node::kUnitLit:
@@ -2399,6 +2663,15 @@ auto ParseHexColor(std::string_view text) -> RgbaColor* {
   return nullptr;
 }
 
+auto ExprBuilder::BuildResume(const syntax::Call* ctx, ExprList args) -> ResumeExpr* {
+  if (args.size() != 1)
+    Error(ctx, std::format("`resume` takes exactly 1 argument, got {}", args.size()));
+  if (saw_resume_in_arm_)
+    Error(ctx, "`resume` can only be called once per handler arm (single-shot continuations only)");
+  saw_resume_in_arm_ = true;
+  return ResumeExpr::New(args[0]);
+}
+
 auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
   // `add(_, 10)` outside a pipe stage: a function waiting for the `_`
   if (ctx != partial_ && pipe_locals_.empty() && HasPlaceholderArg(ctx))
@@ -2522,8 +2795,47 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
       return MathCallExpr::New(math_spec->first, args);
     }
 
+    if (name == "cancel" && (in_with_arm_ || (!effect_scopes_.empty() && effect_scopes_.back().is_co))) {
+      if (!ctx->args.empty())
+        Error(ctx, "`cancel` takes 0 arguments");
+      return CancelExpr::New();
+    }
+
+    if (name == "resume" && in_with_arm_)
+      return BuildResume(ctx, BuildArgs(ctx->args));
+
     if (name == "keep" || name == "pause" || name == "resume")
       return BuildBenchmarkBuiltin(ctx, name, BuildArgs(ctx->args));
+
+    if (const auto op_it = command_ops_.find(name); op_it != command_ops_.end()) {
+      const auto& op = op_it->second;
+      if (ctx->args.size() != op.param_types.size()) {
+        Error(ctx, "command operation '" + name + "' expects " + std::to_string(op.param_types.size()) +
+                       " argument(s), got " + std::to_string(ctx->args.size()));
+      }
+
+      if (effect_scopes_.empty())
+        Error(ctx, "command operation '" + name + "' cannot be called at top level");
+
+      auto& eff = effect_scopes_.back();
+      if (op.is_co && !eff.is_co)
+        Error(ctx, "cannot call suspending operation '" + name + "' inside synchronous function '" +
+                       std::string(current_function_name_) + "'; mark it as `co fn`");
+
+      if (op.is_co && eff.in_defer)
+        Error(ctx, "cannot call suspending operation '" + name + "' inside a `defer` block");
+
+      if (current_function_name_ == "view")
+        Error(ctx, "`view` must be pure and cannot use command '" + op.cmd_name + "'");
+
+      eff.observed_cmds.insert(op.cmd_name);
+      if (eff.has_explicit_uses && !eff.allowed_cmds.contains(op.cmd_name)) {
+        Error(ctx, "function '" + std::string(current_function_name_) + "' uses command '" + op.cmd_name +
+                       "', which is not declared in its `uses` clause");
+      }
+
+      return PerformExpr::New(op.cmd_name, op.op_name, op.is_co, op.is_extern, BuildArgs(ctx->args));
+    }
   }
 
   if (const auto* var = ctx->callee->As<syntax::VarRef>()) {
@@ -2534,6 +2846,35 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
 
   const auto target = Build(ctx->callee);
   return BuildCall(target, BuildArgs(ctx->args));
+}
+
+auto ExprBuilder::BuildGiven(const syntax::GivenExpr* ctx) -> Expr* {
+  if (ctx->handler->Is<syntax::Call>() && ctx->inline_record == nullptr) {
+    Expr* handler_val = Build(ctx->handler);
+    SeqExpr* body = BuildSeq(ctx->body);
+    return WithExpr::New(false, "", {}, handler_val, body, {});
+  }
+
+  auto handlers = EvalComptimeHandler(ctx->handler, nullptr, ctx->inline_record);
+
+  auto& eff = effect_scopes_.back();
+  std::vector<std::string> newly_allowed{};
+  std::vector<std::string> newly_observed{};
+  for (const auto& h : handlers) {
+    if (eff.allowed_cmds.insert(h.cmd_name).second)
+      newly_allowed.push_back(h.cmd_name);
+    if (!eff.observed_cmds.contains(h.cmd_name))
+      newly_observed.push_back(h.cmd_name);
+  }
+
+  SeqExpr* body = BuildSeq(ctx->body);
+
+  for (const auto& cmd : newly_allowed)
+    eff.allowed_cmds.erase(cmd);
+  for (const auto& cmd : newly_observed)
+    eff.observed_cmds.erase(cmd);
+
+  return WithExpr::New(true, "", {}, nullptr, body, std::move(handlers));
 }
 
 auto ExprBuilder::BuildBenchmarkBuiltin(const syntax::Node* where, const std::string& name, ExprList args) -> Expr* {
@@ -2893,6 +3234,12 @@ auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<S
     const bool annotated_concept = binding->annotation != nullptr && IsConceptTypeNode(binding->annotation);
     const bool is_intersect_expr = binding->value && binding->value->Is<syntax::Binary>() &&
                                    binding->value->As<syntax::Binary>()->op == syntax::Binary::kIntersect;
+
+    const bool annotated_cmd = binding->annotation != nullptr && IsCommandTypeNode(binding->annotation);
+    if (annotated_cmd) {
+      handlers_[binding->name.text] = EvalComptimeHandler(binding->value, binding->annotation);
+      return {};
+    }
 
     if (annotated_concept || is_intersect_expr) {
       Witness w = EvalComptimeWitness(binding->value, binding->annotation, binding->name.text);
@@ -3463,6 +3810,9 @@ auto ExprBuilder::Fold(Expr* expr) const -> std::optional<Constant> {
 
 auto ExprBuilder::BuildContractCheck(const syntax::ContractClause* clause, const bool is_ensures,
                                      const std::string& result_local) -> Expr* {
+  if (!clause || clause->Is<syntax::Uses>() || clause->cond == nullptr)
+    return nullptr;
+
   if (is_ensures)
     pipe_locals_.push_back(result_local);
 
@@ -3520,9 +3870,14 @@ void ExprBuilder::BuildStaticAssert(const syntax::StaticAssert* assertion) {
 }
 
 auto ExprBuilder::BuildDefer(const syntax::Defer* defer, ExprList& setup_stmts) -> DeferExpr* {
+  if (!effect_scopes_.empty())
+    effect_scopes_.back().in_defer = true;
   const auto* block = defer->body->As<syntax::Block>();
-  if (block == nullptr)
+  if (block == nullptr) {
+    if (!effect_scopes_.empty())
+      effect_scopes_.back().in_defer = false;
     return DeferExpr::New(Build(defer->body), defer->span, defer->desugared);
+  }
 
   if (defer->desugared && block->statements.empty() && block->result != nullptr) {
     if (const auto* call = block->result->As<syntax::Call>(); call != nullptr && !call->optional) {
@@ -3555,12 +3910,14 @@ auto ExprBuilder::BuildDefer(const syntax::Defer* defer, ExprList& setup_stmts) 
 
           auto* deferred_call = CallExpr::New(deferred_target, std::move(deferred_args))->AsCall();
           deferred_call->SetInheritedRules(call_expr->GetInheritedRules());
+          effect_scopes_.back().in_defer = false;
           return DeferExpr::New(deferred_call, defer->span, true);
         }
       }
     }
   }
 
+  effect_scopes_.back().in_defer = false;
   return DeferExpr::New(BuildBlock(block), defer->span, defer->desugared);
 }
 

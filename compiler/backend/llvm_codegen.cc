@@ -155,6 +155,11 @@ class Generator {
     std::unordered_map<EntryInstr*, llvm::BasicBlock*> ends{};
     std::vector<std::pair<PhiInstr*, llvm::PHINode*>> phis{};
     std::unordered_map<Definition*, uint32_t> use_counts{};
+    bool is_coro = false;
+    llvm::StructType* frame_ty = nullptr;
+    uint32_t spill_base_field = 2;
+    llvm::Value* frame_ptr = nullptr;       // Argument 0 of `kura.coro.resume.<name>`
+    llvm::Value* resume_val_ptr = nullptr;  // Argument 1 of `kura.coro.resume.<name>`
   };
 
   struct ConstBoxInit {
@@ -172,6 +177,11 @@ class Generator {
   llvm::IRBuilder<> b_;
   ModuleGraph* graphs_;
   std::string error_{};
+
+  llvm::IntegerType* i32_;
+  llvm::StructType* frame_hdr_ty_;  // { ptr parent, ptr resume_fn, ptr drop_fn, ptr out_slot, i32 slot_index, i32
+                                    // generation, i32 cancel_tag }
+  llvm::StructType* cont_ty_;       // { ptr runtime, i32 slot_index, i32 generation }
 
   llvm::StructType* value_ty_;
   llvm::PointerType* ptr_ty_;
@@ -534,6 +544,79 @@ class Generator {
     return CallRt("kura_rt_binop", value_ty_,
                   {b_.getInt64(static_cast<uint64_t>(op)), Convert(a, ta, CompileType::Any()),
                    Convert(b, tb, CompileType::Any())});
+  }
+
+  LOWER_FN(Perform) {
+    std::vector<llvm::Value*> packed_args{};
+    for (Value* arg : instr->GetArgs())
+      packed_args.push_back(As(arg, CompileType::Any()));
+
+    const uint64_t cmd_hash = rt::HashName(instr->GetCmdName());
+    const uint64_t op_hash = rt::HashName(instr->GetOpName());
+
+    // Pass args array on stack if non-empty
+    llvm::Value* args_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
+    if (!packed_args.empty()) {
+      auto* arr_ty = llvm::ArrayType::get(value_ty_, packed_args.size());
+      args_ptr = EntryAlloca(arr_ty);
+      for (size_t i = 0; i < packed_args.size(); i++) {
+        b_.CreateStore(packed_args[i], b_.CreateConstInBoundsGEP2_64(arr_ty, args_ptr, 0, i));
+      }
+    }
+
+    llvm::Value* res = CallRt("kura_rt_cmd_perform", value_ty_,
+                              {b_.getInt64(cmd_hash), b_.getInt64(op_hash), b_.getInt1(instr->IsExtern()), args_ptr,
+                               b_.getInt64(packed_args.size())});
+    Define(instr, res, CompileType::Any());
+  }
+
+  LOWER_FN(PushHandler) {
+    if (!instr->IsInline()) {
+      CallRt("kura_rt_handler_push_scope", void_ty_, {As(instr->GetHandlerValue(), CompileType::Any())});
+      return;
+    }
+
+    const auto& arms = instr->GetArms();
+    const uint64_t cmd_hash = rt::HashName(instr->GetCmdName());
+    CallRt("kura_rt_handler_push", void_ty_, {b_.getInt64(cmd_hash), b_.getInt64(arms.size())});
+    for (size_t i = 0; i < arms.size(); i++) {
+      const auto& arm = arms[i];
+      CallRt("kura_rt_handler_set_arm", void_ty_,
+             {b_.getInt64(i), b_.getInt64(rt::HashName(arm.op_name)), Val(arm.closure), b_.getInt1(arm.is_co),
+              b_.getInt1(arm.is_tail_resumptive)});
+    }
+  }
+
+  LOWER_FN(StoreFrame) {
+    const uint32_t slot = instr->GetSlot();
+    CompileType* slot_ty = fn_->graph->GetCoroLayout().slots[slot].type;
+    llvm::Value* gep = b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, fn_->spill_base_field + slot);
+    b_.CreateStore(As(instr->GetValue(), slot_ty), gep);
+  }
+
+  LOWER_FN(LoadFrame) {
+    const uint32_t slot = instr->GetSlot();
+    CompileType* slot_ty = fn_->graph->GetCoroLayout().slots[slot].type;
+    llvm::Value* gep = b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, fn_->spill_base_field + slot);
+    llvm::Value* loaded = b_.CreateLoad(Lower(slot_ty), gep);
+    Define(instr, loaded, slot_ty);
+  }
+
+  LOWER_FN(ResumeValue) {
+    // `fn_->resume_val_ptr` points to a tagged `KuraValue` (`{i64, i64}`) passed by `KuraResume`
+    llvm::Value* raw_tagged = b_.CreateLoad(value_ty_, fn_->resume_val_ptr);
+    Define(instr, raw_tagged, CompileType::Any());
+  }
+
+  LOWER_FN(PopHandler) {
+    CallRt("kura_rt_handler_pop", void_ty_, {b_.getInt1(instr->IsInline())});
+  }
+
+  LOWER_FN(Resume) {
+    llvm::Value* val = As(instr->GetValue(), CompileType::Any());
+    // Non-tail-resumptive `resume(val)` resumes the suspended continuation from the active handler context
+    llvm::Value* res = CallRt("kura_rt_coro_resume_active", value_ty_, {val});
+    Define(instr, res, CompileType::Any());
   }
 
   LOWER_FN(CallNative) {
@@ -2018,10 +2101,17 @@ class Generator {
   void AppendThis(FlowGraph* callee, std::vector<llvm::Value*>* args) {
     if (!HasThis(callee))
       return;
-    if (fn_ != nullptr && HasThis(fn_->graph))
-      args->push_back(fn_->native->getArg(fn_->native->arg_size() - 1));
-    else
+    if (fn_ != nullptr && HasThis(fn_->graph)) {
+      if (fn_->is_coro) {
+        const uint32_t view_field = 2 + static_cast<uint32_t>(fn_->graph->GetParameterTypes().size());
+        llvm::Value* view_ptr = b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, view_field);
+        args->push_back(b_.CreateLoad(ptr_ty_, view_ptr));
+      } else {
+        args->push_back(fn_->native->getArg(fn_->native->arg_size() - 1));
+      }
+    } else {
       args->push_back(llvm::ConstantPointerNull::get(ptr_ty_));
+    }
   }
 
   static inline auto IsConstantStr(Definition* defn, const std::string_view rhs) -> bool {
@@ -2190,9 +2280,23 @@ class Generator {
   if (const auto i = instr->As##Name()) \
     return Emit##Name(i);
 
-    if (const auto p = instr->AsParameter())
-      return Define(p, fn_->native->getArg(p->GetIndex()), p->GetCompileType());
+    if (const auto p = instr->AsParameter()) {
+      if (fn_->is_coro) {
+        llvm::Value* arg_ptr =
+            b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 2 + static_cast<uint32_t>(p->GetIndex()));
+        return Define(p, b_.CreateLoad(Lower(p->GetCompileType()), arg_ptr), p->GetCompileType());
+      }
 
+      return Define(p, fn_->native->getArg(p->GetIndex()), p->GetCompileType());
+    }
+
+    CHECK(Perform);
+    CHECK(PushHandler);
+    CHECK(StoreFrame);
+    CHECK(LoadFrame);
+    CHECK(ResumeValue);
+    CHECK(PopHandler);
+    CHECK(Resume);
     CHECK(CallNative);
     CHECK(Constant);
     CHECK(BinaryOp);
@@ -2621,7 +2725,50 @@ class Generator {
         b_.CreateBr(fn_->blocks[go->GetTarget()]);
         return;
       }
+
+      if (const auto suspend = instr->AsSuspend()) {
+        llvm::Value* step_ptr = b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 1);
+        b_.CreateStore(llvm::ConstantInt::get(i32_, suspend->GetStep()), step_ptr);
+
+        std::vector<llvm::Value*> packed_args{};
+        for (Value* arg : suspend->GetArgs())
+          packed_args.push_back(As(arg, CompileType::Any()));
+
+        llvm::Value* args_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
+        if (!packed_args.empty()) {
+          auto* arr_ty = llvm::ArrayType::get(value_ty_, packed_args.size());
+          args_ptr = EntryAlloca(arr_ty);
+          for (size_t i = 0; i < packed_args.size(); i++)
+            b_.CreateStore(packed_args[i], b_.CreateConstInBoundsGEP2_64(arr_ty, args_ptr, 0, i));
+        }
+
+        fn_->ends[block] = b_.GetInsertBlock();
+        CallRt("kura_rt_coro_suspend", void_ty_,
+               {fn_->frame_ptr, b_.getInt64(rt::HashName(suspend->GetCmdName())),
+                b_.getInt64(rt::HashName(suspend->GetOpName())), b_.getInt1(suspend->IsExtern()), args_ptr,
+                b_.getInt64(packed_args.size())});
+        b_.CreateRetVoid();
+        return;
+      }
+
+      if (instr->IsCancel()) {
+        fn_->ends[block] = b_.GetInsertBlock();
+        CallRt("kura_rt_coro_cancel_active", void_ty_, {});
+        b_.CreateRetVoid();
+        return;
+      }
+
       if (const auto ret = instr->AsReturn()) {
+        if (fn_->is_coro) {
+          llvm::Value* boxed = ret->HasValue()
+                                 ? Convert(Val(ret->GetValue()), Type(ret->GetValue()), CompileType::Any())
+                                 : Pack(b_.getInt64(rt::kTagNone), b_.getInt64(0));
+          fn_->ends[block] = b_.GetInsertBlock();
+          CallRt("kura_rt_coro_complete", void_ty_, {fn_->frame_ptr, boxed});
+          b_.CreateRetVoid();
+          return;
+        }
+
         if (ret->HasValue()) {
           const auto value = As(ret->GetValue(), fn_->graph->GetReturnType());
           fn_->ends[block] = b_.GetInsertBlock();
@@ -3092,9 +3239,192 @@ class Generator {
     b_.CreateRet(ToC(converted, declared, c.result, "the result of `" + symbol + "`"));
   }
 
+  void DefineCoroutine(FlowGraph* graph) {
+    const auto& layout = graph->GetCoroLayout();
+    const auto name = graph->GetName();
+    llvm::Function* native = natives_[graph];
+    const auto& param_types = graph->GetParameterTypes();
+
+    const uint32_t param_base_field = 2;
+    const uint32_t total_native_args = static_cast<uint32_t>(native->arg_size());
+    const uint32_t spill_base_field = param_base_field + total_native_args;
+
+    std::vector<llvm::Type*> frame_fields{frame_hdr_ty_, i32_};
+    for (uint32_t i = 0; i < total_native_args; i++)
+      frame_fields.push_back(native->getArg(i)->getType());
+    for (const auto& slot : layout.slots)
+      frame_fields.push_back(Lower(slot.type));
+
+    auto* frame_ty = llvm::StructType::create(ctx_, frame_fields, "kura.frame." + name);
+
+    auto* resume_fn_ty = llvm::FunctionType::get(void_ty_, {ptr_ty_, ptr_ty_}, false);
+    auto* resume_fn = llvm::Function::Create(resume_fn_ty, llvm::GlobalValue::InternalLinkage,
+                                             "kura.coro.resume." + name, module_.get());
+
+    auto* drop_fn_ty = llvm::FunctionType::get(void_ty_, {ptr_ty_}, false);
+    auto* drop_fn =
+        llvm::Function::Create(drop_fn_ty, llvm::GlobalValue::InternalLinkage, "kura.coro.drop." + name, module_.get());
+
+    {
+      llvm::IRBuilderBase::InsertPointGuard guard(b_);
+      auto* drop_entry = llvm::BasicBlock::Create(ctx_, "entry", drop_fn);
+      auto* drop_done = llvm::BasicBlock::Create(ctx_, "drop.done", drop_fn);
+      b_.SetInsertPoint(drop_entry);
+
+      llvm::Value* fptr = drop_fn->getArg(0);
+      llvm::Value* step_ptr = b_.CreateStructGEP(frame_ty, fptr, 1);
+      llvm::Value* cur_step = b_.CreateLoad(i32_, step_ptr, "coro.drop.step");
+      auto* sw = b_.CreateSwitch(cur_step, drop_done, static_cast<unsigned>(layout.steps.size()));
+
+      for (const auto& step_info : layout.steps) {
+        auto* step_bb = llvm::BasicBlock::Create(ctx_, "drop.step." + std::to_string(step_info.step), drop_fn);
+        sw->addCase(llvm::ConstantInt::get(i32_, step_info.step), step_bb);
+        b_.SetInsertPoint(step_bb);
+
+        // Release live ARC spill slots for this step
+        for (uint32_t slot_idx : step_info.live_arc_slots) {
+          CompileType* slot_ty = layout.slots[slot_idx].type;
+          llvm::Value* slot_ptr = b_.CreateStructGEP(frame_ty, fptr, spill_base_field + slot_idx);
+          llvm::Value* val = b_.CreateLoad(Lower(slot_ty), slot_ptr);
+          if (RepOf(slot_ty) == Rep::kTagged) {
+            WithTaggedHeapPtr(val, [&](llvm::Value* ptr) {
+              EmitReleasePtr(ptr);
+            });
+          } else if (RepOf(slot_ty) == Rep::kPtr) {
+            EmitReleasePtr(val);
+          }
+        }
+
+        b_.CreateBr(drop_done);
+      }
+
+      b_.SetInsertPoint(drop_done);
+      CallRt("kura_rt_coro_free", void_ty_, {fptr});
+      b_.CreateRetVoid();
+    }
+
+    {
+      FnState state{graph, resume_fn};
+      state.is_coro = true;
+      state.frame_ty = frame_ty;
+      state.frame_ptr = resume_fn->getArg(0);
+      state.resume_val_ptr = resume_fn->getArg(1);
+      state.spill_base_field = spill_base_field;
+      fn_ = &state;
+
+      // Count uses (for string concat optimization)
+      for (const auto block : graph->GetReversePostorder()) {
+        if (graph->IsDead(block))
+          continue;
+        if (const auto join = block->AsJoinEntry()) {
+          for (const auto phi : join->GetPhis()) {
+            for (const auto& in : phi->GetIncoming()) {
+              if (in.value && in.value->GetDefinition())
+                state.use_counts[in.value->GetDefinition()]++;
+            }
+          }
+        }
+        for (Instruction* instr = block->GetNext(); instr != nullptr; instr = instr->GetNext()) {
+          if (instr->IsDefer() || instr->IsPhi() || instr->IsRelease() || instr->IsRetain())
+            continue;
+          for (uint64_t i = 0; i < instr->GetNumberOfInputs(); i++) {
+            if (const auto in = instr->GetInputAt(i); in && in->GetDefinition())
+              state.use_counts[in->GetDefinition()]++;
+          }
+        }
+      }
+
+      auto* dispatch_bb = llvm::BasicBlock::Create(ctx_, "coro.dispatch", resume_fn);
+      auto* unreach_bb = llvm::BasicBlock::Create(ctx_, "coro.bad_step", resume_fn);
+
+      for (const auto block : graph->GetReversePostorder()) {
+        if (block->IsGraphEntry())
+          continue;
+        std::string label = "B" + std::to_string(block->GetBlockId());
+        if (block->HasLabel())
+          label = std::string(block->GetLabel()->GetData());
+        state.blocks[block] = llvm::BasicBlock::Create(ctx_, label, resume_fn);
+      }
+
+      // Dispatch switch on `frame->step` (0 -> entry block, K -> step.resume_block)
+      b_.SetInsertPoint(dispatch_bb);
+      llvm::Value* step_ptr = b_.CreateStructGEP(frame_ty, state.frame_ptr, 1);
+      llvm::Value* step_val = b_.CreateLoad(i32_, step_ptr, "coro.step");
+      auto* sw = b_.CreateSwitch(step_val, unreach_bb, static_cast<unsigned>(layout.steps.size() + 1));
+      sw->addCase(llvm::ConstantInt::get(i32_, 0), state.blocks[graph->GetEntry()->GetTarget()]);
+      for (const auto& step_info : layout.steps)
+        sw->addCase(llvm::ConstantInt::get(i32_, step_info.step), state.blocks[step_info.resume_block]);
+
+      b_.SetInsertPoint(unreach_bb);
+      b_.CreateUnreachable();
+
+      for (const auto block : graph->GetReversePostorder()) {
+        if (!block->IsGraphEntry())
+          EmitBlock(block);
+      }
+
+      for (const auto& [phi, node] : state.phis) {
+        for (const auto& in : phi->GetIncoming()) {
+          if (graph->IsDead(in.predecessor))
+            continue;
+          const auto end = state.ends[in.predecessor];
+          if (!end || !end->getTerminator())
+            continue;
+          b_.SetInsertPoint(end->getTerminator());
+          auto defInstr = in.value->GetDefinition();
+          if (defInstr && defInstr->AsReturn()) {
+            node->addIncoming(llvm::UndefValue::get(Lower(phi->GetCompileType())), end);
+            continue;
+          }
+          llvm::Value* llvmVal = state.values[defInstr];
+          if (llvmVal == nullptr || llvmVal->getType()->isVoidTy()) {
+            node->addIncoming(llvm::UndefValue::get(Lower(phi->GetCompileType())), end);
+            continue;
+          }
+          node->addIncoming(Convert(llvmVal, Type(in.value), phi->GetCompileType()), end);
+        }
+      }
+      fn_ = nullptr;
+    }
+
+    // 5. Emit `@kura.fn.<name>(args...)` entry wrapper
+    {
+      b_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", native));
+
+      llvm::Value* out_slot = EntryAlloca(value_ty_);
+
+      const uint64_t frame_bytes = module_->getDataLayout().getTypeAllocSize(frame_ty);
+      llvm::Value* fptr = CallRt("kura_rt_coro_alloc", ptr_ty_, {b_.getInt64(frame_bytes), resume_fn, drop_fn});
+
+      llvm::Value* out_slot_ptr = b_.CreateStructGEP(frame_hdr_ty_, fptr, 3);
+      b_.CreateStore(out_slot, out_slot_ptr);
+
+      // Set step = 0
+      llvm::Value* step_ptr = b_.CreateStructGEP(frame_ty, fptr, 1);
+      b_.CreateStore(llvm::ConstantInt::get(i32_, 0), step_ptr);
+
+      for (uint32_t i = 0; i < total_native_args; i++) {
+        llvm::Value* arg_ptr = b_.CreateStructGEP(frame_ty, fptr, param_base_field + i);
+        b_.CreateStore(native->getArg(i), arg_ptr);
+      }
+
+      // Start execution at step 0
+      b_.CreateCall(resume_fn, {fptr, llvm::ConstantPointerNull::get(ptr_ty_)});
+
+      if (native->getReturnType()->isVoidTy()) {
+        b_.CreateRetVoid();
+      } else {
+        llvm::Value* raw_out = b_.CreateLoad(value_ty_, out_slot);
+        b_.CreateRet(Convert(raw_out, CompileType::Any(), graph->GetReturnType()));
+      }
+    }
+  }
+
   void DefineNative(FlowGraph* graph) {
     if (graph->IsExtern())
       return DefineExternNative(graph);
+    if (graph->IsCoroutine())
+      return DefineCoroutine(graph);
 
     FnState state{graph, natives_[graph]};
     fn_ = &state;
@@ -3381,6 +3711,7 @@ class Generator {
     b_(ctx),
     graphs_(graphs),
     i64_(llvm::Type::getInt64Ty(ctx)),
+    i32_(llvm::Type::getInt32Ty(ctx)),
     i8_(llvm::Type::getInt8Ty(ctx)),
     i1_(llvm::Type::getInt1Ty(ctx)),
     f64_(llvm::Type::getDoubleTy(ctx)),
@@ -3388,6 +3719,8 @@ class Generator {
     void_ty_(llvm::Type::getVoidTy(ctx)) {
     ptr_ty_ = llvm::PointerType::get(ctx, 0);
     value_ty_ = llvm::StructType::get(ctx, {i64_, i64_});
+    frame_hdr_ty_ = llvm::StructType::get(ctx, {ptr_ty_, ptr_ty_, ptr_ty_, ptr_ty_, i32_, i32_, i32_});
+    cont_ty_ = llvm::StructType::get(ctx, {ptr_ty_, i32_, i32_});
   }
 
   auto Generate(Module* m, std::string* error) -> std::unique_ptr<llvm::Module> {

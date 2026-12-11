@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "frontend/expr.h"
 #include "frontend/type_expr.h"
 
 namespace kura {
@@ -32,6 +33,8 @@ struct BuiltinMessage {
   std::string_view payload;
 };
 auto BuiltinMessages() -> const std::vector<BuiltinMessage>&;
+
+auto BuiltinCommandSpecs() -> const std::vector<expr::CommandSpec>&;
 }  // namespace kura
 
 #endif  // KURA_FRONTEND_BUILTINS_H

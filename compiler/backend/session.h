@@ -57,6 +57,7 @@ class Session {
   // Messages are delivered one at a time and in the order they were sent.
   std::deque<rt::KuraValue> queue_{};
   bool delivering_ = false;
+  uint64_t update_arity_ = 2;
 
   explicit Session(Program* program) :
     program_(program) {}
@@ -67,6 +68,8 @@ class Session {
   ~Session();
   Session(const Session&) = delete;
   Session& operator=(const Session&) = delete;
+
+  auto Update(double dts, std::string* error) -> bool;
 
   // Starts the program: the state is what `init` returns. A program with no `init` starts with no state, for
   // the host to give it with `SetState` (or not, if its view takes none). The program has to outlive the
@@ -131,8 +134,8 @@ class Session {
   auto SelectedText() const -> std::string;
   auto InputBlinking() const -> bool;
 
-  // Host => UI. Tooltips: a node's `tooltip` shows next to the pointer once the pointer has been over it for a while, over
-  // everything else in the frame. The host says where the pointer is and what time it is, and the frames that it
+  // Host => UI. Tooltips: a node's `tooltip` shows next to the pointer once the pointer has been over it for a while,
+  // over everything else in the frame. The host says where the pointer is and what time it is, and the frames that it
   // renders do the rest.
   //
   // `PointerMoved` is where the pointer is, in the coordinates of the frames, and `PointerLeft` that it isn't over the

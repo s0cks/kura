@@ -864,6 +864,26 @@ LOWER_FN(WildcardPattern) {
   return NewText("_");
 }
 
+LOWER_FN(GivenExpr) {
+  // TODO(@s0cks): implement
+  return NewEmpty();
+}
+
+LOWER_FN(CmdDecl) {
+  // TODO(@s0cks): implement
+  return NewEmpty();
+}
+
+LOWER_FN(CmdOp) {
+  // TODO(@s0cks): implement
+  return NewEmpty();
+}
+
+LOWER_FN(Uses) {
+  // TODO(@s0cks): implement
+  return NewEmpty();
+}
+
 LOWER_FN(LiteralPattern) {
   Parts parts{};
   if (rhs.negated)

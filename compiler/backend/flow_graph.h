@@ -31,6 +31,25 @@ struct PropertyConstraint {
   std::string where{};
 };
 
+struct CoroSpillSlot {
+  uint32_t slot_index = 0;
+  CompileType* type = nullptr;
+  bool needs_arc = false;
+};
+
+struct CoroStepInfo {
+  uint32_t step = 0;
+  TargetEntryInstr* resume_block = nullptr;
+  ResumeValueInstr* resume_value = nullptr;
+  std::vector<uint32_t> live_arc_slots{};  // Released by `foo_drop` if cancelled at `step`
+  std::vector<Value*> active_defers{};     // Run in reverse order by `foo_drop` if cancelled at `step`
+};
+
+struct CoroLayout {
+  std::vector<CoroSpillSlot> slots{};
+  std::vector<CoroStepInfo> steps{};
+};
+
 class FlowGraph {
  public:
   using BlockList = std::vector<EntryInstr*>;
@@ -51,8 +70,10 @@ class FlowGraph {
   std::unordered_map<EntryInstr*, EntryInstr*> idom_{};
   bool pure_ = false;
   bool has_cow_ = false;
+  std::optional<CoroLayout> coro_{};
 
   void ComputeDominators();
+  void BuildCoroLayout();
 
   FlowGraph(const std::string& name, Function* function, GraphEntryInstr* entry) :
     name_(name),
@@ -209,6 +230,14 @@ class FlowGraph {
 
   void SetHasCOWMutations(const bool rhs) {
     has_cow_ = rhs;
+  }
+
+  auto IsCoroutine() const -> bool {
+    return coro_.has_value();
+  }
+
+  auto GetCoroLayout() const -> const CoroLayout& {
+    return coro_.value();
   }
 
   // The instruction that ends `block` (Goto, Branch, or Return).

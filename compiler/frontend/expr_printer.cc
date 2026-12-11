@@ -125,6 +125,26 @@ auto ExprPrinter::VisitBenchmarkKeep(BenchmarkKeepExpr* expr) -> VisitResult {
   return true;
 }
 
+auto ExprPrinter::VisitWith(WithExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitCancel(CancelExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitPerform(PerformExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitResume(ResumeExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
 auto ExprPrinter::VisitBenchmarkTimer(BenchmarkTimerExpr* expr) -> VisitResult {
   NOT_IMPLEMENTED;
   return true;

@@ -536,6 +536,11 @@ class Binder {
       Visit(node);
   }
 
+  void VisitAll(const std::vector<syntax::Directive*>& nodes) {
+    for (const auto* node : nodes)
+      Visit(node);
+  }
+
   void VisitParams(const std::vector<Node*>& params, const DeclKind kind, const int32_t parent) {
     for (const auto* p : params) {
       const auto* param = p->As<syntax::Param>();

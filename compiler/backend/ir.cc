@@ -519,4 +519,76 @@ auto CallNativeInstr::ToString() const -> std::string {
   ss << ")";
   return ss.str();
 }
+
+auto PerformInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "Perform(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto SuspendInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "Suspend(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto ResumeValueInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "ResumeValue(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto PushHandlerInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "PushHandler(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto PopHandlerInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "PopHandler(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto ResumeInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "Resume(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto StoreFrameInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "StoreFrame(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto LoadFrameInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "LoadFrame(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto CancelInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "Cancel(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
 }  // namespace kura

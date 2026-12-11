@@ -1,0 +1,14 @@
+extern cmd Timer {
+  sleep: co (Float) => None,
+}
+
+type ModifyStateFn = (S) => S
+
+extern cmd State<S> {
+  get: () => S,
+  modify: (ModifyStateFn): S,
+}
+
+extern cmd Host {
+  dispatch: (Any) => None,
+}

@@ -32,7 +32,8 @@ namespace kura::syntax {
   V(ExternDecl)               \
   V(UseDecl)                  \
   V(ConceptDecl)              \
-  V(MountDecl)
+  V(MountDecl)                \
+  V(CmdDecl)
 
 #define FOR_EACH_NODE(V) \
   FOR_EACH_DECL_NODE(V)  \
@@ -77,6 +78,7 @@ namespace kura::syntax {
   V(Member)              \
   V(Call)                \
   V(Pipe)                \
+  V(CmdOp)               \
   V(WildcardPattern)     \
   V(BindingPattern)      \
   V(NonePattern)         \
@@ -102,6 +104,8 @@ namespace kura::syntax {
   V(DocComment)          \
   V(Requires)            \
   V(Ensures)             \
+  V(Uses)                \
+  V(GivenExpr)           \
   V(LawDecl)             \
   V(Defer)
 // clang-format on
@@ -176,6 +180,10 @@ struct Name {
     if (IsRaw())
       return text.substr(1);
 
+    return text;
+  }
+
+  operator std::string_view() const {
     return text;
   }
 };
@@ -270,6 +278,31 @@ struct DocComment : Node {
   }
 };
 
+template <typename N>
+concept HasName = requires(N node) {
+  { node.name } -> std::convertible_to<std::string_view>;
+};
+
+template <typename N>
+concept HasBody = requires(N node) {
+  { node.body } -> std::convertible_to<Node*>;
+};
+
+template <typename N>
+concept IsGhostable = requires(N node) {
+  { node.is_ghost } -> std::convertible_to<bool>;
+};
+
+template <typename N>
+concept IsResumable = requires(N node) {
+  { node.is_co } -> std::convertible_to<bool>;
+};
+
+template <typename N>
+concept IsExternable = requires(N node) {
+  { node.is_extern } -> std::convertible_to<bool>;
+};
+
 #define DEFINE_DECL_NODE(Name) \
   DEFINE_NODE(Name)            \
   DocComment doc{};
@@ -294,6 +327,11 @@ struct ContractClause : Node {
   }
 };
 
+template <typename N>
+concept HasContracts = requires(N node) {
+  { node.contracts } -> std::convertible_to<std::vector<ContractClause*>>;
+};
+
 struct Ensures : ContractClause {
   _DEFINE_NODE(Ensures, ContractClause);
 };
@@ -302,7 +340,14 @@ struct Requires : ContractClause {
   _DEFINE_NODE(Requires, ContractClause);
 };
 
-// ---- declarations -----------------------------------------------------------
+struct Uses : ContractClause {
+  _DEFINE_NODE(Uses, ContractClause);
+  std::vector<Node*> commands{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, commands);
+  }
+};
 
 // `@name` or `@name(args)`
 struct Directive : Node {
@@ -314,6 +359,12 @@ struct Directive : Node {
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, args);
   }
+};
+static_assert(HasName<Directive>);
+
+template <typename N>
+concept HasDirectives = requires(N node) {
+  { node.directives } -> std::convertible_to<std::vector<Directive*>>;
 };
 
 // An argument of a directive or of a `#element(...)`, or an entry of a record
@@ -330,6 +381,7 @@ struct Arg : Node {
     detail::Visit(fn, value);
   }
 };
+static_assert(HasName<Arg>);
 
 // `name: Type` in a function or extern signature.
 struct Param : Node {
@@ -346,6 +398,8 @@ struct Param : Node {
     detail::Visit(fn, default_value);
   }
 };
+static_assert(HasName<Param>);
+static_assert(IsGhostable<Param>);
 
 // `name: Type` or `name?: Type` in a record type.
 struct Field : Node {
@@ -359,6 +413,8 @@ struct Field : Node {
     detail::Visit(fn, type);
   }
 };
+static_assert(HasName<Field>);
+static_assert(IsGhostable<Field>);
 
 struct Module : Node {
   DEFINE_DECL_NODE(Module);
@@ -369,10 +425,47 @@ struct Module : Node {
   }
 };
 
+struct CmdOp : Node {
+  DEFINE_NODE(CmdOp);
+  bool is_co = false;
+  Name name{};
+  std::vector<Node*> params{};
+  Node* result = nullptr;
+  std::vector<ContractClause*> contracts{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, params);
+    detail::Visit(fn, result);
+    detail::VisitAll(fn, contracts);
+  }
+};
+static_assert(IsResumable<CmdOp>);
+static_assert(HasName<CmdOp>);
+static_assert(HasContracts<CmdOp>);
+
+struct CmdDecl : Node {
+  DEFINE_DECL_NODE(CmdDecl);
+  std::vector<Directive*> directives{};
+  bool is_extern = false;
+  Name name{};
+  std::vector<Name> type_params{};
+  std::vector<Field*> ops{};
+  Node* alias_type = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, directives);
+    detail::VisitAll(fn, ops);
+    detail::Visit(fn, alias_type);
+  }
+};
+static_assert(HasName<CmdDecl>);
+static_assert(IsExternable<CmdDecl>);
+static_assert(HasDirectives<CmdDecl>);
+
 // `type Name<T, U> = ...`
-struct TypeDecl : Node {
+struct TypeDecl : Node {  // TODO(@s0cks): allow extern types
   DEFINE_DECL_NODE(TypeDecl);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   Name name{};
   std::vector<Name> type_params{};
   Node* type = nullptr;
@@ -386,6 +479,9 @@ struct TypeDecl : Node {
     detail::Visit(fn, predicate);
   }
 };
+static_assert(HasDirectives<TypeDecl>);
+static_assert(HasName<TypeDecl>);
+static_assert(IsGhostable<TypeDecl>);
 
 // `fn name(params): Result => set rules... body`
 //
@@ -394,7 +490,7 @@ struct TypeDecl : Node {
 // TODO(@s0cks): need pub fn support
 struct FnDecl : Node {
   DEFINE_DECL_NODE(FnDecl);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   Name name{};
   std::vector<Node*> params{};     // Param
   Node* result = nullptr;          // optional
@@ -403,6 +499,7 @@ struct FnDecl : Node {
   Node* body = nullptr;
   std::vector<Name> type_params{};
   bool is_ghost = false;
+  bool is_co = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
@@ -413,10 +510,15 @@ struct FnDecl : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasDirectives<FnDecl>);
+static_assert(HasName<FnDecl>);
+static_assert(HasContracts<FnDecl>);
+static_assert(IsGhostable<FnDecl>);
+static_assert(IsResumable<FnDecl>);
 
 struct BenchmarkDecl : Node {
   DEFINE_DECL_NODE(BenchmarkDecl);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   std::string name{};
   Node* param = nullptr;
   Node* body = nullptr;
@@ -426,10 +528,13 @@ struct BenchmarkDecl : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasName<BenchmarkDecl>);
+static_assert(HasDirectives<BenchmarkDecl>);
+static_assert(HasBody<BenchmarkDecl>);
 
 struct TestDecl : Node {
   DEFINE_DECL_NODE(TestDecl);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   std::string name{};
   Node* body = nullptr;
 
@@ -438,6 +543,9 @@ struct TestDecl : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasName<TestDecl>);
+static_assert(HasDirectives<TestDecl>);
+static_assert(HasBody<TestDecl>);
 
 struct Assert : Node {
   DEFINE_NODE(Assert);
@@ -462,7 +570,7 @@ struct Assert : Node {
 // `extern "symbol" fn name(params, ...): Result => body`
 struct ExternDecl : Node {
   DEFINE_DECL_NODE(ExternDecl);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   bool has_symbol = false;
   Span symbol_span{};
   std::string symbol{};  // unescaped, without quotes
@@ -472,6 +580,8 @@ struct ExternDecl : Node {
   std::vector<ContractClause*> contracts{};
   Node* result = nullptr;
   Node* body = nullptr;  // optional
+  bool is_ghost = false;
+  bool is_co = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
@@ -481,11 +591,18 @@ struct ExternDecl : Node {
     detail::Visit(fn, body);
   }
 };
+// TODO(@s0cks): static_assert(HasName<ExternDecl>);
+static_assert(HasDirectives<ExternDecl>);
+static_assert(HasBody<ExternDecl>);
+static_assert(HasContracts<ExternDecl>);
+static_assert(HasBody<ExternDecl>);
+static_assert(IsGhostable<ExternDecl>);
+static_assert(IsResumable<ExternDecl>);
 
 // `use "header.h" as alias`
 struct UseDecl : Node {
   DEFINE_DECL_NODE(UseDecl);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   bool has_header = false;
   Span header_span{};
   std::string header{};  // unescaped, without quotes
@@ -496,6 +613,7 @@ struct UseDecl : Node {
     detail::VisitAll(fn, directives);
   }
 };
+static_assert(HasDirectives<UseDecl>);
 
 // `mount name`: the module imported as `name` is part of this UI. It must come
 // right after the `use` lines. The mounted module's State, Message, init, update
@@ -503,14 +621,16 @@ struct UseDecl : Node {
 // happens, this declaration is all there is.
 struct MountDecl : Node {
   DEFINE_NODE(MountDecl)
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   Name alias{};
+  bool has_alias = false;
   DocComment doc;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
   }
 };
+static_assert(HasDirectives<MountDecl>);
 
 // `let name: Type = value` (is_let) or `name = value`. Used both as a
 // top-level item and as a statement in a block or a `#element { ... }`.
@@ -518,7 +638,7 @@ struct MountDecl : Node {
 // RecordPattern and `name` is missing.
 struct Binding : Node {
   DEFINE_DECL_NODE(Binding);
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   bool is_let = true;
   bool is_ghost = false;
   Name name{};
@@ -533,6 +653,9 @@ struct Binding : Node {
     detail::Visit(fn, value);
   }
 };
+static_assert(HasDirectives<Binding>);
+static_assert(IsGhostable<Binding>);
+static_assert(HasName<Binding>);
 
 // `set button(fill: black)`: default properties for the elements after it in
 // the enclosing scope. Allowed as an item, in a block, in the children of an
@@ -573,6 +696,7 @@ struct NamedType : Node {
     detail::VisitAll(fn, args);
   }
 };
+static_assert(HasName<NamedType>);
 
 // `Some(T)`: a variant carrying a payload
 struct VariantType : Node {
@@ -584,6 +708,7 @@ struct VariantType : Node {
     detail::Visit(fn, payload);
   }
 };
+static_assert(HasName<VariantType>);
 
 // `alias.Name<A>`: a type that comes from a `use`d header
 struct QualifiedType : Node {
@@ -615,12 +740,14 @@ struct FunctionType : Node {
   DEFINE_NODE(FunctionType)
   std::vector<Node*> params{};
   Node* result = nullptr;
+  bool is_co = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, params);
     detail::Visit(fn, result);
   }
 };
+static_assert(IsResumable<FunctionType>);
 
 // `A | B | C`, only built for two or more members
 struct UnionType : Node {
@@ -690,12 +817,14 @@ struct VarRef : Node {
   DEFINE_NODE(VarRef)
   Name name{};
 };
+static_assert(HasName<VarRef>);
 
 // `Name`: a variant constructor used as a value or a callee
 struct VariantRef : Node {
   DEFINE_NODE(VariantRef)
   Name name{};
 };
+static_assert(HasName<VariantRef>);
 
 struct SeqLit : Node {
   DEFINE_NODE(SeqLit)
@@ -787,6 +916,21 @@ struct Block : Node {
     detail::Visit(fn, result);
   }
 };
+static_assert(IsGhostable<Block>);
+
+struct GivenExpr : Node {
+  DEFINE_NODE(GivenExpr);
+  Node* handler = nullptr;
+  Node* inline_record = nullptr;
+  Node* body = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, handler);
+    detail::Visit(fn, inline_record);
+    detail::Visit(fn, body);
+  }
+};
+static_assert(HasBody<GivenExpr>);
 
 struct IfExpr : Node {
   DEFINE_NODE(IfExpr)
@@ -813,6 +957,7 @@ struct WhenExpr : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasBody<WhenExpr>);
 
 // `pattern => body`, or `pattern if guard => body`
 struct MatchArm : Node {
@@ -827,6 +972,7 @@ struct MatchArm : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasBody<MatchArm>);
 
 struct MatchExpr : Node {
   DEFINE_NODE(MatchExpr)
@@ -869,24 +1015,30 @@ struct ForExpr : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasBody<ForExpr>);
 
 // `(a, b) => body`
 struct Lambda : Node {
   DEFINE_NODE(Lambda)
   std::vector<Name> params{};
+  std::vector<Node*> param_types{};
   std::vector<Node*> param_patterns{};
   Node* body = nullptr;
+  bool is_co = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, body);
+    detail::VisitAll(fn, param_types);
     detail::VisitAll(fn, param_patterns);
   }
 };
+static_assert(HasBody<Lambda>);
+static_assert(IsResumable<Lambda>);
 
 // `#tag(:id, props) { children }`
 struct UiElement : Node {
   DEFINE_NODE(UiElement)
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   Name tag{};
   // `#button(:my-button, fill: red)`: a name for the element, first in its arguments, written with a colon.
   bool has_id = false;
@@ -912,6 +1064,9 @@ struct UiElement : Node {
     detail::Visit(fn, expansion);
   }
 };
+static_assert(HasDirectives<UiElement>);
+static_assert(IsGhostable<UiElement>);
+static_assert(HasContracts<UiElement>);
 
 // `( expr )`, kept so tools can see the parentheses
 struct Paren : Node {
@@ -923,6 +1078,7 @@ struct Paren : Node {
     detail::Visit(fn, inner);
   }
 };
+static_assert(IsGhostable<Paren>);
 
 struct Unary : Node {
   enum Op : uint8_t { kNeg, kNot, kAddrOf };
@@ -1201,6 +1357,7 @@ struct FieldPattern : Node {
     detail::Visit(fn, pattern);
   }
 };
+static_assert(HasName<FieldPattern>);
 
 // `0..10`, `0..=9`, `..0`, `100..`: a range of numbers or units; each end is a
 // LiteralPattern.
@@ -1228,11 +1385,13 @@ struct LawDecl : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasName<LawDecl>);
+static_assert(HasBody<LawDecl>);
 
 struct ConceptDecl : Node {
   DEFINE_DECL_NODE(ConceptDecl);
   Name name{};
-  std::vector<Node*> directives{};
+  std::vector<Directive*> directives{};
   std::vector<Name> type_params{};
   std::vector<Node*> bounds{};
   std::vector<Node*> members{};
@@ -1245,6 +1404,8 @@ struct ConceptDecl : Node {
     detail::Visit(fn, alias_type);
   }
 };
+static_assert(HasName<ConceptDecl>);
+static_assert(HasDirectives<ConceptDecl>);
 
 struct Defer : Node {
   DEFINE_NODE(Defer);
@@ -1255,6 +1416,7 @@ struct Defer : Node {
     detail::Visit(fn, body);
   }
 };
+static_assert(HasBody<Defer>);
 
 struct RefType : Node {
   DEFINE_NODE(RefType);

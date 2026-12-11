@@ -161,6 +161,17 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_string_cmp)           \
   V(kura_rt_seq_new)              \
   V(kura_rt_seq_get)              \
+  V(kura_rt_coro_alloc)           \
+  V(kura_rt_coro_free)            \
+  V(kura_rt_coro_suspend)         \
+  V(kura_rt_coro_complete)        \
+  V(kura_rt_coro_resume_active)   \
+  V(kura_rt_coro_cancel_active)   \
+  V(kura_rt_cmd_perform)          \
+  V(kura_rt_handler_push)         \
+  V(kura_rt_handler_set_arm)      \
+  V(kura_rt_handler_push_scope)   \
+  V(kura_rt_handler_pop)          \
   V(kura_rt_tuple_new)            \
   V(kura_rt_stack_tuple)          \
   V(kura_rt_tuple_get_ptr)        \
@@ -483,6 +494,67 @@ uint64_t kura_rt_bench_suite_end();
 
 void* kura_rt_int_to_string(const int64_t value);
 void* kura_rt_float_to_string(const double value);
+}
+
+extern "C" {
+typedef KuraValue (*KuraSessionGetStateFn)(void* session);
+typedef void (*KuraSessionSetStateFn)(void* session, KuraValue next_state);
+typedef void (*KuraSessionDispatchFn)(void* session, KuraValue message);
+
+void kura_rt_session_enter(void* session, KuraSessionGetStateFn get_fn, KuraSessionSetStateFn set_fn,
+                           KuraSessionDispatchFn dispatch_fn);
+void kura_rt_session_leave();
+}
+
+extern "C" {
+using KuraResumeFn = void (*)(void* frame, const void* resume_val_ptr);
+using KuraDropFn = void (*)(void* frame);
+
+typedef struct KuraFrameHeader {
+  struct KuraFrameHeader* parent;
+  KuraResumeFn resume_fn;
+  KuraDropFn drop_fn;
+  void* out_slot;
+  uint32_t slot_index;
+  uint32_t generation;
+  uint32_t cancel_tag;
+} KuraFrameHeader;
+
+typedef struct KuraContinuation {
+  void* runtime;
+  uint32_t slot_index;
+  uint32_t generation;
+} KuraContinuation;
+
+// Host callbacks for `extern cmd` operations
+typedef KuraValue (*KuraExternCmdSyncFn)(void* user_data, const KuraValue* args, uint64_t arg_count);
+typedef void (*KuraExternCmdAsyncFn)(void* user_data, const KuraValue* args, uint64_t arg_count, KuraContinuation cont);
+typedef void (*KuraExternCmdCancelFn)(void* user_data, KuraContinuation cont);
+
+// Host API (called by C++ host / Session)
+void kura_rt_register_extern_cmd_sync(uint64_t cmd_hash, uint64_t op_hash, KuraExternCmdSyncFn fn, void* user_data);
+void kura_rt_register_extern_cmd_async(uint64_t cmd_hash, uint64_t op_hash, KuraExternCmdAsyncFn fn,
+                                       KuraExternCmdCancelFn on_cancel, void* user_data);
+void kura_rt_coro_cancel_active();
+void kura_rt_coro_tick(double dt_seconds);  // Advances built-in `Timer.sleep` coroutines from `Session::Update(dt)`
+void kura_rt_coro_resume(KuraContinuation cont, KuraValue result);
+void kura_rt_coro_cancel(KuraContinuation cont);
+void kura_rt_coro_cancel_by_tag(uint32_t cancel_tag);
+void kura_rt_coro_reset();  // Clears all active coroutines when unloading a module or resetting a test
+
+// Compiler-emitted runtime calls
+void* kura_rt_coro_alloc(uint64_t size, KuraResumeFn resume_fn, KuraDropFn drop_fn);
+void kura_rt_coro_free(void* frame);
+void kura_rt_coro_suspend(void* frame, uint64_t cmd_hash, uint64_t op_hash, bool is_extern, const KuraValue* args,
+                          uint64_t arg_count);
+void kura_rt_coro_complete(void* frame, uint64_t ret_tag, uint64_t ret_bits);
+KuraValue kura_rt_coro_resume_active(uint64_t val_tag, uint64_t val_bits);
+KuraValue kura_rt_cmd_perform(uint64_t cmd_hash, uint64_t op_hash, bool is_extern, const KuraValue* args,
+                              uint64_t arg_count);
+void kura_rt_handler_push(uint64_t cmd_hash, uint64_t arm_count);
+void kura_rt_handler_set_arm(uint64_t idx, uint64_t op_hash, void* closure, bool is_co, bool is_tail_resumptive);
+void kura_rt_handler_push_scope(uint64_t tag, uint64_t bits);
+void kura_rt_handler_pop(bool is_inline);
 }
 
 // ── events ─────────────────────────────────────────────────────────────────

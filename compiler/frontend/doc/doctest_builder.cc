@@ -110,24 +110,6 @@ auto BuildSynthesizedDocTests(const syntax::SyntaxTree& tree, std::string_view f
   if (!root)
     return out;
 
-  for (const auto* item : root->items) {
-    if (!item || item->Is<syntax::Error>() || item->Is<syntax::TestDecl>() || item->Is<syntax::BenchmarkDecl>())
-      continue;
-
-    const uint32_t start_line = source.GetPosition(item->span.begin).line;
-    std::string_view text = source.GetText(item->span);
-    uint32_t line_no = start_line;
-    size_t pos = 0;
-    while (pos < text.size()) {
-      const size_t nl = text.find('\n', pos);
-      std::string_view line = (nl == std::string_view::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
-      pos = (nl == std::string_view::npos) ? text.size() : nl + 1;
-      EmitLine(out, line, line_no++);
-    }
-
-    EmitLine(out, "", line_no);
-  }
-
   auto matches = [&](std::string_view name) {
     return filter.empty() || name.find(filter) != std::string_view::npos;
   };

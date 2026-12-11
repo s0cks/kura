@@ -1,0 +1,27 @@
+cmd CounterCmd {
+  step-size: () => Int,
+  fetch-bonus: co (Int) => Int,
+}
+
+co fn compute-score(start: Int): Int
+  uses CounterCmd, Timer
+=> {
+  let step = step-size()
+  sleep(10.0)
+  let bonus = fetch-bonus(start + step)
+  start + step + bonus
+}
+
+test "coroutine commands" {
+  let fast-timer: Timer = {
+    sleep: co (ms: Int) => None
+  }
+
+  given CounterCmd & fast-timer {
+    step-size: () => 5,
+    
+    fetch-bonus: co (base: Int) => base * 2 // always implicit resume, use cancel() to abort
+  }
+
+  assert(compute-score(10) == 45)
+}

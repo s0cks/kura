@@ -17,11 +17,6 @@ concept HasDocComment = requires(T value) {
 };
 
 template <typename T>
-concept HasDirectives = requires(const T value) {
-  { value.directives } -> std::convertible_to<const std::vector<syntax::Node*>&>;
-};
-
-template <typename T>
 concept HasParams = requires(const T value) {
   { value.params } -> IsNodeList;
 };
@@ -62,7 +57,7 @@ class DocumentBuilder {
     parts.push_back(NewHardLine());
   }
 
-  template <HasDirectives T>
+  template <syntax::HasDirectives T>
   inline void LowerDirectivesIfExists(NodeList& parts, const T& rhs) {
     if (rhs.directives.empty())
       return;

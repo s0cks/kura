@@ -169,6 +169,11 @@ class Analyzer {
       return DefinitionOf(value) == defn;
     };
 
+    if (user->IsPerform() || user->IsSuspend() || user->IsResume()) {
+      Escape(root);
+      return nullptr;
+    }
+
     // what is the same thing, or may be part of it
     if (user->AsPhi() || user->AsLoadVariantPayload())
       return Follow(result);
@@ -316,7 +321,7 @@ auto EscapeAnalysis::RunOn(FlowGraph* graph) -> uint64_t {
 
 void EscapeAnalysis::Run(ModuleGraph* graphs) {
   for (const auto graph : graphs->GetGraphs()) {
-    if (graph == graphs->GetInit())
+    if (graph == graphs->GetInit() || graph->IsCoroutine())
       continue;
     RunOn(graph);
   }

@@ -24,6 +24,7 @@ struct Module {
   std::vector<expr::UseDecl*> uses{};
   std::vector<TestCase> tests{};
   std::vector<Benchmark> benchmarks{};
+  std::vector<expr::CommandSpec> commands{};
   // Top-level `let` / redefinition, in source order.
   std::vector<expr::StoreLocalExpr*> bindings{};
   View* view = nullptr;

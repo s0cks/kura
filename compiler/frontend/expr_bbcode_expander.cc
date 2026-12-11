@@ -9,6 +9,26 @@ auto BBCodeExpander::Expand(expr::NodeExpr& rhs) -> VisitResult {
 
 #define VISIT_FN(Name) auto BBCodeExpander::Visit##Name(expr::Name##Expr* node)->VisitResult
 
+VISIT_FN(With) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(Cancel) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(Resume) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(Perform) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
 VISIT_FN(Literal) {
   // TODO(@s0cks): implement
   return Stop();

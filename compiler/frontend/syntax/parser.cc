@@ -203,15 +203,15 @@ static inline auto IsPascalCase(const std::string& str) -> bool {
 using K = Token;
 
 const auto kExpressionStart = K::Set({
-    K::kNumber, K::kString,   K::kTrue,     K::kFalse,      K::kNone,      K::kPxLit,  K::kPctLit,
-    K::kFrLit,  K::kColorLit, K::kIdent,    K::kUpperIdent, K::kLBrack,    K::kLBrace, K::kIf,
-    K::kMatch,  K::kFor,      K::kWhen,     K::kHash,       K::kDirective, K::kLParen, K::kMinus,
-    K::kBang,   K::kDotDot,   K::kDotDotEq, K::kGhost,      K::kTilde,     K::kAmp,
+    K::kNumber,   K::kString, K::kTrue,       K::kFalse,  K::kNone,   K::kPxLit, K::kPctLit, K::kFrLit,
+    K::kColorLit, K::kIdent,  K::kUpperIdent, K::kLBrack, K::kLBrace, K::kIf,    K::kMatch,  K::kFor,
+    K::kWhen,     K::kHash,   K::kDirective,  K::kLParen, K::kMinus,  K::kBang,  K::kDotDot, K::kDotDotEq,
+    K::kGhost,    K::kTilde,  K::kAmp,        K::kGiven,  K::kCo,
 });
 
 // Where parsing of a top level item can safely start again.
 const auto kItemStart = K::Set({K::kConcept, K::kLet, K::kMount, K::kTest, K::kBenchmark, K::kFn, K::kType, K::kUse,
-                                K::kExtern, K::kDirective, K::kStaticAssert, K::kGhost, K::kTilde});
+                                K::kExtern, K::kDirective, K::kStaticAssert, K::kGhost, K::kTilde, K::kCo});
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
 const auto kPatternStart =
@@ -352,6 +352,7 @@ class TreeBuilder {
   // arrow of the arm or loop, not a lambda.
   bool in_guard_ = false;
   bool in_contract_clause_ = false;
+  bool in_test_ = false;
   bool in_fn_return_type_ = false;
   // Parsing the condition of an `if`, `when` or `match`, where a `{` after `x is Name` starts the block, not a
   // record pattern. Parentheses switch it off: `if (x is Point { x, y }) { ... }`.
@@ -612,11 +613,12 @@ class TreeBuilder {
 
     if (kind == K::kGhost || kind == K::kTilde) {
       const auto next = PeekKind(1);
-      return next == K::kFn || next == K::kType || next == K::kLet || next == K::kLBrace || next == K::kHash;
+      return next == K::kFn || next == K::kCmd || next == K::kCo || next == K::kType || next == K::kLet ||
+             next == K::kLBrace || next == K::kHash;
     }
 
     if (kind != K::kFn && kind != K::kConcept && kind != K::kType && kind != K::kUse && kind != K::kMount &&
-        kind != K::kExtern && kind != K::kTest)
+        kind != K::kExtern && kind != K::kTest && kind != K::kCo && kind != K::kCmd)
       return false;
 
     return !(index_ > 0 && tokens_[index_ - 1].kind == K::kDot);
@@ -802,12 +804,32 @@ class TreeBuilder {
   }
 
   auto AtContractClause() const -> bool {
-    return Is(K::kRequires) || Is(K::kEnsures) || Is(K::kStaticRequires) || Is(K::kStaticEnsures);
+    return Is(K::kRequires) || Is(K::kEnsures) || Is(K::kStaticRequires) || Is(K::kStaticEnsures) || Is(K::kUses);
   }
 
   void ParseContractClauses(std::vector<ContractClause*>& clauses) {
     while (AtContractClause()) {
       const auto begin = Here();
+
+      if (Accept(K::kUses)) {
+        auto* uses = New<Uses>(begin);
+        while (true) {
+          uses->commands.push_back(ParseTypeMember());  // Parses `Timer` or `State<State>`
+          if (Accept(K::kComma)) {
+            if (AtContractClause() || Is(K::kFatArrow) || Is(K::kLBrace))
+              break;
+
+            continue;
+          }
+
+          break;
+        }
+
+        uses->span = SpanFrom(begin);
+        clauses.push_back(uses);
+        continue;
+      }
+
       const auto kw = Next();
       const bool is_static = (kw.kind == K::kStaticEnsures || kw.kind == K::kStaticRequires);
       const bool is_ensures = (kw.kind == K::kEnsures || kw.kind == K::kStaticEnsures);
@@ -857,6 +879,65 @@ class TreeBuilder {
     }
     arg->span = SpanFrom(begin);
     return arg;
+  }
+
+  auto ParseCmdDecl(std::vector<Directive*> directives, const bool is_extern) -> Node* {
+    const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
+    auto* decl = CmdDecl::New(Span(begin, begin));
+    decl->directives = std::move(directives);
+    decl->is_extern = is_extern;
+    Next();  // `cmd`
+
+    if (Is(K::kUpperIdent)) {
+      const auto name = Next();
+      decl->name = MakeName(name.span, Text(name.span));
+    } else {
+      ExpectedHere("a capitalized command name");
+      decl->name = MissingName();
+    }
+
+    if (Is(K::kLt)) {
+      const auto open = Next();
+      while (true) {
+        if (Is(K::kUpperIdent)) {
+          const auto param = Next();
+          decl->type_params.push_back(MakeName(param.span, Text(param.span)));
+        } else {
+          ExpectedHere("a capitalized type parameter name");
+          break;
+        }
+        if (!Accept(K::kComma))
+          break;
+      }
+      ExpectClosing(K::kGt, open.span);
+    }
+
+    if (Accept(K::kAssign)) {
+      decl->alias_type = ParseTypeExpr();
+      decl->span = SpanFrom(begin);
+      return decl;
+    }
+
+    const auto open = Peek();
+    if (!Expect(K::kLBrace)) {
+      decl->span = SpanFrom(begin);
+      return decl;
+    }
+
+    while (!Is(K::kRBrace) && !AtEof()) {
+      const auto field_begin = Here();
+      auto* field = Field::New(Span(field_begin, field_begin));
+      field->name = ParseName("a command operation name");
+      Expect(K::kColon);
+      field->type = ParseTypeExpr();
+      field->span = SpanFrom(field_begin);
+      decl->ops.push_back(field);
+      Accept(K::kComma);
+    }
+
+    ExpectClosing(K::kRBrace, open.span);
+    decl->span = SpanFrom(begin);
+    return decl;
   }
 
   // `separator_optional`: when set, the next element may follow without a comma if the token under the
@@ -932,7 +1013,7 @@ class TreeBuilder {
     return inter;
   }
 
-  auto ParseConceptDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseConceptDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = ConceptDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -1012,10 +1093,10 @@ class TreeBuilder {
     return decl;
   }
 
-  auto ParseDirectives() -> std::vector<Node*> {
-    std::vector<Node*> directives{};
+  auto ParseDirectives() -> std::vector<Directive*> {
+    std::vector<Directive*> directives{};
     while (Is(K::kDirective))
-      directives.push_back(ParseDirective());
+      directives.push_back(ParseDirective()->As<Directive>());
     return directives;
   }
 
@@ -1135,6 +1216,22 @@ class TreeBuilder {
         Next();
         type = New<NoneType>(begin);
         break;
+      case K::kCo: {
+        Next();  // `co`
+        if (!Is(K::kLParen)) {
+          ExpectedHere("`(` after `co` in command operation type");
+          return NewError(begin);
+        }
+
+        auto* fn_node = ParseParenType();
+        if (auto* fn_ty = fn_node->As<FunctionType>()) {
+          fn_ty->is_co = true;
+          fn_ty->span = SpanFrom(begin);
+        }
+
+        type = fn_node;
+        break;
+      }
       case K::kLBrace:
         type = ParseRecordType();
         break;
@@ -1804,10 +1901,11 @@ class TreeBuilder {
     return false;
   }
 
-  auto ParseLambda() -> Node* {
+  auto ParseLambda(const bool is_co = false) -> Node* {
     const auto begin = Here();
     const auto open = Next();
     auto* lambda = New<Lambda>(begin);
+    lambda->is_co = is_co;
     ParseDelimited(K::kRParen, open.span, [&] {
       if (Is(K::kLParen)) {
         lambda->params.push_back(MissingName());
@@ -1819,6 +1917,11 @@ class TreeBuilder {
         lambda->params.push_back(ParseName("a parameter name"));
         lambda->param_patterns.push_back(nullptr);
       }
+
+      if (Accept(K::kColon))
+        lambda->param_types.push_back(ParseTypeExpr());
+      else
+        lambda->param_types.push_back(nullptr);
     });
     Expect(K::kFatArrow);
     lambda->body = ParseExpression();
@@ -2040,7 +2143,7 @@ class TreeBuilder {
     return true;
   }
 
-  auto ParseBinding(std::vector<Node*> directives) -> Node* {
+  auto ParseBinding(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* binding = Binding::New(Span(begin, begin));
     binding->directives = std::move(directives);
@@ -2092,7 +2195,7 @@ class TreeBuilder {
   auto ParseAssert(const bool allow_assert) -> Node* {
     const auto begin = Here();
     const auto kw = Next();  // `assert`
-    if (!allow_assert) {
+    if (!allow_assert && !in_test_) {
       Report(DiagnosticCodes::kAssertOutsideTest, kw.span, "`assert` can only be used inside a `test` block",
              "not inside a `test`")
           .WithHelp(
@@ -2121,16 +2224,7 @@ class TreeBuilder {
     return node;
   }
 
-  auto ParseBlock(const bool allow_set_rules = true, const bool allow_assert = false) -> Node* {
-    const auto begin = Here();
-    auto* block = New<Block>(begin);
-    const auto open = Peek();
-    if (!Expect(K::kLBrace)) {
-      // the block that should have been here: empty, and right after the last token
-      block->span = Span(prev_end_, prev_end_);
-      return block;
-    }
-
+  void ParseBlockItems(Block* block, const Span& open, const bool allow_set_rules, const bool allow_assert) {
     const auto flush_prev_expr = [&] {
       if (block->result != nullptr) {
         block->statements.push_back(block->result);
@@ -2163,12 +2257,24 @@ class TreeBuilder {
         auto* expr = directives.empty() ? ParseExpression() : ParseUiElement(std::move(directives));
         if (DiagnoseAssignToExpression(expr))
           expr = NewError(expr->span.begin);
+
+        // Koka-style statement `with handler { ... }`: wraps the remainder of this block!
+        if (auto* given_expr = expr->As<GivenExpr>(); given_expr && given_expr->body == nullptr) {
+          const auto tail_begin = Here();
+          auto* tail_block = Block::New(Span(tail_begin, tail_begin));
+          ParseBlockItems(tail_block, open, allow_set_rules, allow_assert);
+          tail_block->span = SpanFrom(tail_begin);
+          given_expr->body = tail_block;
+          given_expr->span = given_expr->span.Join(tail_block->span);
+          block->result = given_expr;
+          return;
+        }
+
         if (Is(K::kComma) && block->statements.empty()) {
-          // `{ 10, }`, `{ get-data(), }`: a record whose entry has no name
           ReportHere(DiagnosticCodes::kBadRecordEntry,
                      "`{ ... }` with `" + Text(expr->span) + "` in it is a block, not a record",
                      "a `,` doesn't belong here")
-              .WithLabel(open.span, "this `{` starts a block because its first entry has no name")
+              .WithLabel(open, "this `{` starts a block because its first entry has no name")
               .WithHelp("records need a name for every entry, like `{ value: " + Text(expr->span) +
                         " }`; a block is `{ ... }` holding expressions, with no commas");
           SkipUntil(K::Set({K::kRBrace}));
@@ -2202,6 +2308,18 @@ class TreeBuilder {
           Next();
       }
     }
+  }
+
+  auto ParseBlock(const bool allow_set_rules = true, const bool allow_assert = false) -> Node* {
+    const auto begin = Here();
+    auto* block = New<Block>(begin);
+    const auto open = Peek();
+    if (!Expect(K::kLBrace)) {
+      block->span = Span(prev_end_, prev_end_);
+      return block;
+    }
+
+    ParseBlockItems(block, open.span, allow_set_rules, allow_assert);
     ExpectClosing(K::kRBrace, open.span);
     block->span = SpanFrom(begin);
     return block;
@@ -2364,7 +2482,7 @@ class TreeBuilder {
     element.id = name;
   }
 
-  auto ParseUiElement(std::vector<Node*> directives) -> Node* {
+  auto ParseUiElement(std::vector<Directive*> directives) -> Node* {
     NestingGuard guard(*this);
     if (!guard.ok)
       return NewMissing();
@@ -2563,6 +2681,8 @@ class TreeBuilder {
         number->text = Text(token.span);
         return number;
       }
+      case K::kGiven:
+        return ParseGiven();
       case K::kString:
         return ParseStringExpr();
       case K::kUnderscore: {
@@ -2738,6 +2858,17 @@ class TreeBuilder {
                    "expected an expression here")
             .WithHelp("a negative number is written without a space, like `-1`");
         return NewMissing();
+      case K::kCo: {
+        Next();  // `co`
+        if (!Is(K::kLParen) || !LooksLikeLambda()) {
+          ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `(params) => ...` after `co`",
+                     "expected a coroutine lambda here");
+          return NewError(begin);
+        }
+        auto* lam = static_cast<Lambda*>(ParseLambda(/*is_co=*/true));
+        lam->span = SpanFrom(begin);
+        return lam;
+      }
       default:
         ExpectedHere("an expression");
         return NewMissing();
@@ -2905,7 +3036,7 @@ class TreeBuilder {
 
   // ---- declarations ---------------------------------------------------------
 
-  auto ParseTypeDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseTypeDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = TypeDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3086,7 +3217,7 @@ class TreeBuilder {
     }
   }
 
-  auto ParseBenchmarkDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseBenchmarkDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = BenchmarkDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3126,7 +3257,7 @@ class TreeBuilder {
     return decl;
   }
 
-  auto ParseTestDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseTestDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = TestDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3142,12 +3273,13 @@ class TreeBuilder {
           .WithLabel(use_token.span, "in this `test`");
     }
 
+    FlagScope test_scope(in_test_, true);
     decl->body = ParseBlock(false, true);
     decl->span = SpanFrom(begin);
     return decl;
   }
 
-  auto ParseFnDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseFnDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = FnDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3220,7 +3352,7 @@ class TreeBuilder {
     return decl;
   }
 
-  auto ParseExternDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseExternDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = ExternDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3235,6 +3367,10 @@ class TreeBuilder {
       decl->symbol = Unescape(source_.GetText(symbol.span));
     }
 
+    if (Is(K::kCmd))
+      return ParseCmdDecl(std::move(directives), true);
+
+    decl->is_co = Accept(K::kCo);
     Expect(K::kFn);
     decl->c_name = ParseCName("a function name");
     if (Is(K::kLParen)) {
@@ -3265,7 +3401,7 @@ class TreeBuilder {
     return decl;
   }
 
-  auto ParseUseDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseUseDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = UseDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3296,7 +3432,7 @@ class TreeBuilder {
     return decl;
   }
 
-  auto ParseMountDecl(std::vector<Node*> directives) -> Node* {
+  auto ParseMountDecl(std::vector<Directive*> directives) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = MountDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
@@ -3338,6 +3474,21 @@ class TreeBuilder {
         return ParseBinding(std::move(directives));
       case K::kConcept:
         return ParseConceptDecl(std::move(directives));
+      case K::kCmd:
+        return ParseCmdDecl(std::move(directives), false);
+      case K::kCo: {
+        Next();
+        if (!Is(K::kFn)) {
+          ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `fn` after `co`, found " + Found(Peek()),
+                     "expected `fn` here");
+          return NewError(begin);
+        }
+
+        auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+        fn->is_co = true;
+        fn->span = SpanFrom(begin);
+        return fn;
+      }
       case K::kStaticAssert:
         if (directives.empty())
           return ParseStaticAssert();
@@ -3391,6 +3542,26 @@ class TreeBuilder {
     ReportHere(DiagnosticCodes::kExpectedItem, "expected a declaration, found " + Found(Peek()),
                "expected `fn`, `type`, `let`, `set`, `static-assert`, `use` or `extern`");
     return NewError(begin);
+  }
+
+  auto ParseGiven() -> Node* {
+    NestingGuard guard(*this);
+    const auto begin = Here();
+    if (!guard.ok)
+      return NewError(begin);
+
+    Next();  // `given`
+    auto* node = New<GivenExpr>(begin);
+    node->handler = ParseCondition();
+
+    if (Is(K::kLBrace) && AtRecordStart())
+      node->inline_record = ParseRecordLiteral();
+
+    if (Is(K::kLBrace))
+      node->body = ParseBlock();
+
+    node->span = SpanFrom(begin);
+    return node;
   }
 
  public:

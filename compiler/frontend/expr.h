@@ -62,6 +62,10 @@ namespace kura::expr {
   V(RecordPattern)       \
   V(Lambda)              \
   V(Fold)                \
+  V(Perform)             \
+  V(Resume)              \
+  V(Cancel)              \
+  V(With)                \
   V(Variant)             \
   V(Call)                \
   V(MathCall)            \
@@ -1797,6 +1801,241 @@ class DeferExpr : public TemplateExpr<1> {
  public:
   static inline auto New(Expr* body, const Span span = {}, const bool desugared = false) -> DeferExpr* {
     return new DeferExpr(body, std::move(span), desugared);
+  }
+};
+
+// Command metadata stored on Module / ExprBuilder (just like Concept / Witness)
+struct CommandOpSpec {
+  std::string cmd_name{};
+  std::string op_name{};
+  bool is_co = false;
+  bool is_extern = false;
+  std::vector<TypeExpr*> param_types{};
+  TypeExpr* result_type = nullptr;
+};
+
+struct CommandSpec {
+  std::string name{};
+  bool is_extern = false;
+  std::vector<std::string> type_params{};
+  std::unordered_map<std::string, CommandOpSpec> ops{};
+};
+
+// 1. Performing a command operation: `sleep(150.0)`
+class PerformExpr : public Expr {
+ private:
+  std::string cmd_name_{};
+  std::string op_name_{};
+  bool is_co_ = false;
+  bool is_extern_ = false;
+  ExprList args_{};
+
+ public:
+  PerformExpr(std::string cmd_name, std::string op_name, bool is_co, bool is_extern, ExprList args) :
+    cmd_name_(std::move(cmd_name)),
+    op_name_(std::move(op_name)),
+    is_co_(is_co),
+    is_extern_(is_extern),
+    args_(std::move(args)) {}
+
+  auto GetCmdName() const -> const std::string& {
+    return cmd_name_;
+  }
+
+  auto GetOpName() const -> const std::string& {
+    return op_name_;
+  }
+
+  auto IsCo() const -> bool {
+    return is_co_;
+  }
+
+  auto IsExtern() const -> bool {
+    return is_extern_;
+  }
+
+  auto GetArgs() const -> const ExprList& {
+    return args_;
+  }
+
+  auto GetNumberOfChildren() const -> uint64_t override {
+    return args_.size();
+  }
+
+  auto GetChildAt(uint64_t idx) const -> Expr* override {
+    return args_.at(idx);
+  }
+
+  auto HasChildAt(uint64_t idx) const -> bool override {
+    return idx < args_.size() && args_[idx] != nullptr;
+  }
+
+  auto HasChildren() const -> bool override {
+    return !args_.empty();
+  }
+
+  auto VisitChildren(ExprVisitor* vis) -> VisitResult override {
+    for (auto idx = 0; idx < args_.size(); idx++) {
+      if (!args_[idx])
+        continue;
+
+      if (!args_[idx]->Accept(vis))
+        return false;
+    }
+
+    return true;
+  }
+
+  auto VisitChildren(const std::function<VisitResult(Expr*)> vis) -> VisitResult override {
+    for (auto idx = 0; idx < args_.size(); idx++) {
+      if (!args_[idx])
+        continue;
+
+      if (!vis(args_[idx]))
+        return false;
+    }
+
+    return true;
+  }
+
+  DECLARE_EXPR_TYPE(Perform);
+
+ public:
+  static inline auto New(std::string cmd, std::string op, bool is_co, bool is_extern, ExprList args) -> PerformExpr* {
+    return new PerformExpr(std::move(cmd), std::move(op), is_co, is_extern, std::move(args));
+  }
+};
+
+// 2. `resume(value)` inside a `WithArm`
+class ResumeExpr : public TemplateExpr<1> {
+ public:
+  explicit ResumeExpr(Expr* value) {
+    SetValue(value);
+  }
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_EXPR_TYPE(Resume);
+
+ public:
+  static inline auto New(Expr* value) -> ResumeExpr* {
+    return new ResumeExpr(value);
+  }
+};
+
+// 3. `with handler { ... } { body }` or `with cancel-on(Reset) { body }`
+class WithExpr : public TemplateExpr<2> {
+ public:
+  struct Arm {
+    std::string op_name{};
+    bool is_co = false;
+    bool is_tail_resumptive = false;
+    std::vector<LocalVariable*> params{};
+    Expr* body = nullptr;
+  };
+
+  struct CommandHandler {
+    std::string cmd_name{};
+    std::vector<Arm> arms{};
+  };
+
+ private:
+  bool is_inline_ = false;
+  std::string handled_cmd_{};
+  std::vector<Arm> arms_{};
+  std::vector<CommandHandler> handlers_{};
+
+ public:
+  WithExpr(bool is_inline, std::string handled_cmd, std::vector<Arm> arms, Expr* handler_val, Expr* body,
+           const std::vector<CommandHandler> handlers) :
+    is_inline_(is_inline),
+    handled_cmd_(std::move(handled_cmd)),
+    arms_(std::move(arms)),
+    handlers_(std::move(handlers)) {
+    SetHandler(handler_val);
+    SetBody(body);
+  }
+
+  auto IsInline() const -> bool {
+    return is_inline_;
+  }
+
+  auto GetHandledCmd() const -> const std::string& {
+    return handled_cmd_;
+  }
+
+  auto GetArms() const -> const std::vector<Arm>& {
+    return arms_;
+  }
+
+  auto GetHandlers() const -> const std::vector<CommandHandler>& {
+    return handlers_;
+  }
+
+  auto VisitChildren(ExprVisitor* vis) -> VisitResult override {
+    if (GetChildAt(0) && !GetChildAt(0)->Accept(vis))
+      return false;
+
+    if (GetChildAt(1) && !GetChildAt(1)->Accept(vis))
+      return false;
+
+    for (const auto& arm : arms_) {
+      if (arm.body && !arm.body->Accept(vis))
+        return false;
+    }
+
+    for (const auto& h : handlers_) {
+      for (const auto& arm : h.arms) {
+        if (arm.body && !arm.body->Accept(vis))
+          return false;
+      }
+    }
+
+    return true;
+  }
+
+  auto VisitChildren(const std::function<VisitResult(Expr*)> vis) -> VisitResult override {
+    if (GetChildAt(0) && !vis(GetChildAt(0)))
+      return false;
+
+    if (GetChildAt(1) && !vis(GetChildAt(1)))
+      return false;
+
+    for (const auto& arm : arms_) {
+      if (arm.body && !vis(arm.body))
+        return false;
+    }
+
+    for (const auto& h : handlers_) {
+      for (const auto& arm : h.arms) {
+        if (arm.body && !vis(arm.body))
+          return false;
+      }
+    }
+
+    return true;
+  }
+
+  HAS_NAMED_INPUT(Handler, 0);  // Used when !is_inline_ (e.g., `cancel-on(Reset)`)
+  HAS_NAMED_INPUT(Body, 1);     // SeqExpr
+  DECLARE_EXPR_TYPE(With);
+
+ public:
+  static inline auto New(bool is_inline, std::string handled_cmd, std::vector<Arm> arms, Expr* handler, Expr* body,
+                         const std::vector<CommandHandler> handlers) -> WithExpr* {
+    return new WithExpr(is_inline, handled_cmd, std::move(arms), handler, body, std::move(handlers));
+  }
+};
+
+class CancelExpr : public Expr {
+ public:
+  CancelExpr() = default;
+  ~CancelExpr() override = default;
+
+  DECLARE_EXPR_TYPE(Cancel);
+
+ public:
+  static inline auto New() -> CancelExpr* {
+    return new CancelExpr();
   }
 };
 

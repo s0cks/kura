@@ -1,0 +1,21 @@
+type Message = OnInput<String>
+
+type State = {
+  message?: String,
+}
+
+fn init(): State => {}
+
+fn update(msg: Message, state: State): State => match msg {
+  OnInput(message) => { state | message: message },
+  _ => state,
+}
+
+fn view(state: State): Node => 
+  #input(
+    size: 24px,
+    grow: 1,
+    placeholder: "Input value...",
+    on-input: &state.message,
+    state.message,
+  )

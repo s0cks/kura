@@ -25,6 +25,134 @@ static inline auto LookupBuiltinCastTarget(std::string_view name, kura::TypeId* 
 }  // namespace
 
 namespace kura {
+auto EffectVisitor::VisitPerform(expr::PerformExpr* expr) -> VisitResult {
+  ValueList args{};
+  if (!EvalList(expr->GetArgs(), &args))
+    return false;
+
+  if (!expr->IsCo()) {
+    ReturnDefinition(PerformInstr::New(expr->GetCmdName(), expr->GetOpName(), expr->IsExtern(), std::move(args)));
+    return true;
+  }
+
+  const uint32_t step = owner_->NextSuspendStep();
+  const auto resume_target = owner_->NewTarget("co.resume." + std::to_string(step));
+  owner_->Terminate(
+      SuspendInstr::New(expr->GetCmdName(), expr->GetOpName(), expr->IsExtern(), std::move(args), resume_target, step));
+  owner_->Enter(resume_target);
+  ReturnDefinition(ResumeValueInstr::New(step));
+  return true;
+}
+
+auto EffectVisitor::VisitResume(expr::ResumeExpr* expr) -> VisitResult {
+  const auto val = Eval(expr->GetValue());
+  if (!val)
+    return false;
+
+  if (owner_->in_tail_resumptive_arm_) {
+    ReturnValue(val);
+    return true;
+  }
+
+  ReturnDefinition(ResumeInstr::New(val));
+  return true;
+}
+
+auto FlowGraphBuilder::BuildArm(Context* ctx, const expr::WithExpr::Arm& arm,
+                                const std::vector<LocalVariable*>& captures) -> FlowGraph* {
+  const auto name = "handler." + arm.op_name + "." + std::to_string(ctx->lambda_count++);
+  FlowGraphBuilder builder(ctx, name, nullptr);
+  builder.graph_->is_lambda_ = true;
+  builder.in_tail_resumptive_arm_ = arm.is_tail_resumptive;
+  builder.AddParameters(arm.params, captures);
+  if (!builder.BuildBody(arm.body))
+    return nullptr;
+
+  const auto graph = builder.Finish();
+  ctx->graph->Add(graph);
+  return ctx->errors.empty() ? graph : nullptr;
+}
+
+auto CollectCapturesForArm(const expr::WithExpr::Arm& arm) -> std::vector<LocalVariable*> {
+  FreeLocals free{};
+  for (auto* param : arm.params)
+    free.defs.insert(param);
+
+  free.Walk(arm.body);
+  std::vector<LocalVariable*> captures{};
+  for (auto* local : free.order) {
+    if (free.defs.contains(local) || FlowGraphBuilder::IsGlobal(local))
+      continue;
+
+    captures.push_back(local);
+  }
+
+  return captures;
+}
+
+auto EffectVisitor::VisitCancel(expr::CancelExpr*) -> VisitResult {
+  owner_->Terminate(CancelInstr::New());
+  return true;
+}
+
+auto EffectVisitor::VisitWith(expr::WithExpr* expr) -> VisitResult {
+  if (!expr->IsInline()) {
+    const auto handler_val = Eval(expr->GetHandler());
+    if (!handler_val)
+      return false;
+
+    Emit(PushHandlerInstr::NewScoped(handler_val));
+    Value* result = nullptr;
+    if (!EvalArm(expr->GetBody(), &result))
+      return false;
+    Emit(PopHandlerInstr::New(false));
+
+    if (WantsValue())
+      ReturnValue(result);
+    return true;
+  }
+
+  const auto& handlers = expr->GetHandlers();
+  for (const auto& h : handlers) {
+    std::vector<PushHandlerInstr::ArmEntry> arm_entries{};
+    for (const auto& arm : h.arms) {
+      const auto captures = CollectCapturesForArm(arm);
+      ValueList cap_vals{};
+      for (auto* local : captures) {
+        const auto defn = owner_->Lookup(local);
+        if (!defn)
+          return Fail("handler arm captures unbound local `" + std::string(local->GetName()->GetData()) + "`");
+        cap_vals.push_back(Value::New(defn));
+      }
+
+      const auto graph = FlowGraphBuilder::BuildArm(owner_->ctx_, arm, captures);
+      if (!graph)
+        return false;
+
+      const auto closure = Bind(NewClosureInstr::New(graph, std::move(cap_vals)));
+      arm_entries.push_back(PushHandlerInstr::ArmEntry{
+          .op_name = arm.op_name,
+          .is_co = arm.is_co,
+          .is_tail_resumptive = arm.is_tail_resumptive,
+          .closure = closure,
+      });
+    }
+
+    Emit(PushHandlerInstr::NewInline(h.cmd_name, std::move(arm_entries)));
+  }
+
+  Value* result = nullptr;
+  if (!EvalArm(expr->GetBody(), &result))
+    return false;
+
+  for (auto it = handlers.rbegin(); it != handlers.rend(); ++it)
+    Emit(PopHandlerInstr::New(true, it->cmd_name));
+
+  if (WantsValue())
+    ReturnValue(result);
+  return true;
+}
+
 auto EffectVisitor::CoerceToBool(Value* val) -> Value* {
   auto* def = val->GetDefinition();
   if (def->IsConstant() && def->AsConstant()->IsConstantBool() ||

@@ -76,6 +76,13 @@ class Analyzer {
   std::vector<std::string>* errors_;
   bool failed_ = false;
 
+  struct CmdOpSig {
+    std::string cmd_name{};
+    std::vector<CompileType*> params{};
+    CompileType* result = nullptr;
+  };
+  std::unordered_map<std::string, CmdOpSig> cmd_ops_{};
+
   std::unordered_map<std::string, expr::TypeDecl*> decls_{};
   std::unordered_set<std::string> resolving_{};
   std::unordered_map<std::string, CompileType*> declared_variants_{};
@@ -572,8 +579,19 @@ class Analyzer {
           continue;
 
         for (Instruction* instr = block; instr != nullptr; instr = instr->GetNext()) {
-          if (const auto closure = instr->AsNewClosure(); closure && !analyzed_closures_.contains(closure))
-            AnalyzeClosure(closure, std::vector<CompileType*>(ClosureArity(closure), CompileType::Any()));
+          if (const auto closure = instr->AsNewClosure(); closure && !analyzed_closures_.contains(closure)) {
+            std::vector<CompileType*> arm_params(ClosureArity(closure), CompileType::Any());
+            const auto& target_name = closure->GetTarget()->GetName();
+            if (target_name.starts_with("handler.")) {
+              const auto second_dot = target_name.find('.', 8);
+              const auto op_name = target_name.substr(8, second_dot - 8);
+              if (const auto it = cmd_ops_.find(op_name);
+                  it != cmd_ops_.end() && it->second.params.size() == arm_params.size())
+                arm_params = it->second.params;
+            }
+
+            AnalyzeClosure(closure, std::move(arm_params));
+          }
         }
       }
     }
@@ -1119,6 +1137,9 @@ class Analyzer {
   }
 
   auto Transfer(Instruction* instr, const std::vector<CompileType*>& params) -> bool {
+    if (instr->IsPushHandler() || instr->IsPopHandler())
+      return false;
+
     auto& ctx = *stack_.back();
 
     if (const auto branch = instr->AsBranch()) {
@@ -1200,6 +1221,59 @@ class Analyzer {
     const auto def = instr->IsDefinition() ? static_cast<Definition*>(instr) : nullptr;
     if (!def)
       return false;
+
+    if (const auto perf = instr->AsPerform()) {
+      const auto it = cmd_ops_.find(perf->GetOpName());
+      if (it == cmd_ops_.end())
+        return Set(def, CompileType::Any());
+
+      const auto& sig = it->second;
+      const auto& args = perf->GetArgs();
+      for (size_t i = 0; i < std::min(args.size(), sig.params.size()); i++) {
+        const auto arg_ty = TypeOf(args[i]);
+        if (CanImplicitlyCast(arg_ty, sig.params[i])) {
+          CoerceIfNeeded(perf, i, arg_ty, sig.params[i]);
+        } else if (!CompileType::IsAssignable(arg_ty, sig.params[i])) {
+          Report(perf, "argument " + std::to_string(i + 1) + " of `" + perf->GetOpName() + "` is " +
+                           arg_ty->ToString() + " but " + sig.params[i]->ToString() + " is expected");
+        }
+      }
+
+      return Set(def, sig.result);
+    }
+
+    if (const auto rv = instr->AsResumeValue()) {
+      for (const auto blk : ctx.graph->GetReversePostorder()) {
+        if (const auto last = FlowGraph::GetTerminator(blk); last && last->IsSuspend()) {
+          const auto* susp = last->AsSuspend();
+          if (susp->GetStep() == rv->GetStep()) {
+            // Also type-check the arguments passed to `SuspendInstr`!
+            const auto it = cmd_ops_.find(susp->GetOpName());
+            if (it != cmd_ops_.end()) {
+              const auto& sig = it->second;
+              const auto& args = susp->GetArgs();
+              for (size_t i = 0; i < std::min(args.size(), sig.params.size()); i++) {
+                const auto arg_ty = TypeOf(args[i]);
+                if (CanImplicitlyCast(arg_ty, sig.params[i])) {
+                  CoerceIfNeeded(const_cast<SuspendInstr*>(susp), i, arg_ty, sig.params[i]);
+                } else if (!CompileType::IsAssignable(arg_ty, sig.params[i])) {
+                  Report(const_cast<SuspendInstr*>(susp), "argument " + std::to_string(i + 1) + " of `" +
+                                                              susp->GetOpName() + "` is " + arg_ty->ToString() +
+                                                              " but " + sig.params[i]->ToString() + " is expected");
+                }
+              }
+              return Set(def, sig.result);
+            }
+          }
+        }
+      }
+      return Set(def, CompileType::Any());
+    }
+
+    if (const auto res = instr->AsResume()) {
+      TypeOf(res->GetValue());
+      return Set(def, CompileType::Any());
+    }
 
     if (const auto t = instr->AsNewTuple()) {
       std::vector<CompileType*> elements{};
@@ -1573,6 +1647,44 @@ class Analyzer {
       const auto type = Resolve(decl->GetDefinition(), {}, "type " + decl->GetName());
       resolving_.erase(decl->GetName());
       CollectVariants(type);
+    }
+
+    const auto register_cmd_ops = [&](const expr::CommandSpec& cmd) {
+      Params cmd_params{};
+      for (const auto& tp : cmd.type_params)
+        cmd_params[tp] = CompileType::Any();
+
+      for (const auto& [op_name, op] : cmd.ops) {
+        CmdOpSig sig{
+            .cmd_name = cmd.name,
+            .result = Resolve(op.result_type, cmd_params, "cmd " + cmd.name + "." + op_name),
+        };
+        for (expr::TypeExpr* param_te : op.param_types)
+          sig.params.push_back(Resolve(param_te, cmd_params, "cmd " + cmd.name + "." + op_name));
+        cmd_ops_[op_name] = std::move(sig);
+      }
+    };
+
+    for (const auto& cmd : BuiltinCommandSpecs())
+      register_cmd_ops(cmd);
+    for (const auto& cmd : module_->commands)
+      register_cmd_ops(cmd);
+
+    for (const auto& cmd : module_->commands) {
+      Params cmd_params{};
+      for (const auto& tp : cmd.type_params)
+        cmd_params[tp] = CompileType::Any();
+
+      for (const auto& [op_name, op] : cmd.ops) {
+        CmdOpSig sig{
+            .cmd_name = cmd.name,
+            .result = Resolve(op.result_type, cmd_params, "cmd " + cmd.name + "." + op_name),
+        };
+        for (expr::TypeExpr* param_te : op.param_types)
+          sig.params.push_back(Resolve(param_te, cmd_params, "cmd " + cmd.name + "." + op_name));
+
+        cmd_ops_[op_name] = std::move(sig);
+      }
     }
 
     if (const auto init = graphs_->GetInit()) {

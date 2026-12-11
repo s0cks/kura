@@ -35,7 +35,11 @@ class Walker {
     std::optional<Path> found{};
     for (const auto block : graph->GetReversePostorder()) {
       for (auto instr = block->GetNext(); instr && !found; instr = instr->GetNext()) {
-        if (const auto load = instr->AsLoadFunction()) {
+        if (const auto perf = instr->AsPerform()) {
+          found = Path{NameOf(graph), perf->GetCmdName() + "." + perf->GetOpName()};
+        } else if (const auto susp = instr->AsSuspend()) {
+          found = Path{NameOf(graph), susp->GetCmdName() + "." + susp->GetOpName()};
+        } else if (const auto load = instr->AsLoadFunction()) {
           const auto function = load->GetFunction();
           if (function->IsExtern()) {
             if (!function->GetCSignature()->pure)

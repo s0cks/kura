@@ -101,6 +101,8 @@ COMMAND_FN(test) {
   const auto tree = kura::syntax::ParseText(opts.filename, *contents);
   if (!tree || !tree->IsValid()) {
     std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";
+    if (tree)
+      syntax::Render(std::cerr, tree->GetSource(), tree->GetDiagnostics());
     return EXIT_FAILURE;
   }
 

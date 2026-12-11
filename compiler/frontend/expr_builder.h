@@ -12,6 +12,7 @@
 
 #include "c_import.h"
 #include "c_type.h"
+#include "frontend/builtins.h"
 #include "frontend/c_decl.h"
 #include "frontend/expr.h"
 #include "frontend/syntax/ast.h"
@@ -261,6 +262,21 @@ class ExprBuilder {
   };
 
   std::unordered_map<std::string, FnContractSpec> fn_contracts_{};
+  std::unordered_map<std::string, CommandSpec> commands_{};
+  std::unordered_map<std::string, CommandOpSpec> command_ops_{};
+
+  struct EffectScope {
+    bool is_co = false;
+    bool in_defer = false;
+    bool has_explicit_uses = false;
+    std::unordered_set<std::string> allowed_cmds{};   // From `uses Timer, AssetLoader`
+    std::unordered_set<std::string> observed_cmds{};  // Collected during Build()
+  };
+  std::vector<EffectScope> effect_scopes_{};
+  std::unordered_map<std::string, std::unordered_set<std::string>> fn_used_cmds_{};
+  std::unordered_map<std::string, std::vector<WithExpr::CommandHandler>> handlers_{};
+  bool in_with_arm_ = false;
+  bool saw_resume_in_arm_ = false;
 
   module::Module* graph_module_ = nullptr;
   ModuleBuildContext* context_ = nullptr;
@@ -299,8 +315,17 @@ class ExprBuilder {
   LocalVariable* narrowed_local_ = nullptr;
   std::function<Expr*()> narrowed_again_{};
 
+  auto BuildGiven(const syntax::GivenExpr* ctx) -> Expr*;
+  auto BuildResume(const syntax::Call* ctx, ExprList args) -> ResumeExpr*;
+  void BuildCmdDecl(const syntax::CmdDecl* decl);
   auto BuildBenchmarkBuiltin(const syntax::Node* where, const std::string& name, ExprList args) -> Expr*;
   auto ResolveBuiltin(const Span& where, const std::string& name) -> Expr*;
+
+  auto IsCommandTypeNode(const syntax::Node* type_node) const -> bool;
+  auto BuildCommandHandlerFromRecord(const syntax::Node* where, const std::string& qcmd, const syntax::RecordLit* rec)
+      -> WithExpr::CommandHandler;
+  auto EvalComptimeHandler(const syntax::Node* expr_node, const syntax::Node* expected_type,
+                           const syntax::Node* inline_record = nullptr) -> std::vector<WithExpr::CommandHandler>;
 
   auto BuildImplies(const syntax::Binary* binary) -> Expr*;
   auto BuildContractCheck(const syntax::ContractClause* clause, bool is_ensures, const std::string& result_local = {})
@@ -368,7 +393,7 @@ class ExprBuilder {
   // The properties the rules in force give the View, for the root of `view`'s body: the innermost, latest wins.
   auto ViewRuleProperties() -> NodeExpr::PropertyList;
   auto BuildBinding(const syntax::Binding* binding) -> StoreLocalExpr*;
-  auto BuildDirectives(const std::vector<syntax::Node*>& directives) -> DirectiveList;
+  auto BuildDirectives(const std::vector<syntax::Directive*>& directives) -> DirectiveList;
   auto BuildType(const syntax::Node* node) -> TypeExpr*;
   auto BuildTypeDecl(const syntax::TypeDecl* decl) -> TypeDecl*;
   auto BuildUseDecl(const syntax::UseDecl* decl) -> UseDecl*;
@@ -466,7 +491,12 @@ class ExprBuilder {
  public:
   ExprBuilder(ModuleBuilder* owner, const syntax::SyntaxTree& tree) :
     owner_(owner),
-    tree_(tree) {}
+    tree_(tree) {
+    for (const auto& s : BuiltinCommandSpecs()) {
+      commands_.insert({s.name, s});
+      command_ops_.insert_range(s.ops);
+    }
+  }
   ~ExprBuilder() = default;
 
   auto GetOwner() const -> ModuleBuilder* {

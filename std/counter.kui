@@ -1,4 +1,3 @@
-
 // A counter: a number and the two buttons that change it.
 //
 // This is the smallest module that follows the UI contract, so it can be
@@ -19,7 +18,8 @@ fn update(msg: Message, state: State): State => match msg {
   Increment => { state | value += 1 },
 }
 
-fn view(state: State): Node => #block(direction: "row") {
+fn view(state: State): Node => 
+  #block(direction: "row") {
     #button(on-click: Decrement) {
       #text("-")
     }

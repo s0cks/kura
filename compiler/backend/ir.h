@@ -33,6 +33,15 @@ namespace kura {
   V(LoadIndex)                  \
   V(SeqAppend)                  \
   V(SliceTuple)                 \
+  V(Perform)                    \
+  V(Suspend)                    \
+  V(Cancel)                     \
+  V(PushHandler)                \
+  V(PopHandler)                 \
+  V(Resume)                     \
+  V(ResumeValue)                \
+  V(StoreFrame)                 \
+  V(LoadFrame)                  \
   V(StoreProperty)              \
   V(LoadProperty)               \
   V(LoadPropertySafely)         \
@@ -2159,6 +2168,331 @@ class DeferInstr : public TemplateInstruction<1> {
  public:
   static inline auto New(Value* result) -> DeferInstr* {
     return new DeferInstr(result);
+  }
+};
+
+class PerformInstr : public Definition {
+ private:
+  std::string cmd_name_{};
+  std::string op_name_{};
+  bool is_extern_ = false;
+
+ public:
+  PerformInstr(const std::string cmd_name, const std::string op_name, bool is_extern, const ValueList args) :
+    Definition(),
+    cmd_name_(std::move(cmd_name)),
+    op_name_(std::move(op_name)),
+    is_extern_(is_extern),
+    args_(std::move(args)) {}
+  ~PerformInstr() override = default;
+
+  auto GetCmdName() const -> const std::string& {
+    return cmd_name_;
+  }
+
+  void SetCmdName(const std::string rhs) {
+    cmd_name_ = std::move(rhs);
+  }
+
+  auto GetOpName() const -> const std::string& {
+    return op_name_;
+  }
+
+  void SetOpName(const std::string rhs) {
+    op_name_ = std::move(rhs);
+  }
+
+  auto IsExtern() const -> bool {
+    return is_extern_;
+  }
+
+  void SetExtern(const bool rhs) {
+    is_extern_ = rhs;
+  }
+
+  auto GetNumberOfInputs() const -> uint64_t override {
+    return GetNumberOfArgs();
+  }
+
+  auto GetInputAt(const uint64_t idx) const -> Value* override {
+    return GetArgAt(idx);
+  }
+
+  void SetInputAt(const uint64_t idx, Value* rhs) override {
+    return SetArgAt(idx, rhs);
+  }
+
+  HAS_VALUE_LIST(Arg, args_);
+  DECLARE_INSTRUCTION_TYPE(Perform);
+
+ public:
+  static inline auto New(const std::string cmd_name, const std::string op_name, bool is_extern, const ValueList args)
+      -> PerformInstr* {
+    return new PerformInstr(std::move(cmd_name), std::move(op_name), is_extern, std::move(args));
+  }
+};
+
+class CancelInstr : public Instruction {
+ public:
+  CancelInstr() = default;
+  ~CancelInstr() override = default;
+
+  DECLARE_INSTRUCTION_TYPE(Cancel);
+
+ public:
+  static inline auto New() -> CancelInstr* {
+    return new CancelInstr();
+  }
+};
+
+class SuspendInstr : public Instruction {
+ private:
+  std::string cmd_name_{};
+  std::string op_name_{};
+  bool is_extern_ = false;
+  TargetEntryInstr* target_;
+  uint32_t step_;
+
+ public:
+  SuspendInstr(const std::string cmd_name, const std::string op_name, bool is_extern, const ValueList args,
+               TargetEntryInstr* target, const uint32_t step) :
+    Instruction(),
+    cmd_name_(std::move(cmd_name)),
+    op_name_(std::move(op_name)),
+    is_extern_(is_extern),
+    args_(std::move(args)),
+    target_(target),
+    step_(step) {}
+  ~SuspendInstr() override = default;
+
+  auto GetCmdName() const -> const std::string& {
+    return cmd_name_;
+  }
+
+  void SetCmdName(const std::string rhs) {
+    cmd_name_ = std::move(rhs);
+  }
+
+  auto GetOpName() const -> const std::string& {
+    return op_name_;
+  }
+
+  void SetOpName(const std::string rhs) {
+    op_name_ = std::move(rhs);
+  }
+
+  auto IsExtern() const -> bool {
+    return is_extern_;
+  }
+
+  void SetExtern(const bool rhs) {
+    is_extern_ = rhs;
+  }
+
+  auto GetTarget() const -> TargetEntryInstr* {
+    return target_;
+  }
+
+  void SetTarget(TargetEntryInstr* rhs) {
+    target_ = rhs;
+  }
+
+  auto GetStep() const -> uint32_t {
+    return step_;
+  }
+
+  void SetStep(const uint32_t rhs) {
+    step_ = rhs;
+  }
+
+  auto GetNumberOfInputs() const -> uint64_t override {
+    return GetNumberOfArgs();
+  }
+
+  auto GetInputAt(const uint64_t idx) const -> Value* override {
+    return GetArgAt(idx);
+  }
+
+  void SetInputAt(const uint64_t idx, Value* rhs) override {
+    return SetArgAt(idx, rhs);
+  }
+
+  HAS_VALUE_LIST(Arg, args_);
+  DECLARE_INSTRUCTION_TYPE(Suspend);
+
+ public:
+  static inline auto New(const std::string cmd_name, const std::string op_name, bool is_extern, const ValueList args,
+                         TargetEntryInstr* target, const uint32_t step) -> SuspendInstr* {
+    return new SuspendInstr(std::move(cmd_name), std::move(op_name), is_extern, std::move(args), target, step);
+  }
+};
+
+class ResumeValueInstr : public Definition {
+ private:
+  uint32_t step_;
+
+ public:
+  explicit ResumeValueInstr(const uint32_t step) :
+    Definition(),
+    step_(step) {}
+
+  auto GetStep() const -> uint32_t {
+    return step_;
+  }
+
+  DECLARE_INSTRUCTION_TYPE(ResumeValue);
+
+ public:
+  static inline auto New(const uint32_t step) -> ResumeValueInstr* {
+    return new ResumeValueInstr(step);
+  }
+};
+
+class PushHandlerInstr : public DynamicTemplateInstruction {
+ public:
+  struct ArmEntry {
+    std::string op_name{};
+    bool is_co = false;
+    bool is_tail_resumptive = false;
+    Value* closure = nullptr;  // Points into inputs_
+  };
+
+ private:
+  bool is_inline_ = false;
+  std::string cmd_name_{};
+  std::vector<ArmEntry> arms_{};
+
+ public:
+  PushHandlerInstr(std::string cmd_name, std::vector<ArmEntry> arms) :
+    DynamicTemplateInstruction(),
+    is_inline_(true),
+    cmd_name_(std::move(cmd_name)),
+    arms_(std::move(arms)) {
+    for (const auto& arm : arms_)
+      inputs_.push_back(arm.closure);
+  }
+  explicit PushHandlerInstr(Value* handler_val) :
+    DynamicTemplateInstruction(),
+    is_inline_(false) {
+    inputs_.push_back(handler_val);
+  }
+  ~PushHandlerInstr() override = default;
+
+  auto IsInline() const -> bool {
+    return is_inline_;
+  }
+
+  auto GetCmdName() const -> const std::string& {
+    return cmd_name_;
+  }
+
+  auto GetArms() const -> const std::vector<ArmEntry>& {
+    return arms_;
+  }
+
+  auto GetHandlerValue() const -> Value* {
+    return GetInputAt(0);
+  }
+
+  HAS_INPUT_LIST;
+  DECLARE_INSTRUCTION_TYPE(PushHandler);
+
+ public:
+  static inline auto NewInline(std::string cmd_name, std::vector<ArmEntry> arms) -> PushHandlerInstr* {
+    return new PushHandlerInstr(std::move(cmd_name), std::move(arms));
+  }
+
+  static inline auto NewScoped(Value* handler_val) -> PushHandlerInstr* {
+    return new PushHandlerInstr(handler_val);
+  }
+};
+
+class PopHandlerInstr : public Instruction {
+ private:
+  bool is_inline_ = false;
+  std::string cmd_name_{};
+
+ public:
+  PopHandlerInstr(bool is_inline, std::string cmd_name) :
+    is_inline_(is_inline),
+    cmd_name_(std::move(cmd_name)) {}
+  ~PopHandlerInstr() override = default;
+
+  auto IsInline() const -> bool {
+    return is_inline_;
+  }
+
+  auto GetCmdName() const -> const std::string& {
+    return cmd_name_;
+  }
+
+  DECLARE_INSTRUCTION_TYPE(PopHandler);
+
+ public:
+  static inline auto New(bool is_inline, std::string cmd_name = {}) -> PopHandlerInstr* {
+    return new PopHandlerInstr(is_inline, std::move(cmd_name));
+  }
+};
+
+class ResumeInstr : public TemplateDefinition<1> {
+ public:
+  explicit ResumeInstr(Value* value) {
+    SetValue(value);
+  }
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_INSTRUCTION_TYPE(Resume);
+
+ public:
+  static inline auto New(Value* value) -> ResumeInstr* {
+    return new ResumeInstr(value);
+  }
+};
+
+using FrameSlot = uint32_t;
+
+class StoreFrameInstr : public TemplateInstruction<1> {
+ private:
+  FrameSlot slot_;
+
+ public:
+  StoreFrameInstr(const FrameSlot slot, Value* val) :
+    slot_(slot) {
+    SetValue(val);
+  }
+  ~StoreFrameInstr() override = default;
+
+  auto GetSlot() const -> FrameSlot {
+    return slot_;
+  }
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_INSTRUCTION_TYPE(StoreFrame);
+
+ public:
+  static inline auto New(const FrameSlot slot, Value* value) -> StoreFrameInstr* {
+    return new StoreFrameInstr(slot, value);
+  }
+};
+
+class LoadFrameInstr : public Definition {
+ private:
+  FrameSlot slot_;
+
+ public:
+  explicit LoadFrameInstr(const FrameSlot slot) :
+    slot_(slot) {}
+  ~LoadFrameInstr() override = default;
+
+  auto GetSlot() const -> FrameSlot {
+    return slot_;
+  }
+
+  DECLARE_INSTRUCTION_TYPE(LoadFrame);
+
+ public:
+  static inline auto New(const FrameSlot slot) -> LoadFrameInstr* {
+    return new LoadFrameInstr(slot);
   }
 };
 
