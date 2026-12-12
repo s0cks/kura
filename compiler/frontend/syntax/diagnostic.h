@@ -187,6 +187,14 @@ class DiagnosticList {
     return diagnostics_.clear();
   }
 
+  void Append(const std::vector<Diagnostic>& rhs) {
+    diagnostics_.append_range(rhs);
+  }
+
+  inline void Append(const DiagnosticList& rhs) {
+    return Append(rhs.diagnostics_);
+  }
+
   template <typename Predicate>
   void RemoveIf(Predicate&& fn) {
     diagnostics_.erase(std::remove_if(diagnostics_.begin(), diagnostics_.end(), std::forward<Predicate>(fn)),

@@ -1,14 +1,24 @@
+use "unistd.h"
+
 extern cmd Timer {
   sleep: co (Float) => None,
+  now: () => Float,
 }
 
-type ModifyStateFn = (S) => S
+extern cmd Random {
+  next-int: (Int, Int) => Int,
+  next-float: () => Float,
+}
 
 extern cmd State<S> {
   get: () => S,
-  modify: (ModifyStateFn): S,
+  set: (S) => None,
 }
 
-extern cmd Host {
-  dispatch: (Any) => None,
+let c-timer: Timer = {
+  now: () => 0.0,
+  sleep: co(time: Float) => {
+    unistd.sleep(Int(time))
+    resume(None)
+  },
 }

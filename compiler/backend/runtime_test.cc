@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "cli/charts.h"
+#include "cli/cli.h"
 #include "frontend/syntax/source.h"
 #include "heap/objects.h"
 #include "runtime/binary_op.h"
@@ -534,7 +535,7 @@ uint64_t kura_rt_test_suite_end() {
     std::cout << rang::style::bold << rang::fg::green << rhs << rang::style::reset << rang::fg::reset;
   };
 
-  static const auto separator = [&indent](const int length = 50) {
+  static const auto separator = [&indent](const int length = kura::cli::GetTerminalWidth()) {
     std::cout << rang::style::dim << rang::fg::gray;
     for (auto idx = 0; idx < length; idx++)
       std::cout << "─";
@@ -547,8 +548,8 @@ uint64_t kura_rt_test_suite_end() {
       red("all tests failed");
     } else {
       red(std::format("{} failed", suite_.num_failed));
+      std::cout << "; ";
     }
-    std::cout << "; ";
   }
 
   if (suite_.skipped > 0) {
@@ -556,8 +557,8 @@ uint64_t kura_rt_test_suite_end() {
       gray("all tests skipped");
     } else {
       gray(std::format("{} skipped", suite_.skipped));
+      std::cout << "; ";
     }
-    std::cout << "; ";
   }
 
   if (suite_.passed > 0) {
@@ -566,21 +567,19 @@ uint64_t kura_rt_test_suite_end() {
     } else {
       green(std::format("{} passed", suite_.passed));
     }
-    std::cout << "\n";
   }
+  std::cout << "\n";
 
-  std::cout << indent;
   separator();
   std::cout << "\n";
 
   std::cout << indent;
   spectrum::Chart chart{suite_.num_failed, suite_.skipped, suite_.passed};
-  chart.Render(std::cout) << "\n\n";
+  chart.Render(std::cout, {.padding = 2}) << "\n\n";
 
   top5::Chart times{suite_.times};
-  times.Render(std::cout, {.indent = 2, .units = "us"}) << "\n";
+  times.Render(std::cout, {.padding = 2, .units = "us"}) << "\n";
 
-  std::cout << indent;
   separator();
   std::cout << "\n";
 

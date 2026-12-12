@@ -1,27 +1,57 @@
+use "std/coro.kui"
+
 cmd CounterCmd {
   step-size: () => Int,
   fetch-bonus: co (Int) => Int,
+  get-delay: () => Float,
 }
 
 co fn compute-score(start: Int): Int
-  uses CounterCmd, Timer
+  uses CounterCmd, coro.Timer
 => {
   let step = step-size()
-  sleep(10.0)
-  let bonus = fetch-bonus(start + step)
-  start + step + bonus
+  sleep(get-delay())
+  start + step + fetch-bonus(start + step)
 }
 
-test "coroutine commands" {
-  let fast-timer: Timer = {
-    sleep: co (ms: Int) => None
+test "compute-score 1s" {
+  let counter: CounterCmd = {
+    step-size: () => 5,
+
+    get-delay: () => 1.0,
+    
+    fetch-bonus: co(base: Int) => base * 2, // always implicit resume, use cancel() to abort
   }
 
-  given CounterCmd & fast-timer {
+  given counter & coro.c-timer
+
+  assert(compute-score(10) == 45)
+}
+
+test "compute-score 2s" {
+  let counter: CounterCmd = {
     step-size: () => 5,
+
+    get-delay: () => 2.0,
     
-    fetch-bonus: co (base: Int) => base * 2 // always implicit resume, use cancel() to abort
+    fetch-bonus: co(base: Int) => base * 2, // always implicit resume, use cancel() to abort
   }
+
+  given counter & coro.c-timer
+
+  assert(compute-score(10) == 45)
+}
+
+test "compute-score 5s" {
+  let counter: CounterCmd = {
+    step-size: () => 5,
+
+    get-delay: () => 5.0,
+    
+    fetch-bonus: co(base: Int) => base * 2, // always implicit resume, use cancel() to abort
+  }
+
+  given counter & coro.c-timer
 
   assert(compute-score(10) == 45)
 }

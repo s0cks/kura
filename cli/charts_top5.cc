@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "cli/charts.h"
+#include "cli/cli.h"
 
 namespace kura::cli::charts {
 namespace detail {
@@ -49,7 +50,8 @@ inline void write_fractional_bar(std::ostream& os, uint64_t value, uint64_t max_
 
 namespace top5 {
 auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
-  std::string indent(opts.indent, ' ');
+  std::string padding(opts.padding, ' ');
+  os << padding;
   if (entries.empty()) {
     os << rang::style::dim << "(no data)\n" << rang::style::reset;
     return os;
@@ -75,18 +77,32 @@ auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
   const uint64_t max_val = entries[indices[0]].second;
 
   // Align vertical axis to the longest label among the top K rows
+  size_t max_postfix_len = 1;
   size_t max_label_len = 1;
-  for (size_t rank = 0; rank < k; ++rank)
-    max_label_len = std::max(max_label_len, entries[indices[rank]].first.size());
-
-  const auto prev_flags = os.flags();
-  const auto prev_prec = os.precision();
-
   for (size_t rank = 0; rank < k; ++rank) {
     const auto& entry = entries[indices[rank]];
     const double pct = (total > 0) ? (static_cast<double>(entry.second) / static_cast<double>(total)) * 100.0 : 0.0;
 
-    os << indent;
+    max_label_len = std::max(max_label_len, entry.first.size());
+
+    std::stringstream ss{};
+    ss << entry.second;
+    if (!opts.units.empty())
+      ss << opts.units;
+    ss << " (" << std::fixed << std::setprecision(1) << pct << "%)";
+    max_postfix_len = std::max(max_postfix_len, ss.str().size());
+  }
+
+  const auto prev_flags = os.flags();
+  const auto prev_prec = os.precision();
+
+  const size_t max_len = GetTerminalWidth() - 5 - max_label_len - max_postfix_len - (opts.padding * 2);
+  for (size_t rank = 0; rank < k; ++rank) {
+    const auto& entry = entries[indices[rank]];
+    const double pct = (total > 0) ? (static_cast<double>(entry.second) / static_cast<double>(total)) * 100.0 : 0.0;
+
+    if (rank > 0)
+      os << padding;
     os << std::left << std::setw(static_cast<int>(max_label_len)) << entry.first << ' ' << rang::style::dim
        << (opts.use_utf8 ? "│" : "|") << rang::style::reset << ' ';
 
@@ -96,7 +112,7 @@ auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
       os << rang::fgB::magenta;
     }
 
-    detail::write_fractional_bar(os, entry.second, max_val, opts.width, opts.use_utf8);
+    detail::write_fractional_bar(os, entry.second, max_val, max_len, opts.use_utf8);
     os << rang::style::reset;
 
     if (entry.second > 0 && max_val > 0)

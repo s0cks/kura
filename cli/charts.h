@@ -5,10 +5,12 @@
 #include <ostream>
 #include <vector>
 
+#include "cli/cli.h"
+
 namespace kura::cli::charts {
 namespace spectrum {
 struct RenderOpts {
-  int width = 50;
+  size_t padding = 0;
   bool use_utf8 = true;
 };
 
@@ -23,9 +25,8 @@ struct Chart {
 
 namespace top5 {
 struct RenderOpts {
-  int width = 50;
+  size_t padding = 0;
   bool use_utf8 = true;
-  int indent = 0;
   std::string_view units{};
 };
 

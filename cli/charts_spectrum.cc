@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "charts.h"
+#include "cli/cli.h"
 
 namespace kura::cli::charts {
 namespace {
@@ -77,18 +78,21 @@ inline void WriteBlocks(std::ostream& os, int count, std::string_view glyph) {
 
 namespace spectrum {
 auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
+  const std::string padding(opts.padding, ' ');
+  os << padding;
   const std::string_view block = opts.use_utf8 ? "█" : "#";
   const std::string_view empty = opts.use_utf8 ? "░" : "-";
 
+  const size_t max_width = GetTerminalWidth() - 3 - (opts.padding * 2);
   const uint64_t total = num_failed + num_skipped + num_passed;
   if (total == 0) {
     os << rang::fg::gray;
-    WriteBlocks(os, opts.width, empty);
+    WriteBlocks(os, max_width, empty);
     os << rang::style::reset << "  0 total\n";
     return os;
   }
 
-  const auto [w_failed, w_skipped, w_passed] = ComputeSegmentWidths({num_failed, num_skipped, num_passed}, opts.width);
+  const auto [w_failed, w_skipped, w_passed] = ComputeSegmentWidths({num_failed, num_skipped, num_passed}, max_width);
 
   if (w_failed > 0) {
     os << rang::fg::red;

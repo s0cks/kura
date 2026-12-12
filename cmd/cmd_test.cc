@@ -32,8 +32,11 @@
 #include "cmd/cmd.h"
 #include "common.h"
 #include "compiler/frontend/doc/doctest_builder.h"
+#include "compiler/frontend/module/module.h"
 #include "formatter/formatter.h"
+#include "frontend/expr_builder.h"
 #include "frontend/parser.h"
+#include "frontend/syntax/diagnostic.h"
 #include "frontend/syntax/parser.h"
 #include "frontend/syntax/source.h"
 #include "heap/heap.h"
@@ -74,7 +77,6 @@ COMMAND_ARGS(test) {
 
 COMMAND_FN(test) {
   LocalScope* scope = LocalScope::New();
-  Module* m = nullptr;
   Parser parser(scope);
 
 #ifdef KURA_DEBUG
@@ -90,26 +92,46 @@ COMMAND_FN(test) {
     const auto host_tree = syntax::ParseText(opts.filename, *contents);
     if (!host_tree || !host_tree->IsValid()) {
       std::cerr << "parse error in `" << opts.filename << "`\n";
+      if (host_tree)
+        syntax::Render(std::cerr, host_tree->GetSource(), host_tree->GetDiagnostics());
       return EXIT_FAILURE;
     }
 
     synth = BuildSynthesizedDocTests(*host_tree, opts.filter);
-    contents->append("\n");
-    contents->append(synth.source);
+    if (!synth.source.empty()) {
+      contents->append("\n");
+      contents->append(synth.source);
+    }
   }
 
-  const auto tree = kura::syntax::ParseText(opts.filename, *contents);
-  if (!tree || !tree->IsValid()) {
-    std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";
-    if (tree)
-      syntax::Render(std::cerr, tree->GetSource(), tree->GetDiagnostics());
+  module::DiskFileSystem fs{};
+  module::Graph graph(fs);
+  auto* root_mod = graph.LoadText(opts.filename, *contents);
+  if (!root_mod) {
+    std::cerr << "failed to load `" << opts.filename << "`\n";
     return EXIT_FAILURE;
   }
 
-  const auto parse_res = parser.ParseModuleFromTree(*tree, &m, /*is_test=*/true, /*is_bench=*/false);
-  if (!parse_res) {
-    std::cerr << "parse error: " << parse_res;
+  if (root_mod->HasErrors()) {
+    const auto& tree = root_mod->GetTree();
+
+    syntax::DiagnosticList diagnostics{};
+    if (!tree.GetDiagnostics().empty())
+      diagnostics.Append(tree.GetDiagnostics());
+
+    if (!root_mod->GetDiagnostics().empty())
+      diagnostics.Append(root_mod->GetDiagnostics());
+
+    syntax::Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
     return EXIT_FAILURE;
+  }
+
+  Module* m = nullptr;
+  try {
+    expr::ModuleBuilder builder(scope, true, false);
+    m = builder.Build(*root_mod);
+  } catch (const expr::BuildError& exc) {
+    throw CommandError(exc.what());
   }
 
   std::unique_ptr<llvm::LLVMContext> ctx{};
@@ -122,7 +144,7 @@ COMMAND_FN(test) {
   std::cout << "compilation finished in " << comp_dur.count() << "ms\n";
 #endif  // KURA_DEBUG
 
-  kura_rt_set_source(&tree->GetSource());
+  kura_rt_set_source(&root_mod->GetTree().GetSource());
 
   uint64_t failed = 0;
   std::string error{};

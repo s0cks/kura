@@ -38,6 +38,7 @@
 #include "compiler/backend/flow_graph_builder.h"
 #include "compiler/backend/runtime_abi.h"
 #include "compiler/frontend/doc/doctest_builder.h"
+#include "compiler/frontend/module/module.h"
 #include "compiler/frontend/syntax/parser.h"
 #include "formatter/formatter.h"
 #include "frontend/parser.h"
@@ -47,7 +48,6 @@
 #include "info/build_info.h"
 #include "kura.h"
 #include "linter/linter.h"
-#include "module.h"
 #include "util/editorconfig_wrapper.h"
 #include "util/pretty_stream.h"
 

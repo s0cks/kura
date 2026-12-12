@@ -190,6 +190,20 @@ auto ExprBuilder::EvalComptimeWitness(const syntax::Node* expr_node, const synta
       return it->second;
   }
 
+  // Module-qualified witness (`coro.UserEq`)
+  if (const auto* member = expr_node->As<syntax::Member>()) {
+    const auto* head = member->object ? member->object->As<syntax::VarRef>() : nullptr;
+    if (head != nullptr) {
+      const auto mod_it = module_aliases_.find(head->name.text);
+      if (mod_it != module_aliases_.end()) {
+        const auto w_it = mod_it->second->witnesses.find(member->member.text);
+        if (w_it != mod_it->second->witnesses.end())
+          return w_it->second;
+        Error(expr_node, "module '" + head->name.text + "' has no witness named '" + member->member.text + "'");
+      }
+    }
+  }
+
   // 2. Witness intersection (`UserEq & UserHash`)
   if (const auto* bin = expr_node->As<syntax::Binary>(); bin && bin->op == syntax::Binary::kIntersect) {
     Witness lhs = EvalComptimeWitness(bin->lhs, nullptr, hint_name + ".lhs");
@@ -257,6 +271,16 @@ void ExprBuilder::Error(const Node* where, const std::string& message) const {
 
 void ExprBuilder::Unsupported(const Node* where, const std::string& what) const {
   Error(where, what + " is valid v1 syntax but the Expr IR has no node for it yet");
+}
+
+void ExprBuilder::Warn(const Span& where, const std::string& message) const {
+  std::cout << "[WARNING]: ";
+  if (graph_module_) {
+    const auto pos = tree_.GetSource().GetPosition(where.begin);
+    std::cout << graph_module_->GetPath().string() << ":" << (pos.line + 1) << ":" << pos.column << ": ";
+  }
+
+  std::cout << message << std::endl;
 }
 
 // ╭─────────╮
@@ -409,9 +433,12 @@ void ExprBuilder::CollectDeclaredNames() {
       info_->functions.insert(fn->name.text);
     else if (const auto* ext = item->As<syntax::ExternDecl>())
       info_->functions.insert(ext->c_name.GetValue());
-    else if (const auto* binding = item->As<syntax::Binding>(); binding && binding->pattern == nullptr)
-      info_->bindings.insert(binding->name.text);
-    else if (const auto* cmd = item->As<syntax::CmdDecl>())
+    else if (const auto* binding = item->As<syntax::Binding>(); binding && binding->pattern == nullptr) {
+      const bool is_capitalized =
+          !binding->name.text.empty() && std::isupper(static_cast<unsigned char>(binding->name.text.front()));
+      if (!is_capitalized)
+        info_->bindings.insert(binding->name.text);
+    } else if (const auto* cmd = item->As<syntax::CmdDecl>())
       info_->types.insert(cmd->name.text);
   }
 
@@ -490,6 +517,38 @@ void ExprBuilder::ImportModule(const syntax::UseDecl* ctx, const std::string& al
     child.BuildItems();
   }
   module_aliases_[alias] = info.get();
+  for (const auto& [cmd_name, spec] : info->commands) {
+    commands_[info->prefix + cmd_name] = spec;
+    for (const auto& [op_name, op_spec] : spec.ops) {
+      command_ops_[op_name] = op_spec;
+    }
+  }
+}
+
+auto ExprBuilder::ResolveCommandName(const syntax::Node* type_node) const -> std::optional<std::string> {
+  if (!type_node)
+    return std::nullopt;
+
+  if (const auto* named = type_node->As<syntax::NamedType>()) {
+    if (commands_.contains(named->name.text))
+      return named->name.text;
+    const auto qname = Qualify(named->name.text);
+    if (commands_.contains(qname))
+      return qname;
+    return std::nullopt;
+  }
+
+  if (const auto* qual = type_node->As<syntax::QualifiedType>()) {
+    const auto mod_it = module_aliases_.find(qual->qualifier.text);
+    if (mod_it == module_aliases_.end())
+      return std::nullopt;
+    const auto member = qual->member.GetValue();
+    if (mod_it->second->commands.contains(member))
+      return mod_it->second->prefix + member;
+    return std::nullopt;
+  }
+
+  return std::nullopt;
 }
 
 auto ExprBuilder::ResolveModuleMember(const Node* where, const ModuleInfo& info, const std::string& member) -> Expr* {
@@ -937,8 +996,8 @@ auto ExprBuilder::BuildItems() -> void {
       for (const auto* clause : fn->contracts) {
         if (const auto* uses = clause->As<syntax::Uses>()) {
           for (const auto* cmd_node : uses->commands) {
-            if (const auto* named = cmd_node->As<syntax::NamedType>())
-              fn_used_cmds_[qname].insert(Qualify(named->name.text));
+            if (const auto qcmd = ResolveCommandName(cmd_node))
+              fn_used_cmds_[qname].insert(*qcmd);
           }
         }
       }
@@ -1060,11 +1119,10 @@ auto ExprBuilder::BuildItems() -> void {
         if (const auto* uses = clause->As<syntax::Uses>()) {
           fn_eff.has_explicit_uses = true;
           for (const auto* cmd_node : uses->commands) {
-            if (const auto* named = cmd_node->As<syntax::NamedType>()) {
-              const auto qcmd = Qualify(named->name.text);
-              if (!commands_.contains(qcmd) && named->name.text != "State")
-                Error(cmd_node, "unknown command '" + named->name.text + "' in `uses` clause");
-              fn_eff.allowed_cmds.insert(qcmd);
+            if (const auto qcmd = ResolveCommandName(cmd_node)) {
+              fn_eff.allowed_cmds.insert(*qcmd);
+            } else {
+              Error(cmd_node, "unknown command '" + TextOf(cmd_node) + "' in `uses` clause");
             }
           }
         }
@@ -1129,7 +1187,7 @@ auto ExprBuilder::BuildItems() -> void {
     if (completed_eff.has_explicit_uses) {
       for (const auto& cmd : completed_eff.allowed_cmds) {
         if (!completed_eff.observed_cmds.contains(cmd))
-          Error(fn_decl, std::format("command `{}` declared in `uses` is never used", cmd));
+          Warn(fn_decl->span, std::format("command `{}` declared in `uses` is never used", cmd));
       }
     }
 
@@ -1295,8 +1353,19 @@ auto ExprBuilder::BuildItems() -> void {
             .is_co = true,
         });
         fn->SetBody(BuildSeq(test->body));
-        if (!effect_scopes_.back().observed_cmds.empty())
-          Error(test, "commands not discharged by handlers");
+        if (!effect_scopes_.back().observed_cmds.empty()) {
+          std::stringstream ss{};
+          const auto& observed = effect_scopes_.back().observed_cmds;
+          uint64_t remaining = observed.size();
+          for (const auto& cmd : observed) {
+            ss << cmd;
+            if (--remaining > 0)
+              ss << ", ";
+          }
+
+          Warn(test->span, std::format("commands `{}` not discharged by handlers", ss.str()));
+        }
+
         effect_scopes_.pop_back();
         fn->SetDirectives(BuildDirectives(test->directives));
 
@@ -1597,10 +1666,7 @@ auto ExprBuilder::BuildCSignature(const syntax::ExternDecl* ctx, const std::stri
 }
 
 auto ExprBuilder::IsCommandTypeNode(const syntax::Node* type_node) const -> bool {
-  const auto* named = type_node ? type_node->As<syntax::NamedType>() : nullptr;
-  if (!named)
-    return false;
-  return commands_.contains(named->name.text) || commands_.contains(Qualify(named->name.text));
+  return ResolveCommandName(type_node).has_value();
 }
 
 auto ExprBuilder::BuildCommandHandlerFromRecord(const syntax::Node* where, const std::string& qcmd,
@@ -1678,7 +1744,6 @@ auto ExprBuilder::BuildCommandHandlerFromRecord(const syntax::Node* where, const
 
 auto ExprBuilder::EvalComptimeHandler(const syntax::Node* expr_node, const syntax::Node* expected_type,
                                       const syntax::Node* inline_record) -> std::vector<WithExpr::CommandHandler> {
-  // 1. Bare command name (`CounterCmd`), paired with `inline_record`
   if (const auto* variant = expr_node->As<syntax::VariantRef>()) {
     const auto qcmd = commands_.contains(variant->name.text) ? variant->name.text : Qualify(variant->name.text);
     if (!commands_.contains(qcmd))
@@ -1689,7 +1754,19 @@ auto ExprBuilder::EvalComptimeHandler(const syntax::Node* expr_node, const synta
     return {BuildCommandHandlerFromRecord(expr_node, qcmd, rec)};
   }
 
-  // 2. Named handler binding (`fast-timer`)
+  if (const auto* member = expr_node->As<syntax::Member>()) {
+    const auto* head = member->object ? member->object->As<syntax::VarRef>() : nullptr;
+    if (head != nullptr) {
+      const auto mod_it = module_aliases_.find(head->name.text);
+      if (mod_it != module_aliases_.end()) {
+        const auto h_it = mod_it->second->handlers.find(member->member.text);
+        if (h_it != mod_it->second->handlers.end())
+          return h_it->second;
+        Error(expr_node, "module '" + head->name.text + "' has no command handler named '" + member->member.text + "'");
+      }
+    }
+  }
+
   if (const auto* var = expr_node->As<syntax::VarRef>()) {
     const auto it = handlers_.find(var->name.text);
     if (it == handlers_.end())
@@ -1697,7 +1774,6 @@ auto ExprBuilder::EvalComptimeHandler(const syntax::Node* expr_node, const synta
     return it->second;
   }
 
-  // 3. Handler composition (`CounterCmd & fast-timer`)
   if (const auto* bin = expr_node->As<syntax::Binary>(); bin && bin->op == syntax::Binary::kIntersect) {
     auto lhs = EvalComptimeHandler(bin->lhs, nullptr, inline_record);
     auto rhs = EvalComptimeHandler(bin->rhs, nullptr, inline_record);
@@ -1712,13 +1788,10 @@ auto ExprBuilder::EvalComptimeHandler(const syntax::Node* expr_node, const synta
     return lhs;
   }
 
-  // 4. Annotated record literal (`let fast-timer: Timer = { sleep: (ms: Float) => None }`)
+  // 4. Annotated record literal (`let fast-timer: Timer = { ... }` or `let h: coro.CounterCmd = { ... }`)
   if (const auto* rec = expr_node->As<syntax::RecordLit>(); rec && expected_type != nullptr) {
-    if (const auto* named = expected_type->As<syntax::NamedType>()) {
-      const auto qcmd = commands_.contains(named->name.text) ? named->name.text : Qualify(named->name.text);
-      if (commands_.contains(qcmd))
-        return {BuildCommandHandlerFromRecord(expr_node, qcmd, rec)};
-    }
+    if (const auto qcmd = ResolveCommandName(expected_type))
+      return {BuildCommandHandlerFromRecord(expr_node, *qcmd, rec)};
   }
 
   Error(expr_node, "expected a command handler expression");
@@ -1770,6 +1843,8 @@ void ExprBuilder::BuildCmdDecl(const syntax::CmdDecl* decl) {
 
   active_type_params_ = saved_tp;
   module_->commands.push_back(spec);
+  if (!prefix_.empty() && info_ != nullptr)
+    info_->commands[decl->name.text] = spec;
   commands_[qname] = std::move(spec);
 }
 
@@ -3237,7 +3312,10 @@ auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<S
 
     const bool annotated_cmd = binding->annotation != nullptr && IsCommandTypeNode(binding->annotation);
     if (annotated_cmd) {
-      handlers_[binding->name.text] = EvalComptimeHandler(binding->value, binding->annotation);
+      auto built_handlers = EvalComptimeHandler(binding->value, binding->annotation);
+      if (!prefix_.empty() && info_ != nullptr)
+        info_->handlers[binding->name.text] = built_handlers;
+      handlers_[binding->name.text] = std::move(built_handlers);
       return {};
     }
 
@@ -3286,6 +3364,8 @@ auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<S
         }
       }
 
+      if (!prefix_.empty() && info_ != nullptr)
+        info_->witnesses[w.name] = w;
       witnesses_[w.name] = std::move(w);
       return {};
     }

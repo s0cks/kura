@@ -93,6 +93,9 @@ struct ModuleInfo {
   // For each type that is a union (or one variant), the variants a value of it can be, in the names the program
   // gives them: what `inv.Message` stands for in a pattern.
   std::unordered_map<std::string, std::vector<std::string>> type_variants{};
+  std::unordered_map<std::string, std::vector<WithExpr::CommandHandler>> handlers{};
+  std::unordered_map<std::string, CommandSpec> commands{};
+  std::unordered_map<std::string, Witness> witnesses{};
 };
 
 // Shared by the builders of the modules of one program: each module is built once, however many modules
@@ -254,6 +257,7 @@ class ExprBuilder {
   auto GenerateLawSamples(TypeExpr* type, int depth = 0) -> ExprList;
   void EmitLawAssertions(const syntax::LawDecl* law, const std::vector<ExprList>& param_samples, size_t idx,
                          const syntax::Position& pos, Expr* msg, ExprList& out_body);
+  auto ResolveCommandName(const syntax::Node* type_node) const -> std::optional<std::string>;
 
   struct FnContractSpec {
     const syntax::Node* decl = nullptr;
@@ -348,6 +352,8 @@ class ExprBuilder {
 
   [[noreturn]] void Error(const Span& where, const std::string& message) const;
   [[noreturn]] void Error(const syntax::Node* where, const std::string& message) const;
+
+  void Warn(const Span& where, const std::string& message) const;
 
   // An Int (`10`) or a Float (`10.0`).
   auto NumberLiteral(const Span& where, const std::string& text, const bool negate) const -> Object*;
