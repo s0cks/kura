@@ -865,23 +865,57 @@ LOWER_FN(WildcardPattern) {
 }
 
 LOWER_FN(GivenExpr) {
-  // TODO(@s0cks): implement
-  return NewEmpty();
+  Parts parts{};
+  parts.push_back("given ");
+  parts.push_back(Lower(*rhs.handler));
+
+  if (rhs.has_braces) {
+    parts.push_back(Lower(*rhs.body));
+  } else {
+    parts.push_back(NewHardLine());
+    if (const auto* block = rhs.body->As<syntax::Block>()) {
+      for (const auto& expr : block->statements)
+        parts.push_back(Lower(*expr));
+      if (block->result)
+        parts.push_back(Lower(*block->result));
+    } else {
+      parts.push_back(Lower(*rhs.body));
+    }
+  }
+
+  return parts;
 }
 
 LOWER_FN(CmdDecl) {
-  // TODO(@s0cks): implement
-  return NewEmpty();
-}
+  Parts parts{};
+  LowerDirectivesIfExists(parts, rhs);
+  if (rhs.is_extern)
+    parts.push_back("extern ");
+  parts.push_back("cmd ");
+  parts.push_back(rhs.name);
+  parts.push_back(FormatTypeParams(rhs.type_params));
+  parts.push_back(" ");
 
-LOWER_FN(CmdOp) {
-  // TODO(@s0cks): implement
-  return NewEmpty();
+  if (rhs.alias_type) {
+    parts.push_back(Lower(*rhs.alias_type));
+  } else {
+    Parts body{};
+    for (const auto& op : rhs.ops)
+      body.push_back(Lower(*op));
+    parts.push_back(Enclose("{", "}", Punctuate(NewConcat({NewText(","), NewLine()}), body)));
+  }
+
+  return parts;
 }
 
 LOWER_FN(Uses) {
-  // TODO(@s0cks): implement
-  return NewEmpty();
+  Parts parts{};
+  parts.push_back("uses ");
+  Parts commands{};
+  for (const auto& cmd : rhs.commands)
+    commands.push_back(Lower(*cmd));
+  parts.push_back(Punctuate(NewConcat({NewText(","), NewLine()}), commands));
+  return parts;
 }
 
 LOWER_FN(LiteralPattern) {

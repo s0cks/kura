@@ -96,6 +96,11 @@ struct ModuleInfo {
   std::unordered_map<std::string, std::vector<WithExpr::CommandHandler>> handlers{};
   std::unordered_map<std::string, CommandSpec> commands{};
   std::unordered_map<std::string, Witness> witnesses{};
+
+  std::unordered_set<std::string> ghost_functions{};
+  std::unordered_set<std::string> ghost_bindings{};
+  std::unordered_set<std::string> ghost_types{};
+  std::unordered_map<std::string, std::unordered_set<std::string>> ghost_record_fields{};
 };
 
 // Shared by the builders of the modules of one program: each module is built once, however many modules
@@ -222,12 +227,44 @@ class ExprBuilder {
   bool include_benchmarks_ = false;
   bool in_test_ = false;
   bool in_benchmark_ = false;
+  bool in_ghost_ = false;
   bool saw_benchmark_loop_ = false;
   LocalVariable* active_benchmark_state_ = nullptr;
   uint32_t active_benchmark_flags_ = 0;
   uint32_t active_test_flags_ = 0;
   uint32_t num_tests_ = 0;
   uint32_t num_benchmarks_ = 0;
+
+  uint32_t ghost_depth_ = 0;
+  std::unordered_set<std::string> ghost_functions{};
+  std::unordered_set<const LocalVariable*> ghost_locals_{};
+  std::unordered_set<std::string> ghost_types_{};
+  std::unordered_map<std::string, std::unordered_set<std::string>> ghost_record_fields_{};
+
+  auto InGhostContext() const -> bool {
+    return ghost_depth_ > 0;
+  }
+
+  struct GhostScope {
+    uint32_t& depth;
+    bool active;
+
+    GhostScope(uint32_t& d, bool is_active) :
+      depth(d),
+      active(is_active) {
+      if (active)
+        depth++;
+    }
+    GhostScope(GhostScope&&) = delete;
+    GhostScope(const GhostScope&) = delete;
+    ~GhostScope() {
+      if (active)
+        depth--;
+    }
+
+    auto operator=(GhostScope&&) = delete;
+    auto operator=(const GhostScope&) = delete;
+  };
 
   struct PendingLawCheck {
     Span where{};

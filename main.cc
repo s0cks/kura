@@ -99,7 +99,7 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
     opts.is_test = true;
   } else if (program.is_subcommand_used("bench")) {
     opts.is_bench = true;
-  } else if (program.is_subcommand_used("fmt")) {
+  } else if (program.is_subcommand_used("format")) {
     opts.is_format = true;
   } else if (program.is_subcommand_used("explain")) {
     opts.is_explain = true;

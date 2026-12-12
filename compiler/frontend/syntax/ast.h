@@ -78,7 +78,6 @@ namespace kura::syntax {
   V(Member)              \
   V(Call)                \
   V(Pipe)                \
-  V(CmdOp)               \
   V(WildcardPattern)     \
   V(BindingPattern)      \
   V(NonePattern)         \
@@ -424,24 +423,6 @@ struct Module : Node {
     detail::VisitAll(fn, items);
   }
 };
-
-struct CmdOp : Node {
-  DEFINE_NODE(CmdOp);
-  bool is_co = false;
-  Name name{};
-  std::vector<Node*> params{};
-  Node* result = nullptr;
-  std::vector<ContractClause*> contracts{};
-
-  void ForEachChild(const NodeFn& fn) const override {
-    detail::VisitAll(fn, params);
-    detail::Visit(fn, result);
-    detail::VisitAll(fn, contracts);
-  }
-};
-static_assert(IsResumable<CmdOp>);
-static_assert(HasName<CmdOp>);
-static_assert(HasContracts<CmdOp>);
 
 struct CmdDecl : Node {
   DEFINE_DECL_NODE(CmdDecl);
@@ -923,6 +904,7 @@ struct GivenExpr : Node {
   Node* handler = nullptr;
   Node* inline_record = nullptr;
   Node* body = nullptr;
+  bool has_braces = true;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, handler);

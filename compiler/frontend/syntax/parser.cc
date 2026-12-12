@@ -613,8 +613,8 @@ class TreeBuilder {
 
     if (kind == K::kGhost || kind == K::kTilde) {
       const auto next = PeekKind(1);
-      return next == K::kFn || next == K::kCmd || next == K::kCo || next == K::kType || next == K::kLet ||
-             next == K::kLBrace || next == K::kHash;
+      return next == K::kFn || next == K::kCo || next == K::kType || next == K::kLet || next == K::kLBrace ||
+             next == K::kHash || next == K::kExtern;
     }
 
     if (kind != K::kFn && kind != K::kConcept && kind != K::kType && kind != K::kUse && kind != K::kMount &&
@@ -2260,6 +2260,7 @@ class TreeBuilder {
 
         // Koka-style statement `with handler { ... }`: wraps the remainder of this block!
         if (auto* given_expr = expr->As<GivenExpr>(); given_expr && given_expr->body == nullptr) {
+          given_expr->has_braces = false;
           const auto tail_begin = Here();
           auto* tail_block = Block::New(Span(tail_begin, tail_begin));
           ParseBlockItems(tail_block, open, allow_set_rules, allow_assert);
@@ -3116,11 +3117,15 @@ class TreeBuilder {
         block->statements.push_back(ParseStaticAssert());
       } else if (directives.empty() && IsGhostModifier() && PeekKind(1) == K::kLBrace) {
         block->statements.push_back(ParseTopLevelGhostBlock());
+      } else if (Is(K::kExtern)) {
+        auto* ext = static_cast<ExternDecl*>(ParseExternDecl(std::move(directives)));
+        ext->is_ghost = true;
+        block->statements.push_back(ext);
       } else {
         ReportHere(DiagnosticCodes::kUnexpectedToken,
                    "expected `fn`, `let`, `type`, or `static-assert` inside a top-level ghost block",
                    "not allowed in top-level ghost block");
-        SkipUntil(K::Set({K::kRBrace, K::kFn, K::kLet, K::kType, K::kStaticAssert}));
+        SkipUntil(K::Set({K::kRBrace, K::kExtern, K::kFn, K::kLet, K::kType, K::kStaticAssert}));
         if (index_ == before && !AtEof() && !Is(K::kRBrace))
           Next();
       }
@@ -3506,22 +3511,40 @@ class TreeBuilder {
         case K::kFn: {
           auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
           fn->is_ghost = true;
+          fn->span = SpanFrom(begin);
+          return fn;
+        }
+        case K::kCo: {
+          Next();
+          if (!Is(K::kFn)) {
+            ReportHere(DiagnosticCodes::kUnexpectedToken,
+                       std::format("expected `fn` after `ghost co`, found: {}", Found(Peek())), "expected `fn` here");
+            return NewError(begin);
+          }
+
+          auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+          fn->is_ghost = true;
+          fn->is_co = true;
+          fn->span = SpanFrom(begin);
           return fn;
         }
         case K::kLet: {
           auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
           bind->is_ghost = true;
+          bind->span = SpanFrom(begin);
           return bind;
         }
         case K::kType: {
           auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives)));
           td->is_ghost = true;
+          td->span = SpanFrom(begin);
           return td;
         }
         default:
-          ReportHere(DiagnosticCodes::kUnexpectedToken,
-                     "expected `fn`, `let`, `type`, or `{` after `ghost` / `~`, found " + Found(Peek()),
-                     "expected a ghost declaration or block here");
+          ReportHere(
+              DiagnosticCodes::kUnexpectedToken,
+              "expected `fn`, `co fn`, `extern`, `let`, `type`, or `{` after `ghost` / `~`, found " + Found(Peek()),
+              "expected a ghost declaration or block here");
           return NewError(begin);
       }
     }
