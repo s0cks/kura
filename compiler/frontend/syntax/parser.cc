@@ -16,7 +16,7 @@ static inline auto IsIgnoreDirectiveComment(std::string_view rhs) -> bool {
     rhs.remove_prefix(2);
   while (!rhs.empty() && (rhs.front() == ' ' || rhs.front() == '\t'))
     rhs.remove_prefix(1);
-  return rhs.starts_with("kura-ignore") || rhs.starts_with("NOLINT");
+  return rhs.starts_with("kura-ignore") || rhs.starts_with("NOLINT") || rhs.starts_with("kura:build");
 }
 
 static inline auto GetNodeDoc(Node* rhs) -> DocComment* {

@@ -3,6 +3,7 @@
 #include <jansson.h>
 #include <rang.hpp>
 #include <tuple>
+#include <variant>
 
 #include "cli/format.h"
 #include "cmd/cmd.h"
@@ -57,10 +58,27 @@ COMMAND_ARGS(info) {
   // clang-format on
 }
 
-struct Row {
+struct StaticRow {
   std::string_view name;
   std::string value;
 };
+
+struct DynamicRow {
+  std::string_view name;
+  std::function<std::ostream&(std::ostream&)> value;
+};
+
+using Row = std::variant<StaticRow, DynamicRow>;
+
+static inline constexpr auto GetRowName(const Row& rhs) -> std::string_view {
+  if (const auto* row = std::get_if<StaticRow>(&rhs)) {
+    return row->name;
+  } else if (const auto* row = std::get_if<DynamicRow>(&rhs)) {
+    return row->name;
+  }
+
+  return "";
+}
 
 struct Table {
   using Data = std::vector<Row>;
@@ -85,7 +103,7 @@ struct Table {
 
   void Sort() {
     std::sort(begin(), end(), [](const Row& a, const Row& b) {
-      return a.name < b.name;
+      return GetRowName(a) < GetRowName(b);
     });
   }
 };
@@ -100,8 +118,8 @@ class TablePrinter {
 
   static inline auto GetMaxName(const Table& rhs) -> int {
     size_t max = 1;
-    for (const auto& row : rhs)
-      max = std::max(max, row.name.length());
+    for (const auto& r : rhs)
+      max = std::max(max, GetRowName(r).length());
     return static_cast<int>(max) + 1;
   }
 
@@ -112,72 +130,75 @@ class TablePrinter {
   void operator()(const Table& table) const {
     const auto max_name = GetMaxName(table);
     for (const auto& row : table) {
-      stream() << "  " << rang::style::bold << std::left << std::setw(max_name) << row.name << rang::style::reset
-               << row.value << "\n";
+      stream() << "  " << rang::style::bold << std::left << std::setw(max_name) << GetRowName(row)
+               << rang::style::reset;
+      if (const auto* r = std::get_if<StaticRow>(&row)) {
+        stream() << r->value;
+      } else if (const auto* r = std::get_if<DynamicRow>(&row)) {
+        r->value(stream());
+      }
+      stream() << "\n";
     }
   }
 };
 
+template <const int JsonFlags>
+static inline auto PrintInfo(std::ostream& ss, const JsonPtr& doc) -> int {
+  ss << json_dumps(doc.get(), JsonFlags) << std::endl;
+  return EXIT_SUCCESS;
+}
+
+static inline auto PrintInfo(std::ostream& ss) -> int {
+  std::cout << rang::style::bold << rang::fg::magenta << "kura " << kura_build_version() << rang::style::reset << " ("
+            << kura_build_git_rev() << ")\n";
+  Table table{
+      {
+          StaticRow{
+              "Branch",
+              kura_build_git_branch(),
+          },
+          StaticRow{
+              "Schema",
+              kura_build_schema_hash(),
+          },
+          StaticRow{
+              "Build Timestamp",
+              kura_build_timestamp(),
+          },
+          StaticRow{
+              "Target",
+              kura_build_target_system(),
+          },
+          StaticRow{
+              "Build Type",
+              kura_build_type(),
+          },
+          StaticRow{
+              "Compiler",
+              kura_build_cxx_compiler(),
+          },
+          StaticRow{
+              "LLVM",
+              std::string(kura_build_llvm_version()) + (kura_build_llvm_assertions() ? " (+assertions)" : ""),
+          },
+      },
+  };
+  table.Sort();
+
+  TablePrinter printer(std::cout);
+  printer(table);
+  return EXIT_SUCCESS;
+}
+
 COMMAND_FN(info) {
   switch (opts.format) {
-    case cli::Format::kJson: {
-      const auto doc = GetInfoJson();
-      KASSERT(doc);
-      std::cout << json_dumps(doc.get(), JSON_INDENT(2) | JSON_SORT_KEYS) << std::endl;
-      break;
-    }
-    case cli::Format::kJsonl: {
-      const auto doc = GetInfoJson();
-      KASSERT(doc);
-      std::cout << json_dumps(doc.get(), JSON_COMPACT) << std::endl;
-      break;
-    }
-    default: {
+    case cli::Format::kJson:
+      return PrintInfo<JSON_SORT_KEYS | JSON_INDENT(2)>(std::cout, GetInfoJson());
+    case cli::Format::kJsonl:
+      return PrintInfo<JSON_SORT_KEYS | JSON_COMPACT>(std::cout, GetInfoJson());
+    default:
       rang::setControlMode((opts.format == cli::Format::kPlain) ? rang::control::Off : rang::control::Auto);
-
-      std::cout << rang::style::bold << rang::fg::magenta << "kura " << kura_build_version() << rang::style::reset
-                << " (" << kura_build_git_rev() << ")\n";
-
-      Table table{
-          {
-              {
-                  "Branch",
-                  kura_build_git_branch(),
-              },
-              {
-                  "Schema",
-                  kura_build_schema_hash(),
-              },
-              {
-                  "Build Timestamp",
-                  kura_build_timestamp(),
-              },
-              {
-                  "Target",
-                  kura_build_target_system(),
-              },
-              {
-                  "Build Type",
-                  kura_build_type(),
-              },
-              {
-                  "Compiler",
-                  kura_build_cxx_compiler(),
-              },
-              {
-                  "LLVM",
-                  std::string(kura_build_llvm_version()) + (kura_build_llvm_assertions() ? " (+assertions)" : ""),
-              },
-          },
-      };
-      table.Sort();
-
-      TablePrinter printer(std::cout);
-      printer(table);
-      break;
-    }
+      return PrintInfo(std::cout);
   }
-
-  return EXIT_SUCCESS;
 }
 }  // namespace kura::cmd

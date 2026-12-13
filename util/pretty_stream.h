@@ -1,9 +1,13 @@
 #ifndef KURA_PRETTY_STREAM_H
 #define KURA_PRETTY_STREAM_H
 
+#include <chrono>
+#include <cmath>
+#include <format>
 #include <iostream>
 #include <rang.hpp>
 #include <streambuf>
+#include <string>
 #include <string_view>
 
 namespace nf {
@@ -14,6 +18,38 @@ static constexpr const auto kCheck = "";
 }  // namespace nf
 
 namespace kura {
+
+template <typename Rep, typename Period>
+static inline std::string PrettyDuration(std::chrono::duration<Rep, Period> d) {
+  using namespace std::chrono;
+  auto ns = duration_cast<nanoseconds>(d).count();
+
+  if (ns < 0)
+    return "-" + PrettyDuration(-d);
+  else if (ns < 1'000) {
+    return std::format("{}ns", ns);
+  } else if (ns < 1'000'000) {
+    const double us = ns / 1e3;
+    if (std::round(us * 100.0) == std::round(us) * 100.0)
+      return std::format("{:.0f}µs", us);
+    return std::format("{:.2f}µs", us);
+  } else if (ns < 1'000'000'000) {
+    const double ms = ns / 1e6;
+    if (std::round(ms * 100.0) == std::round(ms) * 100.0)
+      return std::format("{:.0f}ms", ms);
+    return std::format("{:.2f}ms", ms);
+  } else if (ns < 60'000'000'000LL) {
+    const double s = ns / 1e9;
+    if (std::round(s * 100.0) == std::round(s) * 100.0)
+      return std::format("{:.0f}s", s);
+    return std::format("{:.2f}s", s);
+  }
+
+  auto mins = duration_cast<minutes>(d);
+  auto secs = duration_cast<seconds>(d - mins);
+  return std::format("{}m {}s", mins.count(), secs.count());
+}
+
 // TODO(@s0cks): busted
 class pretty_streambuf : public std::streambuf {
  private:

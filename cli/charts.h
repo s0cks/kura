@@ -2,6 +2,8 @@
 #define KURA_CLI_CHARTS_H
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <ostream>
 #include <vector>
 
@@ -27,7 +29,7 @@ namespace top5 {
 struct RenderOpts {
   size_t padding = 0;
   bool use_utf8 = true;
-  std::string_view units{};
+  std::optional<std::function<std::string(uint64_t)>> format_unit;
 };
 
 struct Chart {

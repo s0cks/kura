@@ -76,6 +76,9 @@ auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
 
   const uint64_t max_val = entries[indices[0]].second;
 
+  std::vector<std::string> postfix{};
+  postfix.resize(k);
+
   // Align vertical axis to the longest label among the top K rows
   size_t max_postfix_len = 1;
   size_t max_label_len = 1;
@@ -86,11 +89,15 @@ auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
     max_label_len = std::max(max_label_len, entry.first.size());
 
     std::stringstream ss{};
-    ss << entry.second;
-    if (!opts.units.empty())
-      ss << opts.units;
+    if (opts.format_unit) {
+      ss << (*opts.format_unit)(entry.second);
+    } else {
+      ss << entry.second;
+    }
+
     ss << " (" << std::fixed << std::setprecision(1) << pct << "%)";
-    max_postfix_len = std::max(max_postfix_len, ss.str().size());
+    postfix[rank] = ss.str();
+    max_postfix_len = std::max(max_postfix_len, postfix[rank].size());
   }
 
   const auto prev_flags = os.flags();
@@ -118,11 +125,9 @@ auto Chart::Render(std::ostream& os, const RenderOpts opts) -> std::ostream& {
     if (entry.second > 0 && max_val > 0)
       os << ' ';
 
-    os << rang::style::bold << entry.second;
-    if (!opts.units.empty())
-      os << opts.units;
-    os << rang::style::reset << rang::style::dim << " (" << std::fixed << std::setprecision(1) << pct << "%)"
-       << rang::style::reset;
+    os << rang::style::bold << rang::style::dim;
+    os << postfix[rank];
+    os << rang::style::reset;
     if (rank < (k - 1))
       os << "\n";
   }

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cinttypes>
 #include <csetjmp>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include "test_suite.h"
 #include "test_suite_state.h"
 #include "tracing/tracing.h"
+#include "util/pretty_stream.h"
 
 using kura::TestResult;
 using kura::TestSuiteState;
@@ -423,7 +425,8 @@ void kura_rt_test_end() {
     suite_.skipped++;
 
     const uint64_t name_remaining = suite_.max_name_len - suite_.name.length();
-    std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... skipped (" << duration << ")\n";
+    std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... skipped ("
+              << kura::PrettyDuration(duration) << ")\n";
     RecordSkippedTest(duration.count());
     suite_.num_assertions = 0;
     return;
@@ -470,9 +473,9 @@ void kura_rt_test_end() {
     suite_.passed++;
     const uint64_t name_remaining = suite_.max_name_len - suite_.name.length();
     std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... " << rang::style::bold
-              << rang::fg::green << std::string(5, ' ') << "ok" << rang::style::reset << " (" << duration << "; "
-              << suite_.num_assertions << " assertions; " << std::fixed << std::setprecision(2) << assert_per_us
-              << " assert/us)\n";
+              << rang::fg::green << std::string(5, ' ') << "ok" << rang::style::reset << " ("
+              << kura::PrettyDuration(duration) << "; " << suite_.num_assertions << " assertions; " << std::fixed
+              << std::setprecision(2) << assert_per_us << " assert/us)\n";
     RecordPassedTest(duration.count());
     suite_.num_assertions = 0;
     return;
@@ -481,8 +484,9 @@ void kura_rt_test_end() {
   suite_.num_failed++;
   const uint64_t name_remaining = suite_.max_name_len - suite_.name.length();
   std::cout << "  " << suite_.name << std::string(name_remaining, ' ') << " ... " << rang::style::bold << rang::fg::red
-            << " failed" << rang::style::reset << " (" << duration << "; " << suite_.num_assertions << " assertions; "
-            << std::fixed << std::setprecision(2) << assert_per_us << " assert/us)\n";
+            << " failed" << rang::style::reset << " (" << kura::PrettyDuration(duration) << "; "
+            << suite_.num_assertions << " assertions; " << std::fixed << std::setprecision(2) << assert_per_us
+            << " assert/us)\n";
   std::cout << "  failures:\n";
   if (!why.empty()) {
     std::cout << rang::fg::red << "failed" << rang::fg::reset << ": " << rang::style::bold << suite_.name
@@ -577,8 +581,12 @@ uint64_t kura_rt_test_suite_end() {
   spectrum::Chart chart{suite_.num_failed, suite_.skipped, suite_.passed};
   chart.Render(std::cout, {.padding = 2}) << "\n\n";
 
+  static const auto format_duration = [](const uint64_t dur) -> std::string {
+    return kura::PrettyDuration(std::chrono::microseconds(dur));
+  };
+
   top5::Chart times{suite_.times};
-  times.Render(std::cout, {.padding = 2, .units = "us"}) << "\n";
+  times.Render(std::cout, {.padding = 2, .format_unit = format_duration}) << "\n";
 
   separator();
   std::cout << "\n";
@@ -589,7 +597,7 @@ uint64_t kura_rt_test_suite_end() {
   } else {
     red("failed");
   }
-  std::cout << " (" << duration << ")" << std::endl;
+  std::cout << " (" << kura::PrettyDuration(duration) << ")" << std::endl;
   return suite_.num_failed;
 }
 

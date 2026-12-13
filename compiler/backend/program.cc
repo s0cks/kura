@@ -1,13 +1,16 @@
 #include "backend/program.h"
 
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 
 #include "backend/compile_type.h"
 #include "backend/flow_graph_builder.h"
 #include "backend/flow_graph_compiler.h"
-#include "frontend/parser.h"
+#include "frontend/expr_builder.h"
+#include "frontend/module/module.h"
+#include "runtime/local_scope.h"
 #include "type.h"
 
 namespace kura {
@@ -193,24 +196,45 @@ auto CheckArguments(Module* module, ModuleGraph* graphs, const std::string& name
   return true;
 }
 
+static inline auto Slurp(const std::string& filename) -> std::optional<std::string> {
+  std::ifstream file(filename, std::ios::in | std::ios::binary);
+  if (!file.is_open())
+    return std::nullopt;
+
+  return {std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())};
+}
+
 auto Program::Load(const std::string& path, const Options& options, std::string* error) -> std::unique_ptr<Program> {
   static std::once_flag types_once;
   std::call_once(types_once, [] {
     Type::Init();
   });
 
+  const auto contents = Slurp(path);
+  if (!contents)
+    return nullptr;
+
   LocalScope* scope = LocalScope::New();
-  Module* module = nullptr;
-  Parser parser(scope);
-  if (const auto parsed = parser.ParseModuleFromFile(path, &module); !parsed) {
+  module::DiskFileSystem fs{};
+  module::Graph graph(fs);
+  auto module = graph.LoadText(path, *contents);
+  if (!module) {
     std::ostringstream out;
-    out << "parse error: " << parsed;
+    out << "parse error: ";
     *error = out.str();
     return nullptr;
   }
 
+  Module* m = nullptr;
+  try {
+    expr::ModuleBuilder builder(scope, true, false);
+    m = builder.Build(*module);
+  } catch (const expr::BuildError& exc) {
+    throw std::runtime_error(exc.what());
+  }
+
   std::vector<std::string> errors{};
-  const auto graphs = FlowGraphBuilder::BuildModuleGraph(module, &errors, nullptr,
+  const auto graphs = FlowGraphBuilder::BuildModuleGraph(m, &errors, nullptr,
                                                          TraceOptions{
                                                              .enabled = options.trace,
                                                              .file = "hello",
@@ -223,7 +247,7 @@ auto Program::Load(const std::string& path, const Options& options, std::string*
   std::unique_ptr<llvm::LLVMContext> context{};
   std::unique_ptr<llvm::Module> compiled{};
   FlowGraphCompiler compiler(context, compiled, options.optimize);
-  if (!compiler.Compile(module, graphs, errors)) {
+  if (!compiler.Compile(m, graphs, errors)) {
     *error = Join(errors);
     return nullptr;
   }
@@ -231,7 +255,7 @@ auto Program::Load(const std::string& path, const Options& options, std::string*
   auto jit = Jit::Create(error);
   if (!jit || !jit->Add(std::move(compiled), std::move(context), error) || !jit->Initialize(error))
     return nullptr;
-  return std::unique_ptr<Program>(new Program(module, graphs, std::move(jit)));
+  return std::unique_ptr<Program>(new Program(m, graphs, std::move(jit)));
 }
 
 Program::~Program() {

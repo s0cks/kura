@@ -41,7 +41,6 @@
 #include "compiler/frontend/module/module.h"
 #include "compiler/frontend/syntax/parser.h"
 #include "formatter/formatter.h"
-#include "frontend/parser.h"
 #include "frontend/syntax/parser.h"
 #include "frontend/syntax/source.h"
 #include "heap/heap.h"
@@ -178,6 +177,7 @@ struct CliOptions {
 
   std::string function{};
   std::vector<std::string> args{};
+  std::unordered_set<std::string> tags{};
 
   CompleteOptions complete{};
   CompletionOptions completion{};
@@ -218,6 +218,18 @@ static inline void RegisterPagerArgs(argparse::ArgumentParser& cmd, CliOptions& 
   pager_group.add_argument("--no-pager").help("disable pager for output").flag().action([&opts](const auto&) {
     opts.pager = false;
   });
+}
+
+static inline void RegisterTagsArg(argparse::ArgumentParser& cmd, CliOptions& opts) {
+  // clang-format off
+  cmd.add_argument("-t", "--tags")
+      .help("")
+      .nargs(argparse::nargs_pattern::any)
+      .append()
+      .action([&opts](const std::string& arg) {
+        opts.tags.insert(arg);
+      });
+  // clang-format on
 }
 
 #ifdef KURA_HAS_EDITORCONFIG

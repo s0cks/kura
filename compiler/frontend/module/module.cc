@@ -7,6 +7,8 @@
 #include <set>
 #include <sstream>
 
+#include "frontend/syntax/diagnostic.h"
+
 namespace kura::module {
 namespace fs = std::filesystem;
 using syntax::Diagnostic;
@@ -84,7 +86,7 @@ auto Module::HasErrors() const -> bool {
     return d.severity == Severity::kError;
   };
   return std::any_of(diagnostics_.begin(), diagnostics_.end(), is_error) ||
-         std::any_of(tree_->GetDiagnostics().begin(), tree_->GetDiagnostics().end(), is_error);
+         (tree_ != nullptr && std::any_of(tree_->GetDiagnostics().begin(), tree_->GetDiagnostics().end(), is_error));
 }
 
 auto Graph::GetStdRoot() const -> std::optional<fs::path> {
@@ -209,6 +211,20 @@ void Graph::Link(Module& module, std::vector<const Module*>& visiting) {
     }
 
     import.module = Build(import.path, *text, visiting);
+    if (import.module && import.module->IsExcluded()) {
+      if (import.module->HasErrors()) {
+        for (const auto& err : import.module->GetDiagnostics())
+          module.diagnostics_.push_back(err);
+      } else {
+        auto d = MakeDiagnostic(DiagnosticCodes::kModuleHasErrors, Severity::kError, use->header_span,
+                                std::format("`{}` is excluded by build constraints", use->header),
+                                "excluded by build constraints");
+        module.diagnostics_.push_back(std::move(d));
+      }
+      module.imports_.push_back(std::move(import));
+      continue;
+    }
+
     if (import.module && import.module->HasErrors()) {
       const auto& tree = import.module->GetTree();
       size_t errors = 0;
@@ -276,6 +292,17 @@ auto Graph::Build(const fs::path& path, std::string text, std::vector<const Modu
   if (std::find(visiting.begin(), visiting.end(), &module) != visiting.end())
     return &module;
 
+  const auto result = EvaluateFileBuildConstraints(path, text, options_.build);
+  if (result.error) {
+    module.diagnostics_.push_back(*result.error);
+    module.excluded_ = true;
+    return &module;
+  } else if (!result.included) {
+    module.excluded_ = true;
+    module.imports_.clear();
+    return &module;
+  }
+
   const auto hash = std::hash<std::string>{}(text);
   if (!module.tree_ || module.text_hash_ != hash) {
     module.tree_ = syntax::ParseText(key, std::move(text));
@@ -314,7 +341,7 @@ auto Graph::GetBuildOrder(Module& module) const -> std::vector<Module*> {
     if (done.contains(&m) || !active.insert(&m).second)
       return;
     for (const auto& import : m.imports_) {
-      if (import.module)
+      if (import.module && !import.module->IsExcluded())
         visit(*import.module);
     }
     active.erase(&m);

@@ -10,9 +10,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "frontend/syntax/ast.h"
-#include "frontend/syntax/diagnostic.h"
-#include "frontend/syntax/parser.h"
+#include "compiler/frontend/module/build_tags.h"
+#include "compiler/frontend/syntax/ast.h"
+#include "compiler/frontend/syntax/diagnostic.h"
+#include "compiler/frontend/syntax/parser.h"
 
 // Which file a `use "x.kui"` means, and the graph of files that results. This
 // is the one place that knows: `kurac` and the language server both ask here,
@@ -47,6 +48,7 @@ auto GetStdRootFromEnvironment() -> std::optional<std::filesystem::path>;
 struct GraphOptions {
   // The folder `std/` stands for. Left empty, the environment's is used.
   std::optional<std::filesystem::path> std_root{};
+  BuildContext build{};
 };
 
 // What a header string names.
@@ -90,6 +92,7 @@ class Module {
   friend class Graph;
 
  private:
+  bool excluded_ = false;
   std::filesystem::path path_{};
   std::unique_ptr<syntax::SyntaxTree> tree_{};
   size_t text_hash_ = 0;
@@ -102,6 +105,14 @@ class Module {
   Module() = default;
   Module(const Module&) = delete;
   Module& operator=(const Module&) = delete;
+
+  auto IsExcluded() const -> bool {
+    return excluded_;
+  }
+
+  void SetExcluded(const bool rhs) {
+    excluded_ = rhs;
+  }
 
   auto GetPath() const -> const std::filesystem::path& {
     return path_;

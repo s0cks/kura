@@ -31,7 +31,6 @@
 #include "common.h"
 #include "compiler/frontend/doc/doctest_builder.h"
 #include "formatter/formatter.h"
-#include "frontend/parser.h"
 #include "frontend/syntax/parser.h"
 #include "frontend/syntax/source.h"
 #include "heap/heap.h"
@@ -39,6 +38,7 @@
 #include "kura.h"
 #include "linter/linter.h"
 #include "module.h"
+#include "runtime/local_scope.h"
 #include "util/editorconfig_wrapper.h"
 
 #ifdef KURA_HAS_HEADLESS_RENDERER
@@ -194,7 +194,6 @@ auto main(int argc, char** argv) -> int {
 
   LocalScope* scope = LocalScope::New();
   Module* m = nullptr;
-  Parser parser(scope);
 
   const auto comp_start = std::chrono::high_resolution_clock::now();
 

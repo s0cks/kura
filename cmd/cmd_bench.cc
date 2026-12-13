@@ -1,4 +1,5 @@
 #include "cmd/cmd.h"
+#include "frontend/expr_builder.h"
 
 namespace kura::cmd {
 COMMAND_ARGS(bench) {
@@ -12,19 +13,47 @@ COMMAND_ARGS(bench) {
 
 COMMAND_FN(bench) {
   LocalScope* scope = LocalScope::New();
-  Module* m = nullptr;
-  Parser parser(scope);
 
-  const auto tree = ParseTree(opts.filename);
-  if (!tree || !tree->IsValid()) {
-    std::cerr << "parse error in synthesized doctests for `" << opts.filename << "`\n";
+  auto contents = Slurp(opts.filename);
+  if (!contents)
+    return EXIT_FAILURE;
+
+  auto build_ctx = module::BuildContext::FromTargetTriple("amd64-unknown-linux");
+  build_ctx.include_tests = false;
+  build_ctx.include_benchmarks = true;
+  build_ctx.active_tags.insert_range(opts.tags);
+  module::GraphOptions graph_opts = {
+      .build = build_ctx,
+  };
+
+  module::DiskFileSystem fs{};
+  module::Graph graph(fs, graph_opts);
+  auto* root_mod = graph.LoadText(opts.filename, *contents);
+  if (!root_mod) {
+    std::cerr << "failed to load `" << opts.filename << "`\n";
     return EXIT_FAILURE;
   }
 
-  const auto parse_res = parser.ParseModuleFromTree(*tree, &m, /*is_test=*/false, /*is_bench=*/true);
-  if (!parse_res) {
-    std::cerr << "parse error: " << parse_res;
+  if (root_mod->HasErrors()) {
+    const auto& tree = root_mod->GetTree();
+
+    syntax::DiagnosticList diagnostics{};
+    if (!tree.GetDiagnostics().empty())
+      diagnostics.Append(tree.GetDiagnostics());
+
+    if (!root_mod->GetDiagnostics().empty())
+      diagnostics.Append(root_mod->GetDiagnostics());
+
+    syntax::Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
     return EXIT_FAILURE;
+  }
+
+  Module* m = nullptr;
+  try {
+    expr::ModuleBuilder builder(scope, true, false);
+    m = builder.Build(*root_mod);
+  } catch (const expr::BuildError& exc) {
+    throw CommandError(exc.what());
   }
 
   std::string error{};
@@ -32,7 +61,7 @@ COMMAND_FN(bench) {
   std::unique_ptr<llvm::Module> module{};
   CompileAndLink(opts, ctx, module, m);
   const auto jit = CreateJit(opts, ctx, module);
-  kura_rt_set_source(&tree->GetSource());
+  kura_rt_set_source(&root_mod->GetTree().GetSource());
 
   uint64_t over_budget = 0;
   if (!jit->RunBenchmarks(opts.filter.empty() ? nullptr : opts.filter.c_str(), &over_budget, &error)) {

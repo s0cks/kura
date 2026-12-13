@@ -1,6 +1,7 @@
 add_library(kura-module STATIC
   module.cc
-  mount.cc)
+  mount.cc
+  build_tags.cc)
 target_link_libraries(kura-module
   PUBLIC kura-syntax)
 target_include_directories(kura-module

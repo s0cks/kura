@@ -12,6 +12,7 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Linker/Linker.h>
+#include <llvm/TargetParser/Host.h>
 #include <print>
 
 #include "backend/c_compile.h"
@@ -35,7 +36,6 @@
 #include "compiler/frontend/module/module.h"
 #include "formatter/formatter.h"
 #include "frontend/expr_builder.h"
-#include "frontend/parser.h"
 #include "frontend/syntax/diagnostic.h"
 #include "frontend/syntax/parser.h"
 #include "frontend/syntax/source.h"
@@ -50,6 +50,7 @@ namespace kura::cmd {
 COMMAND_ARGS(test) {
   cmd.add_description("Compile and run all `test` blocks in a file");
   RegisterCommonArgs(cmd, opts);
+  RegisterTagsArg(cmd, opts);
   cmd.add_argument("-f", "--filter")
       .help("Only run tests matching substring")
       .default_value(std::string{})
@@ -77,7 +78,6 @@ COMMAND_ARGS(test) {
 
 COMMAND_FN(test) {
   LocalScope* scope = LocalScope::New();
-  Parser parser(scope);
 
 #ifdef KURA_DEBUG
   const auto comp_start = std::chrono::high_resolution_clock::now();
@@ -104,8 +104,17 @@ COMMAND_FN(test) {
     }
   }
 
+  auto build_ctx = module::BuildContext::FromTargetTriple(llvm::sys::getDefaultTargetTriple());
+  build_ctx.include_tests = true;
+  build_ctx.include_benchmarks = false;
+  build_ctx.active_tags.insert_range(opts.tags);
+  build_ctx.active_tags.insert("test");
+  module::GraphOptions graph_opts = {
+      .build = build_ctx,
+  };
+
   module::DiskFileSystem fs{};
-  module::Graph graph(fs);
+  module::Graph graph(fs, graph_opts);
   auto* root_mod = graph.LoadText(opts.filename, *contents);
   if (!root_mod) {
     std::cerr << "failed to load `" << opts.filename << "`\n";
@@ -113,6 +122,9 @@ COMMAND_FN(test) {
   }
 
   if (root_mod->HasErrors()) {
+    if (root_mod->IsExcluded())
+      return EXIT_FAILURE;
+
     const auto& tree = root_mod->GetTree();
 
     syntax::DiagnosticList diagnostics{};
@@ -122,8 +134,13 @@ COMMAND_FN(test) {
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    syntax::Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
+    syntax::Render(std::cerr, tree.GetSource(), diagnostics);
     return EXIT_FAILURE;
+  }
+
+  if (root_mod->IsExcluded()) {
+    std::cout << "No tests found" << std::endl;
+    return EXIT_SUCCESS;
   }
 
   Module* m = nullptr;
