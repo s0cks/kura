@@ -1,0 +1,150 @@
+---
+title: Concepts
+description: Name the operations a type must support, pass the implementation explicitly as a witness, and have the laws tested for you.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Type from "../../../components/Type.astro";
+
+A **concept** names a set of operations over a type, the way an interface or trait does in other languages. 
+
+The implementation isn't attached to the type. 
+
+It is an ordinary value, called a **witness**, that you hand to the function that needs it. 
+
+Concepts are resolved while compiling, so they cost nothing at runtime.
+
+## Declaring a concept
+
+A concept with a single operation can be written as a function type:
+
+```kura
+concept Eq<T> = (T, T) => Bool
+concept Hash<T> = (T) => Int
+```
+
+That is shorthand for a concept with one field named after the concept in kebab-case, so
+`Eq<T>` is the same as:
+
+```kura
+concept Eq<T> {
+  eq: (T, T) => Bool,
+}
+```
+
+A concept with several operations lists them as fields. It can also state `law`s, properties every
+implementation must satisfy:
+
+```kura
+concept Ord<T> {
+  compare: (T, T) => Int,
+
+  law reflexive(a: T) =>
+    compare(a, a) == 0
+
+  law antisymmetric(a: T, b: T) =>
+    compare(a, b) == 0 == (compare(b, a) == 0)
+
+  law transitive(a: T, b: T, c: T) =>
+    compare(a, b) <= 0 && compare(b, c) <= 0 implies compare(a, c) <= 0
+}
+```
+
+Inside a law the concept's own operations are in scope by name, and `implies` reads as "if the left
+side holds, the right side must too" (see [Contracts](/kura/reference/contracts/#implies)).
+
+A concept can also be an alias for several others joined with `&`:
+
+```kura
+concept Hashable<T> = Eq<T> & Hash<T>
+```
+
+## Witnesses
+
+A witness is a `let` binding annotated with the concept it implements.
+
+For a single-operation concept the value is the function itself.
+
+For any other concept it is a record with one entry per field:
+
+```kura
+type User = { id: Int, age: Int }
+
+let UserEq: Eq<User> = (a, b) => a.id == b.id
+let UserHash: Hash<User> = (u) => u.id * 31
+
+let UserByAge: Ord<User> = {
+  compare: (a, b) => a.age - b.age,
+}
+```
+
+There can be any number of witnesses for one type, which is the point: ordering users by age and by
+name are two witnesses, not two competing implementations. 
+
+You can derive one witness from another with a spread:
+
+```kura
+let UserByAgeDesc: Ord<User> = {
+  ...UserByAge,
+  compare: (a, b) => b.age - a.age,
+}
+```
+
+<Aside type="note">
+Witnesses exist only at compile time. The compiler removes them from runtime parameters when it
+specializes a function, so they can't be stored in <Type name="Record" />, <Type name="Tuple" /> or a <Type name="Seq" />.
+</Aside>
+
+## Taking a witness
+
+A function asks for a witness with a parameter whose type is a concept.
+Write it as a record pattern to bring the operations into scope:
+
+```kura
+fn check-same<T>(a: T, b: T, { eq, hash }: Eq<T> & Hash<T>): Bool =>
+  eq(a, b) && hash(a) == hash(b)
+```
+
+`Eq<T> & Hash<T>` is an anonymous intersection: the parameter needs a witness for every concept in
+it, and there can be any number. At the call site, join witnesses with `&`:
+
+```kura
+check-same(u1, u2, UserEq & UserHash)
+```
+
+<Aside type="caution">
+
+Two witnesses that provide the same operation can't be combined in one `&`: the compiler reports a
+conflicting implementation.
+
+</Aside>
+
+### Default witnesses
+
+A witness parameter on a concrete type can have a default, so callers may leave it out:
+
+```kura
+fn pick-first(a: User, b: User, { compare }: Ord<User> = UserByAge): User =>
+  if compare(a, b) <= 0 { a } else { b }
+
+pick-first(u1, u2)                // uses UserByAge
+pick-first(u1, u2, UserByAgeDesc) // uses the one given
+```
+
+## Laws
+
+Laws cost nothing in a normal build. When you run `kura test`, each law is turned into a test and
+checked against every witness of its concept in the file, with one result per witness and law, for
+example `UserByAge::reflexive`. A witness that breaks a law fails the run, so a wrong `compare`
+is caught where it is written rather than where it is used.
+
+See [Tests](/kura/reference/tests/) for running and filtering tests.
+
+<Aside type="note">
+
+Mark a concept, and the witnesses you want others to use, with `pub`, and import the file with
+`use`.
+
+See [Modules](/kura/reference/modules/) for what is and isn't enforced yet.
+
+</Aside>

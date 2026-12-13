@@ -57,7 +57,6 @@ export default defineConfig({
           label: "Getting Started",
           items: [
             { label: "Introduction", slug: "introduction" },
-            { label: "Building", slug: "building" },
             { label: "Getting Started", slug: "getting-started" },
             { label: "Status", slug: "status" },
           ],
@@ -99,6 +98,9 @@ export default defineConfig({
             },
             { label: "Control Flow", slug: "reference/control-flow" },
             { label: "Pipelines", slug: "reference/pipelines" },
+            { label: "Concepts", slug: "reference/concepts" },
+            { label: "Contracts", slug: "reference/contracts" },
+            { label: "Commands", slug: "reference/commands" },
             { label: "Modules", slug: "reference/modules" },
             { label: "Directives", slug: "reference/directives" },
             { label: "Tests", slug: "reference/tests" },
@@ -129,7 +131,10 @@ export default defineConfig({
         },
         {
           label: "Developers",
-          items: [{ autogenerate: { directory: "developers" } }],
+          items: [
+            { label: "Building", slug: "building" },
+            { autogenerate: { directory: "developers" } },
+          ],
         },
       ],
     }),

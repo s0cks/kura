@@ -173,6 +173,11 @@ code span[style*="--shiki-dark"] {
   }
 }
 
+.starlight-aside--note {
+  background-color: var(--color-flexoki-ui);
+  --sl-color-asides-border: var(--color-flexoki-ui2);
+}
+
 .pagination-links {
   display: flex !important;
   justify-content: space-between;
@@ -220,6 +225,6 @@ code span[style*="--shiki-dark"] {
 }
 
 /* Push "next" link to the right when there is no "prev" link */
-.pagination-links a[rel='next']:only-child {
+.pagination-links a[rel="next"]:only-child {
   margin-left: auto;
 }

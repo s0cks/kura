@@ -1,0 +1,137 @@
+---
+title: Contracts
+description: State what a function needs and what it promises with requires and ensures, and let the compiler check them.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **contract** is a set of conditions attached to a function: what the caller must provide, and
+what the function promises in return. Kura checks them for you, at compile time when it can and
+while the program runs when it can't.
+
+## `requires` and `ensures`
+
+Contract clauses go between the signature and the `=>`:
+
+```kura
+fn multiply(x: Int, y: Int): Int
+  requires (x >= 1)
+  requires (y >= 1)
+  ensures (_ > 0)
+  =>
+  x * y
+```
+
+- `requires` is checked on entry. It states what must be true of the arguments.
+- `ensures` is checked on exit. Inside it, `_` is the value the function returns.
+- A function can have any number of each, and all of them must hold.
+
+Each condition must be a `Bool`.
+
+### When a clause is checked
+
+If every argument a `requires` clause looks at is a constant at the call site, the compiler checks
+the clause while compiling. A call that breaks it is an error pointing at the call:
+
+```kura
+let ok = multiply(2, 2)
+
+// error: requires contract violated at call site: `x >= 1`
+let bad = multiply(0, 0)
+```
+
+When the arguments aren't known until the program runs, the clause is checked when the function
+runs instead. A violation is a [panic](#panics) whose message names the file, the line and the
+clause that failed.
+
+<Aside type="note">
+Plain `requires` and `ensures` are currently checked in every build. Removing them from release
+builds, with an opt-in to keep them, is planned.
+</Aside>
+
+## Static clauses
+
+`static-requires` and `static-ensures` are never left for runtime. The compiler must be able to
+decide them, and it stops with an error if it can't.
+
+```kura
+fn buffer-size(count: Int): Int
+  static-requires (count > 0)
+  =>
+  count * 64
+```
+
+A call with a constant `count` is checked while compiling. A call whose `count` is only known at
+runtime is an error, because the clause can't be proven. Use a static clause when a violation is
+never acceptable, and a plain one when checking at runtime is fine.
+
+If a plain clause only ever depends on constants, you can make it static to get that guarantee.
+
+## `implies`
+
+`a implies b` is true unless `a` holds and `b` doesn't. It is short-circuited, so `b` isn't
+evaluated when `a` is false, and it binds more loosely than `&&` and `||`. It is the natural way to
+write a condition that only applies in some cases:
+
+```kura
+fn divide-or-zero(num: Int, den: Int, fallback-zero: Bool): Int
+  requires(!fallback-zero implies den != 0)
+  ensures(den == 0 implies _ == 0)
+  ensures((num >= 0 && den > 0) implies _ >= 0)
+  =>
+  if den == 0 { 0 } else { num / den }
+```
+
+Without `implies`, the first clause would have to be `fallback-zero || den != 0`, which doesn't
+read like the rule it describes.
+
+## Panics
+
+A function can stop the program with `panic`, which is available in every build:
+
+```kura
+panic("the inventory is in a state that can't happen")
+```
+
+Use it for states that should be impossible. A failed contract panics the same way.
+
+A test can expect one with `@should-panic`:
+
+```kura
+@should-panic("division by zero")
+test "div by zero" {
+  assert(div(1, 0) == 0)
+}
+```
+
+## Related checks
+
+| Check                | Where it's allowed | When it runs                      |
+| -------------------- | ------------------ | --------------------------------- |
+| `requires`/`ensures` | Function clauses   | Compile time if constant, else at runtime |
+| `static-requires`/`static-ensures` | Function clauses | Compile time only          |
+| `static-assert`      | Anywhere           | Compile time only                 |
+| `assert`             | Tests only         | When the test runs                |
+| `law`                | Concepts           | Under `kura test`, per witness    |
+
+See [Concepts](/kura/reference/concepts/) for laws and [Tests](/kura/reference/tests/) for
+`assert`.
+
+## Contracts in documentation
+
+Code blocks in doc comments are tests, so a contract can be documented and checked at once.
+Mark an example that is supposed to fail with `{.should-fail}`:
+
+````kura
+// ```kura
+// let v = multiply(2, 2)
+// assert(v == 4)
+// ```
+//
+// {.should-fail}
+// ```kura
+// let v = multiply(0, 0)
+// ```
+````
+
+See [Documentation](/kura/reference/documentation/) for the full syntax.

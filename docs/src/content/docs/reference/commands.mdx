@@ -1,0 +1,141 @@
+---
+title: Commands
+description: Declare operations a function may use, call them like ordinary functions, and decide separately how they are carried out.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Most of a Kura program is plain computation, but some work isn't: waiting on a timer, loading an
+asset, asking the host for a random number. A **command** (`cmd`) is a named group of such
+operations. A function declares which commands it uses, calls their operations like normal
+functions, and never says how they are carried out. Whoever calls the function supplies that, with
+[`given`](#supplying-implementations).
+
+This is an effect system. It keeps `view` pure, keeps the code that needs the outside world easy to
+spot, and lets a test replace the outside world with values.
+
+<Aside type="note">
+Commands work in functions and in tests today. Using them from `init` and `update`, scoped
+cancellation and host-driven timers are still being designed.
+</Aside>
+
+## Declaring a command
+
+A command lists its operations as fields with function types, the same way a
+[concept](/kura/reference/concepts/) does:
+
+```kura
+cmd CounterCmd {
+  step-size: () => Int,
+  fetch-bonus: co (Int) => Int,
+  get-delay: () => Float,
+}
+```
+
+An operation marked `co` is **suspendable**: it may wait before it returns a value. The others
+return immediately.
+
+A command can take type parameters:
+
+```kura
+cmd State<S> {
+  get: () => S,
+  set: (S) => None,
+}
+```
+
+`extern cmd` declares a command the host provides, such as the ones in the standard library. See
+[C interop](/kura/reference/c-interop/).
+
+## Using a command
+
+A function that calls a command's operations lists the command in `uses`, next to its other
+contract clauses. A function that calls a suspendable operation is a `co fn`:
+
+```kura
+use "std/coro.kui"
+
+co fn compute-score(start: Int): Int
+  uses CounterCmd, coro.Timer
+=> {
+  let step = step-size()
+  sleep(get-delay())
+  start + step + fetch-bonus(start + step)
+}
+```
+
+The operations of every command in `uses` are in scope by their bare name: `step-size()`,
+`sleep(...)`. For that reason an operation name can belong to only one command, and declaring a
+second one with the same name is an error.
+
+The compiler checks the declaration against the body:
+
+- Calling an operation whose command isn't in `uses` is an error.
+- Listing a command that the function never uses is a warning.
+- A suspendable operation can only be called from a `co fn`, and not from a `defer`.
+- `view` can't use commands, nor call a function that does.
+
+`uses _` is accepted as a placeholder for "any command", but it hides what a function depends on,
+so it's flagged as bad style. List every command.
+
+## Supplying implementations
+
+An implementation of a command is a record with one entry per operation, typed by the command. A
+suspendable operation is written with `co`:
+
+```kura
+let counter: CounterCmd = {
+  step-size: () => 5,
+  get-delay: () => 1.0,
+  fetch-bonus: co(base: Int) => base * 2,
+}
+```
+
+Every operation must be provided, and each one must match the declaration in its parameter count
+and in whether it is `co`.
+
+`given` makes implementations available to the code that follows it. Join several with `&`:
+
+```kura
+given counter & coro.c-timer
+```
+
+Used as a statement, `given` covers the rest of the enclosing block. Two implementations of the
+same command in one `given` are an error.
+
+Each operation's value is what the caller gets back. The operation resumes the caller on its own
+when it finishes. To abandon the work instead, call `cancel()` inside it.
+
+## Testing with commands
+
+Because the implementation is just a value, a test can replace a slow or unpredictable command
+with one that returns a fixed answer:
+
+```kura
+test "compute-score" {
+  let counter: CounterCmd = {
+    step-size: () => 5,
+    get-delay: () => 0.0,
+    fetch-bonus: co(base: Int) => base * 2,
+  }
+
+  given counter & coro.c-timer
+
+  assert(compute-score(10) == 45)
+}
+```
+
+A test that runs code using a command without a `given` for it gets a warning that the command
+isn't provided.
+
+## Built-in commands
+
+`std/coro.kui` declares the commands the host supplies, and `c-timer`, an implementation of `Timer`:
+
+| Command    | Operations                                                      |
+| ---------- | --------------------------------------------------------------- |
+| `Timer`    | `sleep: co (Float) => None`, `now: () => Float`                 |
+| `Random`   | `next-int: (Int, Int) => Int`, `next-float: () => Float`        |
+| `State<S>` | `get: () => S`, `set: (S) => None`                              |
+
+Import it with `use "std/coro.kui"`, then name them through the module, as in `coro.Timer`.
