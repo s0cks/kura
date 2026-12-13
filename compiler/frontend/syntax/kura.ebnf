@@ -2,11 +2,12 @@
    Kura -- master grammar (v1)
 
    Tracks:   github.com/s0cks/kura, branch main
-   As of:    aa2b344  "test: add some record tests"  (2026-11-27)
+   As of:    3b10808  "feat: allow loading commands from std/"  (2026-12-11)
    Derived:  compiler/frontend/syntax/GRAMMAR.md, token.h, and the parser.cc /
-             expr_builder.cc changes up to aa2b344: unit tests (186db30), `???`,
+             expr_builder.cc changes up to 3b10808: unit tests (186db30), `???`,
              tuples (types, expressions, patterns, `...` in both), destructuring
-             in `let`, `match`, parameters and lambda parameters.
+             in `let`, `match`, parameters and lambda parameters, and commands
+             (`cmd`, `co`, `uses`, `given`).
 
    The hand-written parser is the source of truth. If this file and the parser
    (or tests/syntax, tests/grammar) ever disagree, the parser wins -- fix this file.
@@ -77,7 +78,8 @@ keyword       = 'let' | 'fn' | 'type' | 'concept' | 'law' | 'distinct'
               | 'use' | 'mount' | 'as' | 'extern' | 'when' | 'is' | 'static-assert'
               | 'true' | 'false' | 'None'
               | 'test' | 'assert' | 'benchmark'
-              | 'requires' | 'ensures' | 'static-requires' | 'static-ensures' | 'implies' ;
+              | 'requires' | 'ensures' | 'static-requires' | 'static-ensures' | 'implies'
+              | 'cmd' | 'co' | 'uses' | 'given' ;
 
 (* `set` is a keyword only where a set rule can start (the name `set` followed by
    another name); anywhere else it is an ordinary name: `fn set(...)`, `set(1)`. *)
@@ -104,8 +106,7 @@ source        = { item } ;
                 (* `use` lines come first, then `mount` lines, then everything else: a `use` after a `mount`,
                    or a `mount` after any other declaration, is an error *)
 
-item          = { directive } ( typeDecl | conceptDecl | fnDecl | testDecl | benchmarkDecl
-
+item          = { directive } ( typeDecl | conceptDecl | cmdDecl | fnDecl | testDecl | benchmarkDecl
                               | externDecl | useDecl | mountDecl | binding )
               | ghostItemBlock
               | setRule                                 (* no directives on set rules *)
@@ -133,14 +134,26 @@ lawDecl       = 'law' name '(' [ params ] ')' '=>' expression ;
                 (* Verified automatically during `kurac test` against every witness of the concept. *)
 
 
-fnDecl        = [ ghostMod ] 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
+fnDecl        = [ ghostMod ] [ 'co' ] 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
                 { contractClause }
                 '=>' ( { setRule } expression | '???' ) ;
 
-contractClause= ( 'requires' | 'ensures' | 'static-requires' | 'static-ensures' ) expression ;
+contractClause= ( 'requires' | 'ensures' | 'static-requires' | 'static-ensures' ) expression
+              | usesClause ;
                 (* Inside `ensures` and `static-ensures`, `_` is bound to the return value. *)
 
-externDecl    = 'extern' [ string ] 'fn' [ '<' Name { ',' Name } '>' ] cName '(' [ externParams ] ')' ':' type
+usesClause    = 'uses' typeMember { ',' typeMember } ;  (* uses CounterCmd, coro.Timer, State<Model> *)
+                (* Lists the commands the function may use. `uses _` is accepted and linted. Clauses
+                   can be written in any order and mixed with requires/ensures. *)
+
+cmdDecl       = 'cmd' Name [ '<' Name { ',' Name } '>' ] ( '=' type | '{' { cmdOp [ ',' ] } '}' ) ;
+cmdOp         = name ':' type ;                         (* a function type, `co` for a suspendable one *)
+                (* `cmd Timer { sleep: co (Float) => None, now: () => Float }`
+                   An operation's name is global to the program: it is called by its bare name inside
+                   any function that has the command in `uses`, so two commands can't share one. *)
+
+externDecl    = 'extern' 'cmd' Name [ '<' Name { ',' Name } '>' ] ( '=' type | '{' { cmdOp [ ',' ] } '}' )
+              | 'extern' [ string ] [ 'co' ] 'fn' [ '<' Name { ',' Name } '>' ] cName '(' [ externParams ] ')' ':' type
                 { contractClause }
                 [ '=>' expression ] ;
 
@@ -151,6 +164,14 @@ params        = param { ',' param } [ ',' ] ;
 param         = [ ghostMod ] ( name | tuplePattern | recordPattern ) ':' [ ghostMod ] type [ '=' expression ] ;
                 (* `~x: Int`, `ghost x: Int`, and `x: ~Int` all declare a ghost parameter.
                    Redundant `ghost` / `~` on both sides is an error. *)
+                (* a parameter can be taken apart where it is declared; the type is still
+                   required, and is of the whole parameter:
+                       fn dist((x1, y1): (Float, Float), { x: x2, y: y2 }: Vec2): Float => ...
+                       fn first((head, ...tail): (Int, Int, Int)): Int => head
+                   the record pattern has no type name here (`Point { x }: Point` is an error);
+                   the names the pattern makes are what the body sees. extern functions take
+                   the same params. A witness parameter may take a default:
+                       fn pick-first<T>(a: T, b: T, { compare }: Ord<T> = UserByAge): T => ... *)
 
 useDecl       = 'use' string [ 'as' ( name | Name ) ] ;
                 (* an interpolated string cannot be the header. A header ending in `.h` is a C header (see
@@ -172,15 +193,6 @@ setRule       = 'set' name '(' [ uiArgs ] ')' ;         (* set button(fill: blac
 
 staticAssert  = 'static-assert' '(' expression [ ',' string ] [ ',' ] ')' ;
 
-params        = param { ',' param } [ ',' ] ;
-param         = ( name | tuplePattern | recordPattern ) ':' type ;
-                (* a parameter can be taken apart where it is declared; the type is still
-                   required, and is of the whole parameter:
-                       fn dist((x1, y1): (Float, Float), { x: x2, y: y2 }: Vec2): Float => ...
-                       fn first((head, ...tail): (Int, Int, Int)): Int => head
-                   the record pattern has no type name here (`Point { x }: Point` is an error);
-                   the names the pattern makes are what the body sees. extern functions take
-                   the same params. *)
 externParams  = params [ ',' '...' ] [ ',' ]
               | '...' ;
 cName         = name | Name | raw-name ;
@@ -196,7 +208,7 @@ testDecl      = 'test' string testBody ;
                 (* the name is a plain string: an interpolated name is an error.
                    A missing name is E0035 "test is missing name". *)
 
-testBody      = '{' { assertStmt | binding | setRule | staticAssert | expression | ghostBlock | deferBlock } '}' ;
+testBody      = '{' { assertStmt | binding | setRule | staticAssert | givenExpr | expression | ghostBlock | deferBlock } '}' ;
                 (* same shape as `block`, plus `assert`. An expression, if present, is
                    last. `set` rules currently still parse here: the "disallow set
                    rules in a test" check in the parser is a TODO. *)
@@ -253,7 +265,8 @@ typeMember       = '&' typeMember                                (* second-class
                       `&T` and `Bind<T>` are second-class: allowed in parameters and locals,
                       but cannot be returned from functions or stored in records, tuples, or `Seq`s. *)
 
-parenType     = '(' [ type { ',' type } [ ',' ] ] ')' '=>' type      (* function type: (Int, Int) => Int, () => Int *)
+parenType     = [ 'co' ] '(' [ type { ',' type } [ ',' ] ] ')' '=>' type   (* function type: (Int, Int) => Int, () => Int;
+                                                                              `co (Int) => Int` is a suspendable one *)
               | '(' type ',' [ type { ',' type } [ ',' ] ] ')'       (* tuple type: (Int, String), (Int,) *)
               | '(' type ')' ;                                       (* grouping: just that type *)
                 (* what follows the `)` decides: `=>` makes a function type; otherwise two or
@@ -366,9 +379,10 @@ tupleElem     = expression
                    records, Seqs and lambdas. There is no `t.0`: take a tuple apart with a
                    tuple pattern. *)
 
-lambda        = '(' [ lambdaParam { ',' lambdaParam } [ ',' ] ] ')' '=>' expression ;
+lambda        = [ 'co' ] '(' [ lambdaParam { ',' lambdaParam } [ ',' ] ] ')' '=>' expression ;
 lambdaParam   = name | tuplePattern | recordPattern ;    (* ((a, b), c) => a + b + c *)
-                (* lambda parameters take no types *)
+                (* lambda parameters take no types. `co(x) => ...` is a suspendable lambda, used for the
+                   `co` operations of a command's implementation *)
 seq           = '[' [ expression { ',' expression } [ ',' ] ] ']' ;
 comprehension = '[' expression 'for' forHead ']' ;       (* no `fold` *)
 
@@ -383,7 +397,12 @@ updateEntry   = path ( ':' | '+=' | '-=' | '*=' | '/=' | '%=' ) expression ;
                 (* `x += v` is `x: <record>.x + v`; nested paths change the field in place;
                    a field may be updated once per update; at least one entry *)
 
-block         = '{' { binding | setRule | staticAssert | expression | ghostBlock | deferBlock } '}' ;
+block         = '{' { binding | setRule | staticAssert | givenExpr | expression | ghostBlock | deferBlock } '}' ;
+givenExpr     = 'given' expression [ record ] [ block ] ;
+                (* `given counter & coro.c-timer` installs implementations (values typed by a `cmd`,
+                   joined with `&`) for the code that follows. With no block, it covers the rest of
+                   the enclosing block; with one, only that block. The optional record is an inline
+                   implementation. *)
 ghostBlock    = ghostMod block ;
 deferBlock    = 'defer' block ;
 
@@ -492,12 +511,17 @@ uiArg         = name ':' expression
    concepts        `concept` witnesses (`let Name: Concept<T> = ...`) exist only at compile time:
                    they are elided from runtime parameters during specialization and cannot be
                    stored in runtime records, tuples, or `Seq`s.
+   commands        An operation of a `cmd` is called by its bare name inside a function that lists the
+                   command in `uses`; calling one that is not listed is an error, and listing one that is
+                   never used is a warning. A `co` operation can only be called from a `co fn` (or a `co`
+                   lambda) and not inside a `defer`. `view` can't use commands. Every operation of a
+                   command must be provided in an implementation, matching the declaration in parameter
+                   count and in whether it is `co`; two implementations of one command in a single `given`
+                   are an error. An operation resumes its caller with its value; `cancel()` inside it
+                   abandons the work instead.
    x-1             lexer ends a name before a hyphen followed only by digits, so it is a
                    subtraction; the diagnostic suggests `x - 1`.
    `[` / `..`      at the START of a line begin something new (postfix `[`, infix `..`).
-   lambda          `(...)` followed by `=>` is a lambda, EXCEPT in a guard
-                   (`pattern if guard =>`, `for ... if guard =>`) where that `=>` belongs
-                   to the arm or loop.
    `is`            in the condition of `if`, `when` and `match`, `Name {` ends the pattern:
                    `if x is Point { 1 } else { 2 }` tests `x is Point`. Parenthesize to use
                    a record pattern there: `if (x is Point { x, y }) { ... }`.
@@ -528,8 +552,6 @@ uiArg         = name ':' expression
    return type     in a function's result type `(...)` is never a function type (see parenType).
    element args    positional arguments come last: #text(fill: red, "hi").
    record update   lists at least one field.
-   block contents  only let bindings, set rules, static-asserts and ONE final expression
-                   (plus `assert` inside a test body).
    assert          legal only directly in a `test` body. The parser reports E0037 for any
                    block parsed without allow_assert (as of 186db30 that is every block
                    except a test's own body, so an `assert` nested in an if/for/match

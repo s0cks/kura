@@ -135,20 +135,6 @@ LOWER_FN(LawDecl) {
   return parts;
 }
 
-/*
-concept Ord<T> {
-  compare: (T, T) => Int,
-
-  law reflexive(a: T) =>
-    compare(a, a) == 0
-
-  law antisymmetric(a: T, b: T) =>
-    compare(a, b) == 0 == (compare(b, a) == 0)
-
-  law transitive(a: T, b: T, c: T) =>
-    compare(a, b) <= 0 && compare(b, c) <= 0 implies compare(a, c) <= 0
-}
- */
 LOWER_FN(ConceptDecl) {
   Parts parts{};
   LowerDocCommentIfExists(parts, rhs);

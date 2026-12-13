@@ -1,6 +1,5 @@
 #include "formatter/formatter.h"
 
-#include "compiler/frontend/parser.h"
 #include "compiler/frontend/syntax/parser.h"
 #include "formatter/config.h"
 #include "formatter/document.h"
