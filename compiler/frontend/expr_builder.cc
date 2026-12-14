@@ -652,12 +652,11 @@ auto ModuleBuilder::Build(const syntax::SyntaxTree& tree) -> Module* {
   return builder();
 }
 
-auto ModuleBuilder::Build(module::Module& root) -> Module* {
-  ModuleBuildContext context{};
+auto ModuleBuilder::Build(module::Module& root, ModuleBuildContext* ctx) -> Module* {
   ExprBuilder builder(this, root.GetTree());
   builder.include_tests_ = include_tests_;
   builder.graph_module_ = &root;
-  builder.context_ = &context;
+  builder.context_ = ctx;
   return builder();
 }
 
@@ -1521,6 +1520,8 @@ auto ExprBuilder::BuildUseDecl(const syntax::UseDecl* ctx) -> UseDecl* {
   if (!loaded)
     Error(where, "can't use \"" + header + "\": " + problem);
 
+  if (context_ != nullptr)
+    context_->header_paths.insert(loaded->GetIncludedFiles().begin(), loaded->GetIncludedFiles().end());
   headers_.emplace(alias, std::move(loaded));
   // `@pure use "m.h"` and `@pure(sqrt, sin) use "m.h"` say which of the
   // header's functions have no effects.

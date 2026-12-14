@@ -225,10 +225,11 @@ auto Program::Load(const std::string& path, const Options& options, std::string*
     return nullptr;
   }
 
+  expr::ModuleBuildContext mbc{};
   Module* m = nullptr;
   try {
     expr::ModuleBuilder builder(scope, true, false);
-    m = builder.Build(*module);
+    m = builder.Build(*module, &mbc);
   } catch (const expr::BuildError& exc) {
     throw std::runtime_error(exc.what());
   }

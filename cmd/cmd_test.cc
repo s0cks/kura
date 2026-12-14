@@ -143,10 +143,11 @@ COMMAND_FN(test) {
     return EXIT_SUCCESS;
   }
 
+  expr::ModuleBuildContext mbc{};
   Module* m = nullptr;
   try {
     expr::ModuleBuilder builder(scope, true, false);
-    m = builder.Build(*root_mod);
+    m = builder.Build(*root_mod, &mbc);
   } catch (const expr::BuildError& exc) {
     throw CommandError(exc.what());
   }

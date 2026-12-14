@@ -2,7 +2,9 @@
 #define KURA_C_IMPORT_H
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -51,6 +53,7 @@ class CHeader {
   std::unordered_map<std::string, Function> functions_{};
   std::unordered_map<std::string, Constant> constants_{};
   std::unordered_map<std::string, Type> types_{};
+  std::set<std::filesystem::path> included_{};
 
   explicit CHeader(std::string path) :
     path_(std::move(path)) {}
@@ -75,6 +78,10 @@ class CHeader {
   auto FindType(const std::string& name) const -> const Type* {
     const auto it = types_.find(name);
     return it == types_.end() ? nullptr : &it->second;
+  }
+
+  auto GetIncludedFiles() const -> const std::set<std::filesystem::path>& {
+    return included_;
   }
 
   // Parses `header`; null, with `error` saying why, if clang can't.

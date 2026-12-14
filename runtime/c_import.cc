@@ -434,6 +434,24 @@ auto CHeader::Load(const std::string& header, std::string* error) -> std::shared
   // Object-like macros that are a single number or string: `M_PI`, `EOF`.
   auto& pp = ast->getPreprocessor();
   auto& sources = ast->getSourceManager();
+  for (auto it = sources.fileinfo_begin(); it != sources.fileinfo_end(); ++it) {
+    const clang::FileEntry* file = it->first;
+    if (!file)
+      continue;
+
+    const llvm::StringRef raw_name = file->tryGetRealPathName();
+    if (raw_name.empty() || raw_name == "kura-import.c" || raw_name.ends_with("/kura-import.c") ||
+        raw_name.starts_with("<"))
+      continue;
+
+    const llvm::StringRef real_path = file->tryGetRealPathName();
+    const llvm::StringRef chosen = !real_path.empty() ? real_path : raw_name;
+    std::error_code ec{};
+    const auto canon = std::filesystem::weakly_canonical(std::filesystem::path(chosen.str()), ec);
+    if (!ec && std::filesystem::exists(canon, ec)) {
+      result->included_.insert(canon);
+    }
+  }
   std::vector<std::pair<std::string, std::string>> aliases{};
   for (const auto& it : pp.macros()) {
     const auto name = it.first->getName().str();

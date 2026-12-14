@@ -169,9 +169,9 @@ struct CliOptions {
   bool emit_llvm = false;
   std::string emit_object{};
   std::string emit_header{};
+  std::string depfile{};
   bool emit_main = false;
 
-  // Mode flags
   std::string filter{};
   bool fail_fast = false;
   bool pager = true;

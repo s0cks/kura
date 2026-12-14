@@ -1,9 +1,11 @@
 #ifndef KURA_EXPR_BUILDER_H
 #define KURA_EXPR_BUILDER_H
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -107,6 +109,11 @@ struct ModuleInfo {
 // import it, and keeps the prefix it was first imported under.
 struct ModuleBuildContext {
   std::unordered_map<std::string, std::unique_ptr<ModuleInfo>> infos{};
+  std::set<std::filesystem::path> header_paths{};
+
+  auto GetImportedHeaders() const -> const std::set<std::filesystem::path>& {
+    return header_paths;
+  }
 };
 
 class ExprBuilder;
@@ -158,7 +165,7 @@ class ModuleBuilder {
 
   // A program of several files: `root` and the modules it imports, loaded and checked (see frontend/module).
   // Everything is built into one Module, the imported modules' names under the names they were imported as.
-  auto Build(module::Module& root) -> Module*;
+  auto Build(module::Module& root, ModuleBuildContext* ctx) -> Module*;
 
   auto operator()(const syntax::SyntaxTree& tree) -> Module* {
     return Build(tree);

@@ -6,6 +6,7 @@
 
 #include "cmd/cmd.h"
 #include "frontend/expr_builder.h"
+#include "util/depfile_generator.h"
 
 namespace kura::cmd {
 
@@ -111,6 +112,10 @@ COMMAND_ARGS(build) {
       .help("Emit native object file (.o)")
       .default_value(std::string{})
       .store_into(opts.emit_object);
+  cmd.add_argument("--depfile", "-MF")
+     .help("Write Makefile-compatible dependency file (.d)")
+     .default_value(std::string{})
+     .store_into(opts.depfile);
   cmd.add_argument("--emit-main")
       .help("")
       .flag()
@@ -168,10 +173,11 @@ COMMAND_FN(build) {
   }
 
   LocalScope* scope = LocalScope::New();
+  expr::ModuleBuildContext build_context{};
   Module* m = nullptr;
   try {
     expr::ModuleBuilder builder(scope, false, false);
-    m = builder.Build(*root_mod);
+    m = builder.Build(*root_mod, &build_context);
   } catch (const expr::BuildError& exc) {
     throw CommandError(exc.what());
   }
@@ -222,6 +228,30 @@ COMMAND_FN(build) {
 
     if (!linked) {
       std::cerr << "error: " << error << '\n';
+      return EXIT_FAILURE;
+    }
+  }
+
+  if (!opts.depfile.empty()) {
+    std::set<std::filesystem::path> deps{};
+    for (const auto* mod : graph.GetBuildOrder(*root_mod))
+      deps.insert(mod->GetPath());
+    for (const auto& hdr : build_context.header_paths)
+      deps.insert(hdr);
+    for (const auto& c_src : opts.c_sources)
+      deps.insert(module::Canonicalize(c_src));
+
+    std::vector<std::filesystem::path> targets{};
+    if (!opts.emit_object.empty())
+      targets.emplace_back(opts.emit_object);
+    if (!opts.emit_header.empty())
+      targets.emplace_back(opts.emit_header);
+    if (opts.emit_main)
+      targets.emplace_back(opts.output.empty() ? std::filesystem::path(opts.filename).stem().string() : opts.output);
+
+    std::string dep_err{};
+    if (!DepfileGenerator::Generate(std::filesystem::path(opts.depfile), targets, deps, &dep_err)) {
+      std::cerr << "error: " << dep_err << '\n';
       return EXIT_FAILURE;
     }
   }
