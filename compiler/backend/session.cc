@@ -229,9 +229,28 @@ auto Session::Click(const double x, const double y, bool* handled, std::string* 
   const auto focused = rt::input::Click(x, y);
   rt::KuraValue message{};
   const auto hit = kura_rt_event_hit(rt::kEventClick, x, y, &message) != 0;
+  auto dismissed = false;
   if (handled != nullptr)
     *handled = hit || focused;
-  return !hit || Send(message, error);
+  if (hit && !Send(message, error))
+    return false;
+
+  // what is open and was clicked away from is told so, after what was clicked: a menu has its list under the click, and
+  // an option that is picked is picked before the menu is closed
+  for (uint64_t index = 0;; ++index) {
+    rt::KuraValue outside{};
+    const auto result = kura_rt_event_outside(x, y, index, &outside);
+    if (result == 0)
+      break;
+    if (result == 1) {
+      dismissed = true;
+      if (!Send(outside, error))
+        return false;
+    }
+  }
+  if (handled != nullptr)
+    *handled = hit || focused || dismissed;
+  return true;
 }
 
 auto Session::TextInput(const std::string_view utf8, bool* handled, std::string* error) -> bool {
@@ -260,6 +279,17 @@ auto Session::SelectedText() const -> std::string {
 
 auto Session::InputBlinking() const -> bool {
   return rt::input::Blinking();
+}
+
+auto Session::Slide(const rt::SlidePhase phase, const double x, const double y, bool* handled, std::string* error)
+    -> bool {
+  rt::KuraValue message{};
+  const auto result = kura_rt_event_slide(phase, x, y, &message);
+  if (phase == rt::kSlidePress && (result & 1) != 0)
+    kura_rt_tooltip_dismiss();
+  if (handled != nullptr)
+    *handled = (result & 1) != 0;
+  return (result & 2) == 0 || Send(message, error);
 }
 
 auto Session::Scroll(const double x, const double y, const double dx, const double dy, bool* handled,

@@ -13,7 +13,8 @@ constexpr auto kInfinity = std::numeric_limits<double>::infinity();
 constexpr KindMask kElements = (KindMask{1} << static_cast<unsigned>(Kind::kDynamic)) - 1;
 constexpr KindMask kBoxes = kElements & ~MaskOf(Kind::kFragment);
 constexpr KindMask kContainers = MaskOf(Kind::kView) | MaskOf(Kind::kBlock) | MaskOf(Kind::kSurface) |
-                                 MaskOf(Kind::kList) | MaskOf(Kind::kScroll) | MaskOf(Kind::kButton);
+                                 MaskOf(Kind::kList) | MaskOf(Kind::kScroll) | MaskOf(Kind::kButton) |
+                                 MaskOf(Kind::kClip) | MaskOf(Kind::kStack);
 constexpr KindMask kFields = MaskOf(Kind::kText) | MaskOf(Kind::kInput);
 
 constexpr TypeMask kBool = TypeBit(CompileType::kBool);
@@ -88,17 +89,27 @@ auto BuildSchema() -> std::vector<PropertyDef> {
   add("direction", MaskOf(Kind::kLine), kString, kLineDirections);
 
   add("color", kFields, kColor);
-  add("size", kFields, kPx, {}, 0);
-  add("font-family", kFields, kString);
+  add("color", MaskOf(Kind::kProgress) | MaskOf(Kind::kToggle) | MaskOf(Kind::kSlider) |
+                           MaskOf(Kind::kSelect),
+      kColor);
+  add("value", MaskOf(Kind::kSlider), kNumbers, {}, 0, 1);
+  add("value", MaskOf(Kind::kToggle), kBool);
+  add("size", kFields | MaskOf(Kind::kSelect), kPx, {}, 0);
+  add("font-family", kFields | MaskOf(Kind::kSelect), kString);
+  add("options", MaskOf(Kind::kSelect), TypeBit(CompileType::kSeq));
+  add("value", MaskOf(Kind::kSelect), TypeBit(CompileType::kInt), {}, 0);
+  add("open", MaskOf(Kind::kSelect), kBool);
+  add("menu-fill", MaskOf(Kind::kSelect), kColor);
   add("text-align", kFields, kString, kTextAligns);
   add("placeholder", MaskOf(Kind::kInput), kString);
   add("readonly", MaskOf(Kind::kInput), kBool);
 
-  add("source", MaskOf(Kind::kImage), kString);
   add("fit", MaskOf(Kind::kImage), kString, kFits);
 
   add("on-click", kBoxes, kMessages, {}, -kInfinity, kInfinity, true);
   add("on-input", MaskOf(Kind::kInput), kMessages, {}, -kInfinity, kInfinity, true);
+  add("on-change", MaskOf(Kind::kSlider) | MaskOf(Kind::kSelect), kMessages, {}, -kInfinity, kInfinity, true);
+  add("on-dismiss", MaskOf(Kind::kSelect), kMessages, {}, -kInfinity, kInfinity, true);
   add("on-scroll", MaskOf(Kind::kScroll) | MaskOf(Kind::kList), kMessages, {}, -kInfinity, kInfinity, true);
   return defs;
 }

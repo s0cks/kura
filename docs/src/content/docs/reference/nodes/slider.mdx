@@ -1,0 +1,39 @@
+---
+title: "#slider"
+description: A track with a thumb to drag along it.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+A track with a thumb. It keeps nothing: `value` is where the thumb is, and dragging sends the `on-change` Message with where the pointer is, which `update` makes the next `value` from.
+
+<Example>
+
+```kura
+type Message = Moved(Float)
+
+#slider(value: model.volume, on-change: Moved, color: blue)
+```
+
+</Example>
+
+<PropertyTable inherits="box">
+  <Property name="value" types={["Float"]}>
+    Where the thumb is, between `0` and `1`.
+  </Property>
+  <Property name="color" types={["Color"]}>
+    The color of the track up to the thumb, and of the thumb. Black if it isn't set.
+  </Property>
+  <Property name="on-change" types={["Message"]}>
+    The variant to send when the thumb is pressed or dragged. Its payload is a Float from `0` to `1`.
+  </Property>
+</PropertyTable>
+
+## Behavior
+
+- `fill` is the color of the track after the thumb. It is 200px wide, with a 16px thumb on a 4px track, if `width` and `height` aren't set.
+- A press takes the slider, and every move after it is its until the button is let go, wherever the pointer goes (`Session::Slide`).
+- The payload is a fraction. A model that wants another range turns it into one in `update`: `{ state | volume: min + f * (max - min) }`.

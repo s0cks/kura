@@ -1,6 +1,6 @@
 ---
 title: "#image"
-description: Renders an image inside a box.
+description: Renders a picture inside a box.
 ---
 
 import Example from "../../../../components/Example.astro";
@@ -9,7 +9,7 @@ import Property from "../../../../components/Property.astro";
 import PropertyTable from "../../../../components/PropertyTable.astro";
 import TableSeparator from "../../../../components/TableSeparator.astro";
 
-A <Node name="box" /> for rendering an image or texture.
+A <Node name="box" /> with a picture in it: a PNG or a JPEG, read from a file.
 
 <Example>
 
@@ -26,10 +26,17 @@ A <Node name="box" /> for rendering an image or texture.
 
 <PropertyTable inherits="box">
   <Property name="fit" types={["String"]} initial='"fill"'>
-    How the image scales inside its box: `"contain"`, `"cover"`, `"fill"`, or `"none"`.
+    How the picture is made to fit its box: `"contain"` (all of it, as large as it can be and keep its shape, in the middle), `"cover"` (all of the box, with as much of the picture as that takes, from the middle), `"fill"` (all of it, all of the box, whatever shape that is), or `"none"` (as it is, in the middle, cut off at the box). It has to be written out.
   </Property>
   <TableSeparator text="Positional Properties" color="primary" />
   <Property name="source" types={["String"]}>
-    The source URI or path for the image.
+    The file of the picture, as a path: relative ones are from where the program is run. A PNG or a JPEG, by what is in the file and not by what it is called.
   </Property>
 </PropertyTable>
+
+## Behavior
+
+- The picture is read the first time it is drawn and kept. A file that can't be read, or isn't a PNG or a JPEG, is said so once on stderr and draws nothing.
+- It has no size of its own to the layout: give it a `width` and a `height`, or let what it is in size it (`grow`, or stretch).
+- It is drawn over the box's `fill`, with its pixels as light as `opacity` says. `radius` rounds the box, not the picture.
+- To draw something that depends on the model, such as a switch, choose the `source` from the model's state.

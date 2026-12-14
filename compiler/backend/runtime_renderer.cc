@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -242,6 +243,15 @@ void kura_rt_render_text(const double x, const double y, const char* utf8, const
   const KuraVec2 pos{static_cast<float>(x), static_cast<float>(y)};
   const KuraTextStyle style{size, family, family == nullptr ? 0 : static_cast<size_t>(family_length)};
   Record("kura_rt_draw_text", ops.draw_text(tl_renderer.self, pos, utf8, static_cast<size_t>(length), style, *color));
+}
+
+void kura_rt_render_image(const KuraRect* dst, const KuraImage* image, const KuraRect* src, const float opacity) {
+  const auto& ops = Current("kura_rt_draw_image");
+  // an op that was added after the renderer was built isn't there: the picture is left out, and nothing else is wrong
+  constexpr auto kEnd = offsetof(KuraRendererOps, draw_image) + sizeof(ops.draw_image);
+  if (ops.struct_size < kEnd || ops.draw_image == nullptr)
+    return;
+  Record("kura_rt_draw_image", ops.draw_image(tl_renderer.self, *dst, image, *src, opacity));
 }
 
 void kura_rt_push_clip(const KuraRect* rect) {

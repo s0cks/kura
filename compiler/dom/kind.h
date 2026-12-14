@@ -6,22 +6,29 @@
 #include <string_view>
 
 // clang-format off
-#define FOR_EACH_ELEMENT_NODE(V)  \
-  V(Fragment, "fragment")         \
-  V(View,     "view")             \
-  V(Block,    "block")            \
-  V(Surface,  "surface")          \
-  V(List,     "list")             \
-  V(Scroll,   "scroll")           \
-  V(Button,   "button")           \
-  V(Line,     "line")             \
-  V(Text,     "text")             \
-  V(Image,    "image")            \
-  V(Input,    "input")            \
-  V(Progress, "progress")         \
-  V(Spacer,   "spacer")           \
-  V(Viewport, "viewport")         \
-  V(Canvas,   "canvas")
+#define FOR_EACH_ELEMENT_NODE(X)  \
+  X(Fragment, "fragment")         \
+  X(View,     "view")             \
+  X(Block,    "block")            \
+  X(Surface,  "surface")          \
+  X(List,     "list")             \
+  X(Scroll,   "scroll")           \
+  X(Button,   "button")           \
+  X(Line,     "line")             \
+  X(Text,     "text")             \
+  X(Image,    "image")            \
+  X(Input,    "input")            \
+  X(Progress, "progress")         \
+  X(Spacer,   "spacer")           \
+  X(H,        "h")                \
+  X(V,        "v")                \
+  X(Clip,     "clip")             \
+  X(Toggle,   "toggle")           \
+  X(Stack,    "stack")            \
+  X(Slider,   "slider")           \
+  X(Select,   "select")           \
+  X(Viewport, "viewport")         \
+  X(Canvas,   "canvas")
 // clang-format on
 
 namespace kura::dom {
@@ -96,6 +103,8 @@ static inline constexpr auto CanHaveChildren(const Kind kind) -> bool {
     case Kind::kList:
     case Kind::kScroll:
     case Kind::kButton:
+    case Kind::kClip:
+    case Kind::kStack:
       return true;
     default:
       return false;

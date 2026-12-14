@@ -1,0 +1,32 @@
+---
+title: "#stack"
+description: Container that layers its children over each other.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+A <Node name="container" /> whose children all sit in the same box, one over the next in the order they are written.
+
+<Example>
+
+```kura
+#stack(width: 200px, height: 100px) {
+  #block(grow: 1, fill: gray)
+  #text("over the block")
+  #block(width: 50px, height: 20px, fill: red, align-self: "end")
+}
+```
+
+</Example>
+
+<PropertyTable inherits="container"></PropertyTable>
+
+## Behavior
+
+- A stack is a column in which every child is at the top. `align` (and a child's `align-self`) is where each is across: `stretch`, the default, is as wide as the stack. `justify` is where each is down: `start`, `center` or `end`.
+- A child with `grow` and no `height` is as tall as the stack.
+- With no `width` or `height` the stack is as large as its largest child. `gap` has no effect.
+- Each child is painted whole, boxes and text, before the next, so a later child is over the text of an earlier one.

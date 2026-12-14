@@ -4468,8 +4468,13 @@ auto ExprBuilder::BuildUi(const syntax::UiElement* ctx) -> Expr* {
       }
       case syntax::Arg::kPositional: {
         // Views are not specified yet: a positional argument, as in
-        // `#text(model.message)`, is stored as the `value` property.
-        const auto property = Property::FindOrCreate(String::New("value"), Type::NoneType());
+        // `#text(model.message)`, is stored as the `value` property. The space is the exception, as in Typst:
+        // `#h(8px)` is 8px of width, `#v(1fr)` a share of the height, and `#image("logo.png")` is the file of the picture.
+        const auto name = *kind == NodeExpr::Kind::kH       ? "width"
+                          : *kind == NodeExpr::Kind::kV       ? "height"
+                          : *kind == NodeExpr::Kind::kImage   ? "source"
+                                                              : "value";
+        const auto property = Property::FindOrCreate(String::New(name), Type::NoneType());
         properties.push_back(StorePropertyExpr::New(property, Build(arg->value)));
         break;
       }

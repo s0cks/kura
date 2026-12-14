@@ -1,0 +1,27 @@
+---
+title: "#clip"
+description: Container that cuts off what overflows it.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+A <Node name="container" /> that paints only what is inside its box, with the corners it has. It doesn't scroll: use <Node name="scroll" /> to move the content.
+
+<Example>
+
+```kura
+#clip(width: 100px, height: 40px, radius: 6px) {
+  #text("this is longer than the clip it is in")
+}
+```
+
+</Example>
+
+<PropertyTable inherits="container"></PropertyTable>
+
+## Behavior
+
+- What is clipped can't be hit either: a click outside the box doesn't reach what is cut off.

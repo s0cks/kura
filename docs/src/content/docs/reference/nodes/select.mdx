@@ -1,0 +1,65 @@
+---
+title: "#select"
+description: A dropdown to pick one of a few words.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+A header that shows the option that is chosen, with a menu under it, over everything else, when it is open. It keeps nothing: the choice and whether the menu is open are the view's, and a click is a Message that `update` makes the next ones from.
+
+<Example>
+
+```kura
+type Message = OpenMenu | Picked(Int) | Closed
+
+#select(
+  options: ["Easy", "Normal", "Hard"],
+  value: model.choice,
+  open: model.open,
+  on-click: OpenMenu,
+  on-change: Picked,
+  on-dismiss: Closed,
+)
+```
+
+</Example>
+
+<PropertyTable inherits="box">
+  <Property name="options" types={["Seq<String>"]}>
+    The words in the menu, written out as a list of strings. At least one.
+  </Property>
+  <Property name="value" types={["Int"]}>
+    The number of the option that is chosen, from `0`. It has to be one of the options.
+  </Property>
+  <Property name="open" types={["Bool"]}>
+    Whether the menu is shown.
+  </Property>
+  <Property name="on-click" types={["Message"]}>
+    Sent when the header is clicked. It is for `update` to open the menu, or to close it if it is open.
+  </Property>
+  <Property name="on-change" types={["Message"]}>
+    The variant to send when a row is clicked, written without its payload: the payload is the number of the row.
+  </Property>
+  <Property name="on-dismiss" types={["Message"]}>
+    Sent when a click lands away from both the header and the menu while the menu is open.
+  </Property>
+  <Property name="color" types={["Color"]}>
+    The color of the text. Black if it isn't set.
+  </Property>
+  <Property name="menu-fill" types={["Color"]}>
+    The color of the menu. White if it isn't set.
+  </Property>
+  <Property name="size" types={["Px"]}>
+    The size of the text, of the header and of the menu.
+  </Property>
+</PropertyTable>
+
+## Behavior
+
+- The header is 160px wide with 6px of padding if `width` and `padding` aren't set, and has a 1px black border with `radius: 4px` unless `fill`, `border-color`, `border-width` or `radius` say otherwise. The menu has the header's border and radius.
+- The menu hangs from the bottom of the header and is as wide as it. It takes no room in the layout, and it isn't cut off by what its select is in (a <Node name="scroll" /> or a <Node name="clip" />): it is drawn after everything else, and a click on it is looked up before anything under it.
+- The option that is chosen is shaded in the menu.
+- A click that is on neither the header nor the menu sends `on-dismiss`, after the Message of whatever was clicked.

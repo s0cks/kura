@@ -1,6 +1,7 @@
 #ifndef KURA_BACKEND_DOM_LOWERING_H
 #define KURA_BACKEND_DOM_LOWERING_H
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -43,6 +44,8 @@ class DomLowering : public dom::Visitor {
     Value* text = nullptr;  // a text's content
     // the mark after what is inside a scroll container, where its clip ends
     bool end = false;
+    // the mark before each layer of a stack: what is painted after it is over everything before it
+    bool layer = false;
   };
 
   NodeVisitor* host_;
@@ -52,6 +55,9 @@ class DomLowering : public dom::Visitor {
   Value* active_clip_ = nullptr;
   std::unordered_map<const dom::Node*, Resolved> resolved_{};
   std::vector<Op> ops_{};
+  // What is drawn over all the rest, after it: a menu that is open is over everything that is drawn after its select,
+  // and is not cut off by what its select is in. They are the draws that have not been made yet.
+  std::vector<std::function<bool()>> overlays_{};
   PaintPass pass_ = kAll;
   std::vector<Value*> clip_stack_{};
   const FlowGraphBuilder::HoleScope* hole_ = nullptr;
@@ -77,6 +83,12 @@ class DomLowering : public dom::Visitor {
   auto DrawScroll(const Op& op) -> bool;
   auto EmitBox(dom::Node* node, bool always, Value* rect = nullptr) -> bool;
   auto DrawLine(dom::Node& op) -> bool;
+  auto DrawProgress(dom::Node* node) -> bool;
+  auto DrawToggle(dom::Node* node) -> bool;
+  auto DrawSlider(dom::Node* node) -> bool;
+  auto DrawSelect(const Op& op) -> bool;
+  auto DrawSelectMenu(dom::Node* node) -> bool;
+  void EmitIf(Value* condition, const char* name, const std::function<void()>& then);
   auto DrawText(const Op& op) -> bool;
   auto DrawInputBox(dom::Node* node) -> bool;
   auto DrawImage(dom::Node* node) -> bool;
@@ -101,6 +113,13 @@ class DomLowering : public dom::Visitor {
   auto VisitDynamic(dom::Node* node) -> bool override;
   auto VisitBind(dom::Node* node) -> bool override;
   auto VisitLine(dom::Node* node) -> bool override;
+  auto VisitClip(dom::Node* node) -> bool override;
+  auto VisitProgress(dom::Node* node) -> bool override;
+  auto VisitToggle(dom::Node* node) -> bool override;
+  auto VisitStack(dom::Node* node) -> bool override;
+  auto VisitSlider(dom::Node* node) -> bool override;
+  auto VisitSelect(dom::Node* node) -> bool override;
+  auto VisitImage(dom::Node* node) -> bool override;
 
   auto Lower(dom::Node* root) -> bool;
 };

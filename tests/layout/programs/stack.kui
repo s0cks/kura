@@ -1,0 +1,6 @@
+// args: 1
+fn view(n: Int): Node =>
+  #stack(width: 200px, height: 100px) {
+    #block(grow: 1, fill: blue)
+    #button(width: 50px, height: 20px, fill: red, align-self: "end")
+  }

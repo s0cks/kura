@@ -1,0 +1,29 @@
+---
+title: "#v"
+description: Vertical space, as in Typst.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+Takes up room down the column, and draws nothing. The positional argument is its `height`.
+
+<Example>
+
+```kura
+#surface(direction: "column") {
+  #text("top")
+  #v(12px)
+  #text("below")
+}
+```
+
+</Example>
+
+<PropertyTable inherits="box"></PropertyTable>
+
+## Behavior
+
+- `#v(12px)` is 12px tall, `#v(10%)` a share of its parent, and `#v(1fr)` a share of the free space.

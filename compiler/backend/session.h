@@ -158,6 +158,14 @@ class Session {
   // `on-scroll`, its Message is sent too, as `Send` does. Nothing there to scroll isn't an error: `*handled` is
   // false, and the wheel is the host's.
   auto Scroll(double x, double y, double dx, double dy, bool* handled, std::string* error) -> bool;
+
+  // Host => UI. A slider: the pointer was pressed (`kSlidePress`), moved while it was held (`kSlideDrag`) or let go
+  // (`kSlideRelease`) at (x, y), in the coordinates of the last frame. A press on a `#slider` takes it, and the moves
+  // after it, wherever they go, are its until the release. Each press and move sends the slider's `on-change`
+  // Message, with the place along it (from 0 to 1) as what it holds, as `Send` does, and the next `Render` shows what
+  // `update` made of it. `*handled` is whether the gesture is a slider's: if it is, the host should render again and
+  // not take it for a click, or a scroll.
+  auto Slide(rt::SlidePhase phase, double x, double y, bool* handled, std::string* error) -> bool;
 };
 }  // namespace kura
 

@@ -626,5 +626,73 @@ TEST_F(LayoutTest, WideTreeScales) {
   EXPECT_NEAR(boxes[51].x, 0, 1e-3);
   EXPECT_NEAR(boxes[51].y, boxes[1].y + 20, 1.0);
 }
+
+TEST_F(LayoutTest, StackPutsEveryChildInTheSameBox) {
+  auto stack = Fixed(200, 100);
+  stack.display = Display::kStack;
+  Add(kNoNode, stack);
+  Style fills{};
+  fills.grow = 1;
+  Add(0, fills);
+  auto badge = Fixed(50, 20);
+  badge.align_self = Align::kEnd;
+  Add(0, badge);
+  auto middle = Fixed(40, 40);
+  middle.align_self = Align::kCenter;
+  Add(0, middle);
+  Run(400, 300);
+  ExpectBox(1, 0, 0, 200, 100);
+  ExpectBox(2, 150, 0, 50, 20);
+  ExpectBox(3, 80, 0, 40, 40);
+}
+
+TEST_F(LayoutTest, StackIsAsLargeAsItsLargestChildAndJustifiesDown) {
+  Style outer{};
+  outer.width = L::Px(300);
+  outer.height = L::Px(100);
+  Add(kNoNode, outer);
+  Style stack{};
+  stack.display = Display::kStack;
+  stack.justify = Justify::kCenter;
+  stack.align_self = Align::kStart;
+  Add(0, stack);
+  Add(1, Fixed(60, 30));
+  Add(1, Fixed(20, 80));
+  Run(300, 100);
+  ExpectBox(1, 0, 0, 60, 80);
+  ExpectBox(2, 0, 25, 60, 30);
+  ExpectBox(3, 0, 0, 20, 80);
+}
+
+TEST_F(LayoutTest, OverlayHangsFromItsParentAndTakesNoRoom) {
+  Add(kNoNode, Style{});
+  Style above{};
+  above.height = L::Px(20);
+  Add(0, above);
+  auto header = Fixed(160, 30);
+  header.direction = Direction::kRow;
+  Add(0, header);
+  Style label{};
+  label.grow = 1;
+  Add(2, label);
+  Style menu{};
+  menu.display = Display::kOverlay;
+  menu.direction = Direction::kColumn;
+  Add(2, menu);
+  Style row{};
+  row.height = L::Px(24);
+  for (auto i = 0; i < 3; ++i)
+    Add(4, row);
+  Style below{};
+  below.height = L::Px(20);
+  Add(0, below);
+  Run(400, 300);
+  ExpectBox(2, 0, 20, 160, 30);
+  ExpectBox(3, 0, 20, 160, 30);
+  ExpectBox(4, 0, 50, 160, 72);
+  ExpectBox(7, 0, 98, 160, 24);
+  // the menu is no room: what is after the header is where it would be without it
+  ExpectBox(8, 0, 50, 400, 20);
+}
 }  // namespace
 }  // namespace kura::layout

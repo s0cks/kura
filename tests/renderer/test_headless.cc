@@ -1,6 +1,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "headless_util.h"
 
@@ -772,4 +773,72 @@ TEST(Headless, TwoRenderersDontShareState) {
   EXPECT_TRUE(!a.InFrame());
   EXPECT_TRUE(b.InFrame());
   db.End();
+}
+
+// ---- images ---------------------------------------------------------------
+
+namespace {
+// 4 by 2: a red, a green, a blue and a half transparent white column
+struct Picture {
+  std::vector<uint8_t> rgba{};
+  KuraImage image{};
+
+  Picture() {
+    const uint8_t columns[4][4] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 255, 128}};
+    for (auto y = 0; y < 2; y++) {
+      for (const auto& column : columns)
+        rgba.insert(rgba.end(), column, column + 4);
+    }
+    image = KuraImage{7, 4, 2, rgba.data()};
+  }
+};
+}  // namespace
+
+TEST(Headless, DrawImageIsRecordedAndScaledToFillItsRect) {
+  HeadlessRenderer renderer(Options(true, {0, 0, 0, 1}));
+  const auto abi = renderer.Abi();
+  const Picture picture;
+  ASSERT_EQ(abi.ops->begin_frame(abi.self, 8, 4), KURA_RENDERER_OK);
+  EXPECT_EQ(abi.ops->draw_image(abi.self, {0, 0, 8, 4}, &picture.image, {0, 0, 4, 2}, 1.0f), KURA_RENDERER_OK);
+  ASSERT_EQ(abi.ops->end_frame(abi.self), KURA_RENDERER_OK);
+
+  ASSERT_EQ(renderer.GetCommands().size(), 1u);
+  EXPECT_TRUE(renderer.GetCommands()[0].kind == Command::Kind::kImage);
+  EXPECT_EQ(renderer.GetCommands()[0].image, 7u);
+  EXPECT_NE(renderer.DumpCommands().find("image 0 0 8 4 src 0 0 4 2 id 7 1"), std::string::npos);
+  // the edges are the picture's own colors, and between them it is smooth
+  EXPECT_TRUE(renderer.PixelAt(0, 1) == (Rgba8{255, 0, 0, 255}));
+  EXPECT_TRUE(renderer.PixelAt(1, 1) == (Rgba8{191, 64, 0, 255}));
+  // half transparent over the black that the frame was cleared to
+  EXPECT_TRUE(renderer.PixelAt(7, 1) == (Rgba8{128, 128, 128, 255}));
+}
+
+TEST(Headless, DrawImageIsClippedAndLightenedByItsOpacity) {
+  HeadlessRenderer renderer(Options(true, {0, 0, 0, 1}));
+  const auto abi = renderer.Abi();
+  const Picture picture;
+  ASSERT_EQ(abi.ops->begin_frame(abi.self, 4, 2), KURA_RENDERER_OK);
+  ASSERT_EQ(abi.ops->push_clip(abi.self, {0, 0, 2, 2}), KURA_RENDERER_OK);
+  ASSERT_EQ(abi.ops->draw_image(abi.self, {0, 0, 4, 2}, &picture.image, {0, 0, 4, 2}, 0.5f), KURA_RENDERER_OK);
+  ASSERT_EQ(abi.ops->pop_clip(abi.self), KURA_RENDERER_OK);
+  ASSERT_EQ(abi.ops->end_frame(abi.self), KURA_RENDERER_OK);
+  EXPECT_TRUE(renderer.PixelAt(0, 0) == (Rgba8{128, 0, 0, 255}));
+  EXPECT_TRUE(renderer.PixelAt(1, 0) == (Rgba8{0, 128, 0, 255}));
+  // outside the clip nothing was drawn
+  EXPECT_TRUE(renderer.PixelAt(2, 0) == (Rgba8{0, 0, 0, 255}));
+}
+
+TEST(Headless, DrawImageRejectsWhatIsNotAnImage) {
+  HeadlessRenderer renderer;
+  const auto abi = renderer.Abi();
+  const Picture picture;
+  EXPECT_EQ(abi.ops->draw_image(abi.self, {0, 0, 4, 2}, &picture.image, {0, 0, 4, 2}, 1.0f),
+            KURA_RENDERER_ERR_NOT_IN_FRAME);
+  ASSERT_EQ(abi.ops->begin_frame(abi.self, 4, 2), KURA_RENDERER_OK);
+  EXPECT_EQ(abi.ops->draw_image(abi.self, {0, 0, 4, 2}, nullptr, {0, 0, 4, 2}, 1.0f), KURA_RENDERER_ERR_INVALID_ARG);
+  const KuraImage empty{1, 0, 0, nullptr};
+  EXPECT_EQ(abi.ops->draw_image(abi.self, {0, 0, 4, 2}, &empty, {0, 0, 4, 2}, 1.0f), KURA_RENDERER_ERR_INVALID_ARG);
+  EXPECT_EQ(abi.ops->draw_image(abi.self, {0, 0, 4, 2}, &picture.image, {0, 0, 4, 2}, std::nanf("")),
+            KURA_RENDERER_ERR_INVALID_ARG);
+  ASSERT_EQ(abi.ops->end_frame(abi.self), KURA_RENDERER_OK);
 }

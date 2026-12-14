@@ -28,8 +28,10 @@ auto RectPastClipInstr::ToString() const -> std::string {
 
 auto DrawImageInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "DrawImageInstr(";
-  ss << "source=" << Name(GetSource());
+  ss << "DrawImageInstr(" << Name(GetRect()) << ", ";
+  ss << "source=" << Name(GetSource()) << ", ";
+  ss << "fit=" << GetFit() << ", ";
+  ss << "opacity=" << Name(GetOpacity());
   ss << ")";
   return ss.str();
 }

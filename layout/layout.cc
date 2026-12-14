@@ -62,9 +62,39 @@ void Engine::CollectItems(const NodeId parent, std::vector<NodeId>* items, std::
       has_contents_ = true;
       contents->push_back(child);
       CollectItems(child, items, contents);
-    } else {
+    } else if (nodes_[child].style.display != Display::kOverlay) {
       items->push_back(child);
     }
+  }
+}
+
+// What hangs from a box: its overlays, below it. They are what the parent is not made of, so they are placed once the
+// parent's box is known, and the content of a contents child isn't searched, as it isn't a box.
+void Engine::PlaceOverlays(const NodeId parent, const Scalar ox, const Scalar oy, const Scalar width,
+                           const Scalar height) {
+  for (auto child = nodes_[parent].first_child; child != kNoNode; child = nodes_[child].next_sibling) {
+    const auto& style = nodes_[child].style;
+    if (style.display != Display::kOverlay)
+      continue;
+
+    const auto margin_left = ResolveOr(style.margin.left, width, 0);
+    const auto margin_top = ResolveOr(style.margin.top, width, 0);
+    auto w = Resolve(style.width, width);
+    if (!IsDefined(w))
+      w = std::max(width - margin_left - ResolveOr(style.margin.right, width, 0), 0.0f);
+    auto h = Resolve(style.height, height);
+    if (!IsDefined(h))
+      h = SizeChild(child, w, kUndefined, kUndefined, kUndefined, width).height;
+    const auto pad = ResolvePadding(style, width);
+    w = Clamp(w, std::max(ResolveOr(style.min_width, width, 0), pad.left + pad.right), Resolve(style.max_width, width));
+    h = Clamp(h, std::max(ResolveOr(style.min_height, height, 0), pad.top + pad.bottom),
+              Resolve(style.max_height, height));
+
+    const auto x = ox + margin_left;
+    const auto y = oy + height + margin_top;
+    out_[child] = Box{x, y, w, h};
+    if (nodes_[child].first_child != kNoNode)
+      Compute(child, w, h, kUndefined, kUndefined, width, true, x, y);
   }
 }
 
@@ -163,6 +193,111 @@ auto Engine::ComputeUncached(const NodeId id, Scalar kw, Scalar kh, const Scalar
   const size_t ids_end = scratch_ids_.size();
   const size_t contents_end = scratch_contents_.size();
   const size_t item_count = ids_end - ids_base;
+
+  if (style.display == Display::kStack) {
+    // Every child has the inner box to itself, and the box is as large as the largest of them unless it was told. What
+    // a child is: the size its style asks for, else its content's; a child with no width is as wide as the box when
+    // it is stretched, and one with no height is as tall as the box when it grows.
+    const auto avail_w = IsDefined(iw) ? iw : (IsDefined(aw) ? std::max(aw - pad_w, 0.0f) : kUndefined);
+    const auto avail_h = IsDefined(ih) ? ih : (IsDefined(ah) ? std::max(ah - pad_h, 0.0f) : kUndefined);
+
+    struct Layer {
+      Scalar width = 0;
+      Scalar height = 0;
+      Scalar margin_left = 0;
+      Scalar margin_right = 0;
+      Scalar margin_top = 0;
+      Scalar margin_bottom = 0;
+      Scalar min_width = 0;
+      Scalar min_height = 0;
+      Scalar max_width = kUndefined;
+      Scalar max_height = kUndefined;
+      Scalar style_width = kUndefined;
+      Scalar style_height = kUndefined;
+      Scalar grow = 0;
+      Align align = Align::kStretch;
+    };
+
+    const auto layer_of = [&](const NodeId child, const Scalar box_w, const Scalar box_h) {
+      const auto& cs = nodes_[child].style;
+      Layer layer{};
+      layer.margin_left = ResolveOr(cs.margin.left, iw, 0);
+      layer.margin_right = ResolveOr(cs.margin.right, iw, 0);
+      layer.margin_top = ResolveOr(cs.margin.top, iw, 0);
+      layer.margin_bottom = ResolveOr(cs.margin.bottom, iw, 0);
+      const auto cp = ResolvePadding(cs, iw);
+      layer.min_width = std::max(ResolveOr(cs.min_width, box_w, 0), cp.left + cp.right);
+      layer.min_height = std::max(ResolveOr(cs.min_height, box_h, 0), cp.top + cp.bottom);
+      layer.max_width = Resolve(cs.max_width, box_w);
+      layer.max_height = Resolve(cs.max_height, box_h);
+      layer.style_width = Resolve(cs.width, box_w);
+      layer.style_height = Resolve(cs.height, box_h);
+      layer.grow = std::max(cs.grow, 0.0f);
+      layer.align = cs.align_self == Align::kAuto ? style.align : cs.align_self;
+      if (layer.align == Align::kAuto)
+        layer.align = Align::kStretch;
+
+      auto width = layer.style_width;
+      auto height = layer.style_height;
+      if (!IsDefined(width) || !IsDefined(height)) {
+        const auto content = SizeChild(child, width, height, avail_w, avail_h, iw);
+        if (!IsDefined(width))
+          width = content.width;
+        if (!IsDefined(height))
+          height = content.height;
+      }
+      layer.width = Clamp(width, layer.min_width, layer.max_width);
+      layer.height = Clamp(height, layer.min_height, layer.max_height);
+      return layer;
+    };
+
+    auto widest = Scalar{0};
+    auto tallest = Scalar{0};
+    for (size_t idx = ids_base; idx < ids_end; ++idx) {
+      const auto layer = layer_of(scratch_ids_[idx], iw, ih);
+      widest = std::max(widest, layer.width + layer.margin_left + layer.margin_right);
+      tallest = std::max(tallest, layer.height + layer.margin_top + layer.margin_bottom);
+    }
+
+    const auto width = IsDefined(kw) ? kw : widest + pad_w;
+    const auto height = IsDefined(kh) ? kh : tallest + pad_h;
+    if (commit) {
+      const auto box_w = width - pad_w;
+      const auto box_h = height - pad_h;
+      for (size_t idx = contents_base; idx < contents_end; ++idx)
+        out_[scratch_contents_[idx]] = Box{ox + pad.left, oy + pad.top, 0, 0};
+      for (size_t idx = ids_base; idx < ids_end; ++idx) {
+        const auto child = scratch_ids_[idx];
+        auto layer = layer_of(child, box_w, box_h);
+        if (layer.align == Align::kStretch && !IsDefined(layer.style_width))
+          layer.width = Clamp(std::max(box_w - layer.margin_left - layer.margin_right, 0.0f), layer.min_width,
+                              layer.max_width);
+        if (layer.grow > 0 && !IsDefined(layer.style_height))
+          layer.height = Clamp(std::max(box_h - layer.margin_top - layer.margin_bottom, 0.0f), layer.min_height,
+                               layer.max_height);
+
+        auto x = layer.margin_left;
+        if (layer.align == Align::kCenter)
+          x = layer.margin_left + (box_w - layer.margin_left - layer.margin_right - layer.width) / 2;
+        else if (layer.align == Align::kEnd)
+          x = box_w - layer.margin_right - layer.width;
+
+        auto y = layer.margin_top;
+        if (style.justify == Justify::kCenter)
+          y = layer.margin_top + (box_h - layer.margin_top - layer.margin_bottom - layer.height) / 2;
+        else if (style.justify == Justify::kEnd)
+          y = box_h - layer.margin_bottom - layer.height;
+
+        const auto left = ox + pad.left + x;
+        const auto top = oy + pad.top + y;
+        out_[child] = Box{left, top, layer.width, layer.height};
+        if (nodes_[child].first_child != kNoNode)
+          Compute(child, layer.width, layer.height, kUndefined, kUndefined, box_w, true, left, top);
+      }
+      PlaceOverlays(id, ox, oy, width, height);
+    }
+    return Size{width, height};
+  }
 
   // The space the children may assume when this box has no size of its own yet.
   const auto avail_iw = IsDefined(iw) ? iw : (IsDefined(aw) ? std::max(aw - pad_w, 0.0f) : kUndefined);
@@ -490,6 +625,7 @@ auto Engine::ComputeUncached(const NodeId id, Scalar kw, Scalar kh, const Scalar
       if (nodes_[child_id].first_child != kNoNode)
         Compute(child_id, w, h, kUndefined, kUndefined, width - pad_w, true, x, y);
     }
+    PlaceOverlays(id, ox, oy, width, height);
   }
   return Size{width, height};
 }

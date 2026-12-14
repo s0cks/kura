@@ -78,6 +78,14 @@ constexpr const char* kTextFragmentShader =
     "out vec4 out_color;\n"
     "void main() { out_color = vec4(v_color.rgb, v_color.a * texture(u_atlas, v_uv).r); }\n";
 
+constexpr const char* kImageFragmentShader =
+    "#version 330 core\n"
+    "in vec2 v_uv;\n"
+    "in vec4 v_color;\n"
+    "uniform sampler2D u_image;\n"
+    "out vec4 out_color;\n"
+    "void main() { vec4 texel = texture(u_image, v_uv); out_color = vec4(texel.rgb, texel.a * v_color.a); }\n";
+
 // The side of a font's glyph atlas, in texels. One texture holds a family's glyphs at every size drawn; when
 // it fills up it's emptied and filled again, which only costs rasterizing what's drawn next.
 constexpr int kAtlasSize = 1024;
@@ -326,6 +334,60 @@ class GlImpl {
     return KURA_RENDERER_OK;
   }
 
+  // The `src` of the image, scaled to fill `dst`. It is a draw call of its own: what was queued before it is drawn
+  // first, so that it is over that and under what comes after. The picture goes up to the GPU the first time that its
+  // `id` is drawn, and stays there.
+  auto DrawImage(const KuraRect& dst, const KuraImage* image, const KuraRect& src, const float opacity) -> Status {
+    if (const auto status = Check(dst); status != KURA_RENDERER_OK)
+      return status;
+    if (image == nullptr || image->rgba == nullptr || image->width == 0 || image->height == 0 || !IsValid(src) ||
+        !IsValid(opacity))
+      return KURA_RENDERER_ERR_INVALID_ARG;
+    if (dst.width <= 0.0f || dst.height <= 0.0f || src.width <= 0.0f || src.height <= 0.0f)
+      return KURA_RENDERER_OK;
+
+    KURA_ZONE_C("gl.draw_image", kura::tracing::kColorRender);
+    EnsureTextPipeline();
+    EnsureImagePipeline();
+    const auto texture = TextureFor(*image);
+    if (texture == 0)
+      return KURA_RENDERER_ERR_OUT_OF_RESOURCES;
+
+    if (active_atlas_ != nullptr)
+      FlushText(*active_atlas_);
+    Flush();
+
+    const auto iw = static_cast<float>(image->width);
+    const auto ih = static_cast<float>(image->height);
+    const auto u0 = src.x / iw;
+    const auto v0 = src.y / ih;
+    const auto u1 = (src.x + src.width) / iw;
+    const auto v1 = (src.y + src.height) / ih;
+    const auto a = Channel(opacity);
+    const auto left = Coord(dst.x);
+    const auto top = Coord(dst.y);
+    const auto right = Coord(dst.x + dst.width);
+    const auto bottom = Coord(dst.y + dst.height);
+    const TextVertex quad[4] = {TextVertex{left, top, u0, v0, 1, 1, 1, a}, TextVertex{right, top, u1, v0, 1, 1, 1, a},
+                                TextVertex{right, bottom, u1, v1, 1, 1, 1, a},
+                                TextVertex{left, bottom, u0, v1, 1, 1, 1, a}};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+
+    stat_draw_calls_++;
+    stat_vertices_ += 4;
+    glUseProgram(image_program_);
+    glUniform2f(image_u_res_, static_cast<float>(width_), static_cast<float>(height_));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glBindVertexArray(text_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, text_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STREAM_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, text_ibo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STREAM_DRAW);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+    return KURA_RENDERER_OK;
+  }
+
   auto FillRect(const KuraRect& rect, const KuraColor& color) -> Status {
     if (const auto status = Check(rect, color); status != KURA_RENDERER_OK)
       return status;
@@ -514,6 +576,76 @@ class GlImpl {
   uint32_t stat_draw_calls_ = 0;
   uint32_t stat_vertices_ = 0;
   uint32_t stat_glyph_uploads_ = 0;
+
+  // Images: the program is the text's vertex shader and a fragment shader that samples colors, made the first time
+  // an image is drawn, and the quads go through the text's buffers. A picture is a texture, kept by the `id` that the
+  // host gave it.
+  struct ImageTexture {
+    GLuint texture = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+  };
+  GLuint image_program_ = 0;
+  GLint image_u_res_ = -1;
+  std::unordered_map<uint64_t, ImageTexture> images_{};
+
+  void EnsureImagePipeline() {
+    if (image_program_ != 0)
+      return;
+    const auto vs = Compile(GL_VERTEX_SHADER, kTextVertexShader);
+    GLuint fs = 0;
+    try {
+      fs = Compile(GL_FRAGMENT_SHADER, kImageFragmentShader);
+    } catch (...) {
+      glDeleteShader(vs);
+      throw;
+    }
+    const auto program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (ok != GL_TRUE) {
+      char log[1024] = {};
+      glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
+      glDeleteProgram(program);
+      throw std::runtime_error(std::string("kura gl renderer: image program failed to link: ") + log);
+    }
+    image_program_ = program;
+    image_u_res_ = glGetUniformLocation(image_program_, "u_res");
+    glUseProgram(image_program_);
+    glUniform1i(glGetUniformLocation(image_program_, "u_image"), 0);
+  }
+
+  // The texture of the image, made on the first call for its id. 0 if the GPU can't be given it.
+  auto TextureFor(const KuraImage& image) -> GLuint {
+    auto& entry = images_[image.id];
+    if (entry.texture != 0 && entry.width == image.width && entry.height == image.height)
+      return entry.texture;
+
+    if (entry.texture == 0)
+      glGenTextures(1, &entry.texture);
+    if (entry.texture == 0)
+      return 0;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, entry.texture);
+    GLint alignment = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(image.width), static_cast<GLsizei>(image.height), 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, image.rgba);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    entry.width = image.width;
+    entry.height = image.height;
+    return entry.texture;
+  }
 
   void EnsureTextPipeline() {
     if (text_program_ != 0)
@@ -742,6 +874,14 @@ class GlImpl {
         glDeleteTextures(1, &atlas.texture);
     }
     atlases_.clear();
+    for (auto& [id, image] : images_) {
+      if (image.texture != 0)
+        glDeleteTextures(1, &image.texture);
+    }
+    images_.clear();
+    if (image_program_ != 0)
+      glDeleteProgram(image_program_);
+    image_program_ = 0;
     active_atlas_ = last_atlas_ = nullptr;
     if (text_vao_ != 0)
       glDeleteVertexArrays(1, &text_vao_);
@@ -906,6 +1046,11 @@ auto OpPopClip(void* self) -> Status {
   return reinterpret_cast<GlImpl*>(self)->PopClip();
 }
 
+auto OpDrawImage(void* self, const KuraRect dst, const KuraImage* image, const KuraRect src, const float opacity)
+    -> Status {
+  return reinterpret_cast<GlImpl*>(self)->DrawImage(dst, image, src, opacity);
+}
+
 auto OpFillRect(void* self, const KuraRect rect, const KuraColor color) -> Status {
   return reinterpret_cast<GlImpl*>(self)->FillRect(std::move(rect), std::move(color));
 }
@@ -946,6 +1091,7 @@ constexpr auto MakeOps() -> KuraRendererOps {
   ops.draw_line = &OpDrawLine;
   ops.draw_text = &OpDrawText;
   ops.measure_text = &OpMeasureText;
+  ops.draw_image = &OpDrawImage;
   return ops;
 }
 

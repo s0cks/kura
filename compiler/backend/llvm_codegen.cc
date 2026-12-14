@@ -1632,7 +1632,10 @@ class Generator {
   }
 
   LOWER_FN(DrawImage) {
-    // TODO(@s0cks): not implement
+    // the file is a tagged value, a String: the runtime reads it, loads the picture the first time and keeps it
+    CallRt("kura_rt_draw_image", void_ty_,
+           {Spill(instr->GetRect()), As(instr->GetSource(), CompileType::Any()), b_.getInt64(instr->GetFit()),
+            CoordinateBits(instr->GetOpacity())});
   }
 
   LOWER_FN(AllocImage) {
@@ -2310,6 +2313,7 @@ class Generator {
     CHECK(FillRect);
     CHECK(PaintBox);
     CHECK(DrawLine);
+    CHECK(DrawImage);
     CHECK(PushClip);
     CHECK(PopClip);
     CHECK(DrawText);

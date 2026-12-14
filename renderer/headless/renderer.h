@@ -59,7 +59,7 @@ class HeadlessImpl;
 
 // One accepted call, recorded.
 struct Command {
-  enum class Kind { kFillRect, kStrokeRect, kLine, kText, kPushClip, kPopClip };
+  enum class Kind { kFillRect, kStrokeRect, kLine, kText, kPushClip, kPopClip, kImage };
 
   Kind kind = Kind::kFillRect;
   // kFillRect, kStrokeRect and kPushClip.
@@ -74,6 +74,11 @@ struct Command {
   float font_size = 0.0f;
   // kText: the `font-family` it was drawn with, empty for the default.
   std::string family{};
+  // kImage: `rect` is where it is drawn, and this the part of the image that fills it (in the image's pixels). The
+  // image is the `id` that the host gave it, and how much alpha its pixels keep is `opacity`.
+  KuraRect src{};
+  uint64_t image = 0;
+  float opacity = 1.0f;
 
   auto operator==(const Command& rhs) const -> bool;
   auto operator!=(const Command& rhs) const -> bool {

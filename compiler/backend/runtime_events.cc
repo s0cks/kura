@@ -32,6 +32,10 @@ struct Events : kura::View::ViewState {
   std::vector<Region> regions{};
   // What is drawn inside a clip can only be hit inside it: a row of a scrolled list that is out of sight isn't there.
   std::vector<Region> clips{};
+  // The slider that has the pointer, from its press until it is let go. It is the place it had when it was pressed:
+  // the frames in between are laid out again, and the slider stays where it was grabbed.
+  bool sliding = false;
+  Region slider{};
 };
 
 inline auto Places() -> Events& {
@@ -96,6 +100,63 @@ void kura_rt_events_clear() {
   Places().regions.clear();
   Places().clips.clear();
   kura_rt_scrollers_clear();
+}
+
+int kura_rt_event_outside(const double x, const double y, const uint64_t index, KuraValue* message) {
+  const auto& regions = Places().regions;
+  std::vector<uint64_t> tags{};
+  for (const auto& region : regions) {
+    if (region.kind == kura::rt::kEventOutside && std::find(tags.begin(), tags.end(), region.message.tag) == tags.end())
+      tags.push_back(region.message.tag);
+  }
+  if (index >= tags.size())
+    return 0;
+
+  const KuraValue* found = nullptr;
+  for (const auto& region : regions) {
+    if (region.kind != kura::rt::kEventOutside || region.message.tag != tags[index])
+      continue;
+    if (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height)
+      return 2;
+    if (found == nullptr)
+      found = &region.message;
+  }
+  if (message != nullptr && found != nullptr)
+    *message = *found;
+  return 1;
+}
+
+int kura_rt_event_slide(const int phase, const double x, const double y, KuraValue* message) {
+  auto& places = Places();
+  if (phase == kura::rt::kSlidePress) {
+    KuraRect box{};
+    KuraValue found{};
+    if (kura_rt_event_topmost(kura::rt::kEventSlide, x, y, &box, &found) == 0)
+      return 0;
+    places.sliding = true;
+    places.slider = Region{box.x, box.y, box.width, box.height, kura::rt::kEventSlide, found};
+  } else if (!places.sliding) {
+    return 0;
+  }
+
+  if (phase == kura::rt::kSlideRelease) {
+    places.sliding = false;
+    return 1;
+  }
+
+  // the value is where the pointer is between the places that the middle of the thumb goes to
+  const auto& slider = places.slider;
+  const auto inset = std::min(kura::rt::kSliderInset, slider.width / 2);
+  const auto span = slider.width - 2 * inset;
+  const auto fraction = span > 0 ? std::clamp((x - slider.x - inset) / span, 0.0, 1.0) : 0.0;
+  if (message == nullptr || slider.message.tag == kura::rt::kTagNone)
+    return 1;
+
+  // made in the model space, with what update will take: nothing in a frame
+  const kura::rt::PhaseScope phase_scope(kura::rt::Phase::kModel);
+  const auto payload = kura::rt::MakeFloat(fraction);
+  *message = kura::rt::MakeVariantWithTag(slider.message.tag, payload);
+  return 3;
 }
 
 uint64_t kura_rt_event_count() {

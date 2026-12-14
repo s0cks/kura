@@ -1,0 +1,33 @@
+---
+title: "#toggle"
+description: A checkbox.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+A box with a mark in it when it is checked. It keeps nothing: what it shows is `value`, and a click is the Message of `on-click`, which changes the model that `value` is read from.
+
+<Example>
+
+```kura
+#toggle(value: model.checked, on-click: Toggled, color: blue)
+```
+
+</Example>
+
+<PropertyTable inherits="box">
+  <Property name="value" types={["Bool"]}>
+    Whether it is checked. The mark is painted when it is `true`.
+  </Property>
+  <Property name="color" types={["Color"]}>
+    The color of the mark. Black if it isn't set.
+  </Property>
+</PropertyTable>
+
+## Behavior
+
+- It is 16px square with 3px of padding if `width`, `height` and `padding` aren't set, and has a 1px black border with `radius: 2px` unless `border-color`, `border-width` or `radius` say otherwise.
+- For a switch, or any other look, draw it from the model's state with <Node name="image" /> and <Node name="block" />.

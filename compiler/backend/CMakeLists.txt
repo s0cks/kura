@@ -19,6 +19,7 @@ target_sources(kura-compiler
          purity_analysis.cc
          runtime_abi.cc
          runtime_events.cc
+         runtime_image.cc
          runtime_input.cc
          runtime_test.cc
          runtime_tracy.cc

@@ -1,0 +1,30 @@
+---
+title: "#h"
+description: Horizontal space, as in Typst.
+---
+
+import Example from "../../../../components/Example.astro";
+import Node from "../../../../components/Node.astro";
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+Takes up room along the row, and draws nothing. The positional argument is its `width`.
+
+<Example>
+
+```kura
+#surface(direction: "row") {
+  #text("left")
+  #h(1fr)
+  #text("right")
+}
+```
+
+</Example>
+
+<PropertyTable inherits="box"></PropertyTable>
+
+## Behavior
+
+- `#h(8px)` is 8px wide, `#h(10%)` a share of its parent, and `#h(1fr)` a share of the free space.
+- It is the same as `#v` turned a quarter: `#v` is vertical space.

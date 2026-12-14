@@ -999,38 +999,57 @@ class AllocImageInstr : public TemplateGraphicsInstr<1> {
   }
 };
 
-class DrawImageInstr : public GraphicsInstr {
-  static constexpr const auto kSourcePos = 0;
+// An image in a box: the picture that the file `source` is (a String), made to fit the rect by `fit`, with its pixels
+// as light as `opacity` makes them. It is a renderer call of its own, because it is the one thing that draws pixels
+// that the renderer is given and does not make from rectangles and text.
+class DrawImageInstr : public TemplateGraphicsInstr<3> {
+ public:
+  static const auto kRectPos = 0;
+  static const auto kSourcePos = 1;
+  static const auto kOpacityPos = 2;
+
+  // How the picture is made to fit: what `fit` can say.
+  enum Fit : uint64_t {
+    kFitContain = 0,  // all of it, as large as it can be and keep its shape, in the middle
+    kFitCover = 1,    // all of the rect, as much of it as that takes, in the middle
+    kFitFill = 2,     // all of it, all of the rect, whatever shape that is
+    kFitNone = 3,     // as it is, in the middle, and cut off at the rect
+  };
+
+ private:
+  uint64_t fit_;
 
  public:
-  DrawImageInstr(Value* source) {
-    if (source)
-      SetSource(source);
+  DrawImageInstr(Value* rect, Value* source, Value* opacity, const uint64_t fit) :
+    fit_(fit) {
+    SetInputAt(kRectPos, rect);
+    SetInputAt(kSourcePos, source);
+    SetInputAt(kOpacityPos, opacity);
   }
   ~DrawImageInstr() override = default;
 
-  auto GetSource() const -> Value* {
+  inline auto GetRect() const -> Value* {
+    return GetInputAt(kRectPos);
+  }
+
+  inline auto GetSource() const -> Value* {
     return GetInputAt(kSourcePos);
   }
 
-  inline auto HasSource() const -> bool {
-    return GetSource() != nullptr;
+  inline auto GetOpacity() const -> Value* {
+    return GetInputAt(kOpacityPos);
   }
 
-  void SetSource(Value* rhs) {
-    return SetInputAt(kSourcePos, rhs);
-  }
-
-  void SetInputAt(const uint64_t idx, Value* rhs) override {
-    if (idx == kSourcePos)
-      SetSource(rhs);
+  inline auto GetFit() const -> uint64_t {
+    return fit_;
   }
 
   DECLARE_INSTRUCTION_TYPE(DrawImage);
 
  public:
-  static inline auto New(Value* source = nullptr) -> DrawImageInstr* {
-    return new DrawImageInstr(source);
+  static inline auto New(Value* rect, Value* source, Value* opacity, const uint64_t fit = kFitContain)
+      -> DrawImageInstr* {
+    return new DrawImageInstr(rect, source, opacity, fit);
   }
 };
 

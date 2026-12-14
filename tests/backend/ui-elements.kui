@@ -1,0 +1,28 @@
+// h, v, clip, progress, a checkbox, a slider, a select, an image, a stack and a line that runs either way: they lower with the boxes and clips that are there already.
+type Model = { done: Float, checked: Bool, volume: Float, choice: Int, open: Bool, }
+type Message = Toggled | Moved(Float) | OpenMenu | Picked(Int) | Closed
+
+fn view(model: Model): Node =>
+  #surface(fill: white, padding: 8px, direction: "column", gap: 4px) {
+    #surface(direction: "row") {
+      #text("left")
+      #h(1fr)
+      #line(direction: "vertical", length: 24px, fill: black)
+      #h(8px)
+      #text("right")
+    }
+    #v(12px)
+    #select(options: ["Easy", "Normal", "Hard"], value: model.choice, open: model.open, on-click: OpenMenu, on-change: Picked, on-dismiss: Closed)
+    #image("assets/mascot.png", width: 48px, height: 48px, fit: "cover", radius: 24px)
+    #slider(value: model.volume, on-change: Moved, color: blue)
+    #toggle(value: model.checked, on-click: Toggled, color: blue)
+    #line(fill: black)
+    #progress(value: model.done, width: 240px, height: 10px, fill: gray, color: blue, radius: 5px)
+    #stack(width: 120px, height: 40px) {
+      #block(grow: 1, fill: gray)
+      #text("over the block")
+    }
+    #clip(width: 100px, height: 40px, radius: 6px) {
+      #text("this is longer than the clip it is in")
+    }
+  }

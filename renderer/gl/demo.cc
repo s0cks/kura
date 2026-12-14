@@ -99,6 +99,8 @@ struct WindowState {
   // Pointer / touch drag state
   bool pointer_down = false;
   bool is_dragging = false;
+  // the press landed on a slider: it has the pointer until the button is let go
+  bool sliding = false;
   double press_x = 0.0;
   double press_y = 0.0;
   double last_x = 0.0;
@@ -410,6 +412,20 @@ int main(const int argc, char** argv) {
           window_state.press_y = my;
           window_state.last_x = mx;
           window_state.last_y = my;
+
+          // a press on a slider takes it, and the moves that follow are its, not a scroll's
+          bool handled = false;
+          if (!session->Slide(kura::rt::kSlidePress, mx * scaleX, (my - canvasTop) * scaleY, &handled, &error)) {
+            std::cerr << "failed to slide: " << error << std::endl;
+            std::exit(1);
+          }
+          window_state.sliding = handled;
+        } else if (isLeftDown && window_state.pointer_down && window_state.sliding) {
+          bool handled = false;
+          if (!session->Slide(kura::rt::kSlideDrag, mx * scaleX, (my - canvasTop) * scaleY, &handled, &error)) {
+            std::cerr << "failed to slide: " << error << std::endl;
+            std::exit(1);
+          }
         } else if (isLeftDown && window_state.pointer_down) {
           // Finger / cursor moving while held down
           const double totalDx = mx - window_state.press_x;
@@ -439,8 +455,15 @@ int main(const int argc, char** argv) {
           window_state.last_x = mx;
           window_state.last_y = my;
         } else if (!isLeftDown && window_state.pointer_down) {
-          // Released: only trigger a Click if the gesture never became a scroll drag
-          if (!window_state.is_dragging) {
+          if (window_state.sliding) {
+            bool handled = false;
+            if (!session->Slide(kura::rt::kSlideRelease, mx * scaleX, (my - canvasTop) * scaleY, &handled, &error)) {
+              std::cerr << "failed to slide: " << error << std::endl;
+              std::exit(1);
+            }
+            window_state.sliding = false;
+          } else if (!window_state.is_dragging) {
+            // Released: only trigger a Click if the gesture never became a scroll drag
             bool handled = false;
             const double uiX = mx * scaleX;
             const double uiY = (my - canvasTop) * scaleY;

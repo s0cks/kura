@@ -144,7 +144,25 @@ enum EventKind : uint64_t {
   // The node is an input: the runtime keeps it, as `kura_rt_draw_input` draws it, and the message is the index of the
   // input among the frame's (see runtime_input.h). A click on it gives the input the keyboard.
   kEventInput = 4,
+  // The node is a slider: a press on it, and the pointer's moves until it is let go, are where the value is, as a
+  // fraction from 0 to 1 along the slider (see `kura_rt_event_slide`). The message is the open variant that
+  // `on-change` names, and the fraction is its payload.
+  kEventSlide = 5,
+  // A click that lands outside of everything registered with the same message: where a menu that is open is dismissed
+  // from (see `kura_rt_event_outside`). A menu is the places of its header and of its list, with one message.
+  kEventOutside = 6,
 };
+
+// The phases of a gesture on a slider, as the host tells them.
+enum SlidePhase : int {
+  kSlidePress = 0,
+  kSlideDrag = 1,
+  kSlideRelease = 2,
+};
+
+// How far the middle of a slider's thumb is from the ends of the slider, in pixels: half of the thumb. The fraction
+// that a slider is at is the pointer's place between those two (the layout has the same thumb: see LayoutPlan).
+inline constexpr double kSliderInset = 8.0;
 
 auto MakeString(std::string_view value) -> KuraValue;
 }  // namespace kura::rt
@@ -225,6 +243,7 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_draw_rect)            \
   V(kura_rt_draw_text)            \
   V(kura_rt_draw_input)           \
+  V(kura_rt_draw_image)           \
   V(kura_rt_draw_line)            \
   V(kura_rt_viewport_width)       \
   V(kura_rt_viewport_height)      \
@@ -390,6 +409,14 @@ void kura_rt_draw_input(const void* table, uint64_t count, uint64_t node, const 
 void kura_rt_render_text(double x, double y, const char* utf8, uint64_t length, float size, const char* family,
                          uint64_t family_length, const KuraColor* color);
 void kura_rt_draw_line(const KuraVec2* start, const KuraVec2* end, const KuraColor* color);
+// Draws the picture in the file `source` (a String; anything else draws nothing) in `rect`, made to fit by `fit`
+// (DrawImageInstr::Fit), as light as `opacity_bits` (a Float's bits) says. A PNG or a JPEG, read the first time it is
+// drawn and kept: a file that can't be read is said so once, on stderr, and draws nothing.
+void kura_rt_draw_image(const KuraRect* rect, uint64_t source_tag, uint64_t source_bits, uint64_t fit,
+                        uint64_t opacity_bits);
+// The renderer call under `kura_rt_draw_image`: draws the `src` of the image, scaled to fill `dst`. A renderer that
+// can't (it is older than the ABI that has it) draws nothing.
+void kura_rt_render_image(const KuraRect* dst, const KuraImage* image, const KuraRect* src, float opacity);
 // ── viewport and layout ────────────────────────────────────────────────────
 // The size of the surface a view lays out in and draws into. The host sets it (a window's size, say)
 // and a view reads it at the start of every frame, so changing it reflows the next frame. It is
@@ -635,6 +662,20 @@ int kura_rt_event_topmost(uint64_t kind, double x, double y, KuraRect* box, Kura
 //   2  `message` is set, because what scrolled has an `on-scroll`: the host sends it (the Session does that)
 // 0 means nothing moved, and the wheel is the host's.
 int kura_rt_event_scroll(double x, double y, double dx, double dy, KuraValue* message);
+// UI => host. A gesture on a slider. A press (`kSlidePress`) at (x, y), in the coordinates of the last frame, takes the
+// topmost slider there, and every move (`kSlideDrag`) after it, wherever the pointer has gone, says where along that
+// slider the value is, until it is let go (`kSlideRelease`). Returns a bit set:
+//   1  the gesture is a slider's: the host should render again, and not take it for a click or a scroll
+//   2  `message` is set: the `on-change` variant, with the fraction (0 to 1, a Float) as its payload
+// 0 means no slider is under the press, or none is held.
+int kura_rt_event_slide(int phase, double x, double y, KuraValue* message);
+// UI => host. For a click at (x, y): the `index`th message that has places registered for `kEventOutside`, in the order
+// they were first registered, and whether the click is outside of all the places of that message. Returns
+//   0  there is no such message: `index` is past the last
+//   1  the click is outside of all of its places: `message` is set
+//   2  it is inside one of them
+// A host asks for 0, 1, 2 ... until it gets 0, and sends the messages that it gets 1 for.
+int kura_rt_event_outside(double x, double y, uint64_t index, KuraValue* message);
 // The containers a frame's drawing registered, forgotten with the places.
 void kura_rt_scrollers_clear();
 }

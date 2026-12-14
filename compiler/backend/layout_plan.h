@@ -38,12 +38,35 @@ class LayoutPlan {
 
   auto Add(dom::Node* node, dom::Node* root, layout::NodeId parent, std::string* error) -> bool;
   auto Convert(dom::Node* node, layout::Style* style, layout::NodeId id, std::string* error) -> bool;
+  static auto ApplyLine(dom::Node* node, layout::Style* style, std::string* error) -> bool;
+
+ public:
+  // The words of a #select's `options`, which are written out in its source: its menu has a row for each, and they are
+  // laid out before the view runs.
+  static auto OptionsOf(dom::Node* node, std::vector<std::string>* options, std::string* error) -> bool;
+
+ private:
 
  public:
   static constexpr double kDefaultFontSize = 16.0;
   // What an input is when it isn't told: 200px wide, with 4px around its text.
   static constexpr float kDefaultInputWidth = 200.0f;
   static constexpr float kDefaultInputPadding = 4.0f;
+  // What a progress bar is when it isn't told: 200px by 8px.
+  static constexpr float kDefaultProgressWidth = 200.0f;
+  static constexpr float kDefaultProgressHeight = 8.0f;
+  // What a checkbox is when it isn't told: 16px square, with 3px between its edge and its mark.
+  static constexpr float kDefaultToggleSize = 16.0f;
+  static constexpr float kDefaultTogglePadding = 3.0f;
+  // What a slider is when it isn't told: 200px wide, with a 16px thumb on a 4px track. The thumb is half of
+  // `rt::kSliderInset` on each side of its middle, which is how the runtime tells where along the slider a pointer is.
+  static constexpr float kDefaultSliderWidth = 200.0f;
+  static constexpr float kSliderThumb = 16.0f;
+  static constexpr float kSliderTrack = 4.0f;
+  // What a select is when it isn't told: 160px wide, with 6px between the edges of its header and of each row and what
+  // is in them. Its menu has the row for each option after the header, the caret and the menu: see `Add`.
+  static constexpr float kDefaultSelectWidth = 160.0f;
+  static constexpr float kSelectPadding = 6.0f;
 
   // Builds the plan for the tree under `root`. Returns null, and says why in `error`, when a layout
   // property can't be made into a constant.

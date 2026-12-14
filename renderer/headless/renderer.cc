@@ -146,7 +146,8 @@ inline auto Same(const KuraColor& a, const KuraColor& b) -> bool {
 
 auto Command::operator==(const Command& rhs) const -> bool {
   return kind == rhs.kind && Same(rect, rhs.rect) && Same(from, rhs.from) && Same(to, rhs.to) &&
-         Same(color, rhs.color) && text == rhs.text && SameFloat(font_size, rhs.font_size) && family == rhs.family;
+         Same(color, rhs.color) && text == rhs.text && SameFloat(font_size, rhs.font_size) && family == rhs.family &&
+         Same(src, rhs.src) && image == rhs.image && SameFloat(opacity, rhs.opacity);
 }
 
 class HeadlessImpl {
@@ -287,6 +288,73 @@ class HeadlessImpl {
       if (doubled <= dx) {
         error += dx;
         y += step_y;
+      }
+    }
+    return KURA_RENDERER_OK;
+  }
+
+  // The part of the image that is `src`, scaled to fill `dst`, a pixel at a time: each pixel's middle is where in the
+  // image it looks, smoothly (the four pixels around that place, by how near they are), over what is there.
+  auto DrawImage(const KuraRect& dst, const KuraImage* image, const KuraRect& src, const float opacity) -> Status {
+    if (!in_frame_)
+      return KURA_RENDERER_ERR_NOT_IN_FRAME;
+    if (image == nullptr || image->rgba == nullptr || image->width == 0 || image->height == 0 || !IsValid(dst) ||
+        !IsValid(src) || !IsValid(opacity) || src.width < 0.0f || src.height < 0.0f)
+      return KURA_RENDERER_ERR_INVALID_ARG;
+    Command command{Command::Kind::kImage};
+    command.rect = dst;
+    command.src = src;
+    command.image = image->id;
+    command.opacity = opacity;
+    commands_.push_back(std::move(command));
+
+    if (!options_.rasterize || dst.width <= 0.0f || dst.height <= 0.0f)
+      return KURA_RENDERER_OK;
+
+    const auto covered = CoveredPixels(dst).Intersect(CurrentClip());
+    const auto last_x = static_cast<int>(image->width) - 1;
+    const auto last_y = static_cast<int>(image->height) - 1;
+    const auto texel = [&](const int x, const int y, double* premultiplied) {
+      const auto* pixel = &image->rgba[(static_cast<size_t>(std::clamp(y, 0, last_y)) * image->width +
+                                        static_cast<size_t>(std::clamp(x, 0, last_x))) * 4];
+      const auto alpha = pixel[3] / 255.0;
+      premultiplied[0] = pixel[0] * alpha;
+      premultiplied[1] = pixel[1] * alpha;
+      premultiplied[2] = pixel[2] * alpha;
+      premultiplied[3] = alpha;
+    };
+    for (auto y = covered.y0; y < covered.y1; y++) {
+      for (auto x = covered.x0; x < covered.x1; x++) {
+        // where in the image the middle of this pixel is, and the texel that has its middle just before it
+        const auto u = static_cast<double>(src.x) +
+                       (x + 0.5 - static_cast<double>(dst.x)) / static_cast<double>(dst.width) * static_cast<double>(src.width) -
+                       0.5;
+        const auto v = static_cast<double>(src.y) +
+                       (y + 0.5 - static_cast<double>(dst.y)) / static_cast<double>(dst.height) * static_cast<double>(src.height) -
+                       0.5;
+        const auto x0 = static_cast<int>(std::floor(u));
+        const auto y0 = static_cast<int>(std::floor(v));
+        const auto fx = u - x0;
+        const auto fy = v - y0;
+        double sum[4] = {0, 0, 0, 0};
+        const struct {
+          int dx;
+          int dy;
+          double weight;
+        } taps[] = {{0, 0, (1 - fx) * (1 - fy)}, {1, 0, fx * (1 - fy)}, {0, 1, (1 - fx) * fy}, {1, 1, fx * fy}};
+        for (const auto& tap : taps) {
+          double value[4];
+          texel(x0 + tap.dx, y0 + tap.dy, value);
+          for (auto channel = 0; channel < 4; channel++)
+            sum[channel] += value[channel] * tap.weight;
+        }
+        const auto alpha = sum[3] * static_cast<double>(std::clamp(opacity, 0.0f, 1.0f));
+        if (sum[3] <= 0.0 || alpha <= 0.0)
+          continue;
+        const auto channel = [&](const int index) {
+          return static_cast<uint8_t>(std::clamp(std::lround(sum[index] / sum[3]), 0l, 255l));
+        };
+        Blend(x, y, Rgba8{channel(0), channel(1), channel(2), static_cast<uint8_t>(std::lround(alpha * 255.0))});
       }
     }
     return KURA_RENDERER_OK;
@@ -554,6 +622,13 @@ auto OpDrawLine(void* self, const KuraVec2 from, const KuraVec2 to, const KuraCo
   });
 }
 
+auto OpDrawImage(void* self, const KuraRect dst, const KuraImage* image, const KuraRect src, const float opacity)
+    -> Status {
+  return Guard([&] {
+    return Self(self)->DrawImage(dst, image, src, opacity);
+  });
+}
+
 auto OpDrawText(void* self, const KuraVec2 pos, const char* utf8, const size_t length, const KuraTextStyle style,
                 const KuraColor color) -> Status {
   return Guard([&] {
@@ -588,6 +663,7 @@ constexpr auto MakeOps(void (*destroy)(void*)) -> KuraRendererOps {
   ops.draw_line = &OpDrawLine;
   ops.draw_text = &OpDrawText;
   ops.measure_text = &OpMeasureText;
+  ops.draw_image = &OpDrawImage;
   return ops;
 }
 
@@ -682,6 +758,16 @@ auto HeadlessRenderer::DumpCommands() const -> std::string {
         break;
       case Command::Kind::kPopClip:
         out.append("pop-clip");
+        break;
+      case Command::Kind::kImage:
+        out.append("image");
+        rect(command.rect);
+        out.append(" src");
+        rect(command.src);
+        out.append(" id ");
+        out.append(std::to_string(command.image));
+        out.push_back(' ');
+        AppendNumber(out, command.opacity);
         break;
     }
     out.push_back('\n');

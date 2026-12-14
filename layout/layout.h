@@ -116,6 +116,14 @@ enum class Justify : uint8_t {
 enum class Display : uint8_t {
   kFlex = 0,
   kContents,
+  // Every child is in the same inner box, one over the next in the order they are in: a column in which all the
+  // children are at the top. `align` is where each is across (stretch, the default, is as wide as the box), `justify`
+  // where each is down (start, center or end), and a child that `grow`s is as tall as the box.
+  kStack,
+  // Not in the flow of its parent: it takes no room and isn't one of the items that are laid out, and when the parent
+  // is placed it hangs from the bottom of the parent's box, as wide as the parent unless it has a width, and as tall as
+  // its content. It is what a dropdown's menu is.
+  kOverlay,
 };
 
 // A node that scrolls is two nodes in a table: the viewport, which has this, and right after it its content, which
@@ -330,6 +338,7 @@ class Engine {
   auto ComputeUncached(NodeId id, Scalar kw, Scalar kh, Scalar aw, Scalar ah, Scalar pw, bool commit, Scalar ox,
                        Scalar oy) -> Size;
   void CollectItems(NodeId parent, std::vector<NodeId>* items, std::vector<NodeId>* contents);
+  void PlaceOverlays(NodeId parent, Scalar ox, Scalar oy, Scalar width, Scalar height);
   auto FixContents(NodeId id) -> bool;
 };
 

@@ -1,4 +1,4 @@
-type Message = Increment | Decrement | Reset | Set(Int) | Resized(Size) | Append(Int) | InitValue(String)
+type Message = Increment | Decrement | Reset | Set(Int) | Resized(Size) | Append(Int) | InitValue(String) | SliderChanged(Float)
 
 type State = {
   value: Int,
@@ -7,6 +7,7 @@ type State = {
   items: Seq<String>,
   num_items: Int,
   message: String,
+  volume: Float,
 }
  
 fn init(): State =>
@@ -17,6 +18,7 @@ fn init(): State =>
     items: [  ],
     num_items: 0,
     message: "",
+    volume: 0.5,
   }
 
 fn update(msg: Message, state: State): State =>
@@ -33,38 +35,9 @@ fn update(msg: Message, state: State): State =>
       }
     InitValue(t) => { state | message: t, }
     Append(n) => { state | items += [ "{n}"], num_items += 1 }
+    SliderChanged(v) => { state | volume: v },
     _ => state
   }
-
-
-// TODO(@s0cks): implement
-test "test reset" {
-  let state = init()
-  assert(new_state.value == 1)
-  let new_state = update(Reset, state)
-  assert(new_state.value == 0)
-}
-
-// TODO(@s0cks): implement
-test "test append" {
-  let state = init()
-  assert(state.num_items == 0)
-  let new_state = update(state, Append(10))
-  assert(new_state.num_items == 1)
-  assert(new_state.items == [ 10 ])
-}
-
-// TODO(@s0cks): implement
-test "test increment" {
-  let state = update(Increment, init())
-  assert(state.value == 2)
-}
-
-// TODO(@s0cks): implement
-test "test decrement" {
-  let state = update(Decrement, init())
-  assert(state.value == 0)
-}
 
 fn counter-buttons(): Node =>
   set text(size: 24px, 
@@ -116,6 +89,9 @@ fn view(state: State): Node => {
            shrink: 1){
       set block(direction: "row")
 
+      #slider(value: state.volume, color: red, on-change: SliderChanged)
+
+
       #block(gap: 16px){
         #input(size: 24px, grow: 1, placeholder: "Init value...", on-input: InitValue, state.message)
 
@@ -144,7 +120,7 @@ fn view(state: State): Node => {
       counter-buttons()
     }
 
-    #block(height: 60%, min-height: 30%, grow: 1){
+    #block(height: 50%, min-height: 30%, grow: 1){
       #scroll(width: 100%){
         #block(direction: "column"){
           #list(width: 100%){

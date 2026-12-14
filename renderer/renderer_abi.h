@@ -8,8 +8,7 @@
 extern "C" {
 #endif
 
-// 2: KuraTextStyle gained `family`.
-#define KURA_RENDERER_ABI_VERSION 2u
+#define KURA_RENDERER_ABI_VERSION 3u
 
 typedef enum KuraRendererStatus {
   KURA_RENDERER_OK = 0,
@@ -64,6 +63,16 @@ typedef struct KuraTextMetrics {
   float ascent;
 } KuraTextMetrics;
 
+// The pixels of an image that is drawn: 8-bit RGBA, not premultiplied, the top row first, `width * height * 4` bytes
+// that stay where they are for as long as the host keeps drawing the image. `id` says which image it is: the same
+// `id` is the same pixels, so a renderer that keeps the image in a texture can look it up and upload it only once.
+typedef struct KuraImage {
+  uint64_t id;
+  uint32_t width;
+  uint32_t height;
+  const uint8_t* rgba;
+} KuraImage;
+
 // The largest surface a renderer has to support, in each dimension.
 #define KURA_RENDERER_MAX_SURFACE_SIZE 16384u
 
@@ -98,6 +107,10 @@ typedef struct KuraRendererOps {
   // same.
   KuraRendererStatus (*measure_text)(void* self, const char* utf8, size_t length, KuraTextStyle style,
                                      KuraTextMetrics* out);
+
+  // Draws the part of the image that is `src` (in the image's own pixels) scaled to fill `dst`, with every pixel's
+  // alpha made `opacity` (0 to 1) times what it was. Smoothly scaled, over what is there. Added in version 3.
+  KuraRendererStatus (*draw_image)(void* self, KuraRect dst, const KuraImage* image, KuraRect src, float opacity);
 } KuraRendererOps;
 
 // A renderer: its ops and the state they work on.
