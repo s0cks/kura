@@ -107,24 +107,27 @@ COMMAND_ARGS(build) {
   cmd.add_description("Compile a Kura module to LLVM IR, object file, or C header");
   RegisterCommonArgs(cmd, opts);
   RegisterTagsArg(cmd, opts);
-  cmd.add_argument("--emit-llvm").help("Print generated LLVM IR to stdout").flag().store_into(opts.emit_llvm);
+  cmd.add_argument("--emit-llvm")
+     .help("Print generated LLVM IR to stdout")
+     .flag()
+     .store_into(opts.emit_llvm);
   cmd.add_argument("--emit-obj")
-      .help("Emit native object file (.o)")
-      .default_value(std::string{})
-      .store_into(opts.emit_object);
+     .help("Emit native object file (.o)")
+     .default_value(std::string{})
+     .store_into(opts.emit_object);
   cmd.add_argument("--depfile", "-MF")
      .help("Write Makefile-compatible dependency file (.d)")
      .default_value(std::string{})
      .store_into(opts.depfile);
   cmd.add_argument("--emit-main")
-      .help("")
-      .flag()
-      .default_value(false)
-      .store_into(opts.emit_main);
+     .help("")
+     .flag()
+     .default_value(false)
+     .store_into(opts.emit_main);
   cmd.add_argument("--emit-header")
-      .help("Emit C FFI header (.h)")
-      .default_value(std::string{})
-      .store_into(opts.emit_header);
+     .help("Emit C FFI header (.h)")
+     .default_value(std::string{})
+     .store_into(opts.emit_header);
   // clang-format on
 }
 
