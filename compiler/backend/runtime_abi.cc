@@ -737,6 +737,18 @@ auto kura_rt_tuple_get_ptr(void* tuple_ptr, const uint64_t index) -> void* {
   return reinterpret_cast<void*>(tuple->items()[index].bits);
 }
 
+void kura_rt_init() {
+  static bool initialized = false;
+  if (initialized)
+    return;
+  initialized = true;
+
+  const auto heap = new kura::heap::Heap();
+  KASSERT(heap);
+  kura::heap::Heap::SetCurrent(heap);
+  kura::Type::Init();
+}
+
 void* kura_rt_seq_get_ptr(void* seq, const int64_t index) {
   const auto s = static_cast<SeqObj*>(seq);
   if (index < 0 || static_cast<uint64_t>(index) >= s->length)

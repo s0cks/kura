@@ -149,6 +149,7 @@ struct CliOptions {
 #undef DEFINE_MODE_FLAG
 
   std::string filename{};
+  std::string output{};
   std::vector<std::string> c_sources{};
   std::vector<std::string> include_dirs{};
   std::vector<std::string> defines{};
@@ -168,6 +169,7 @@ struct CliOptions {
   bool emit_llvm = false;
   std::string emit_object{};
   std::string emit_header{};
+  bool emit_main = false;
 
   // Mode flags
   std::string filter{};
@@ -347,7 +349,7 @@ static inline void CompileAndLink(const cmd::CliOptions& opts, std::unique_ptr<l
     throw cmd::CommandError("failed to build module flow graph");
   }
 
-  FlowGraphCompiler compiler(ctx, module, opts.optimize);
+  FlowGraphCompiler compiler(ctx, module, opts.optimize, opts.emit_main);
   if (!compiler.Compile(m, graphs, errors)) {
     for (const auto& err : errors)
       std::cerr << err << '\n';

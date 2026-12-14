@@ -991,6 +991,27 @@ auto ExprBuilder::BuildItems() -> void {
       Error(next.where, "function '" + next.name + "' is already defined");
     next.func = Function::New(Qualify(next.name));
     if (const auto* fn = item->As<syntax::FnDecl>()) {
+      if (prefix_.empty() && fn->name.text == "main") {
+        if (fn->is_co)
+          Error(fn->name.span, "`main` cannot be a coroutine (`co fn`)");
+        if (!fn->params.empty())
+          Error(fn->name.span, "`main` takes no parameters");
+
+        bool returns_int = false;
+        if (fn->result != nullptr) {
+          if (const auto* named = fn->result->As<syntax::NamedType>();
+              named && named->args.empty() && named->name.text == "Int") {
+            returns_int = true;
+          } else if (!fn->result->Is<syntax::NoneType>()) {
+            Error(fn->result, "`main` must return `None` or `Int`");
+          }
+        }
+
+        next.func = Function::New("%kura_main");
+        m->main_func_ = next.func;
+        m->main_returns_int_ = returns_int;
+      }
+
       const auto qname = std::string(next.func->GetName()->GetData());
       fn_decls_[qname] = fn;
       for (const auto* clause : fn->contracts) {

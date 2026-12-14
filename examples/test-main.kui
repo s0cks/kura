@@ -1,0 +1,16 @@
+use "stdio.h"
+
+cmd Console {
+  print: (String) => None,
+}
+
+fn main(): Int => {
+  given Console {
+    print: (msg: String) => {
+      stdio.printf("%s\n", msg)
+      None
+    },
+  }
+  print("Hello World")
+  0
+}

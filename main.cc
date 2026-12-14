@@ -106,10 +106,7 @@ auto ParseCli(int argc, char** argv, CliOptions& opts) -> bool {
   } else if (program.is_subcommand_used("version")) {
     opts.is_version = true;
   } else if (program.is_subcommand_used("build")) {
-    if (!opts.emit_llvm && opts.emit_object.empty() && opts.emit_header.empty()) {
-      std::cerr << "build requires at least one of --emit-llvm, --emit-obj, or --emit-header\n";
-      return false;
-    }
+    opts.is_build = true;
   } else if (program.is_subcommand_used("check")) {
     // check mode
   } else if (program.is_subcommand_used("info")) {
@@ -191,6 +188,8 @@ auto main(int argc, char** argv) -> int {
     return Run<cmd::test>(opts);
   else if (opts.is_bench)
     return Run<cmd::bench>(opts);
+  else if (opts.is_build)
+    return Run<cmd::build>(opts);
 
   LocalScope* scope = LocalScope::New();
   Module* m = nullptr;

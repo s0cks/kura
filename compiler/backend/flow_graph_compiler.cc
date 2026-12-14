@@ -34,10 +34,43 @@ auto FlowGraphCompiler::Compile(Module* m, ModuleGraph* graphs, std::vector<std:
 
   context_ = std::make_unique<llvm::LLVMContext>();
   std::string error;
-  module_ = GenerateLLVM(*context_, m, graphs, &error);
+  module_ = GenerateLLVM(*context_, m, graphs, emit_main_, &error);
   if (!module_) {
     errors.push_back(error);
     return false;
+  }
+
+  if (emit_main_) {
+    if (!m->main_func_) {
+      errors.push_back("no `main` function defined in root module");
+      return false;
+    }
+
+    const std::string native_name = "kura.fn." + std::string(m->main_func_->GetName()->GetData());
+    auto* kura_main = module_->getFunction(native_name);
+    if (!kura_main) {
+      errors.push_back("internal error: lowered `main` function missing from LLVM module");
+      return false;
+    }
+
+    auto* i32_ty = llvm::Type::getInt32Ty(*context_);
+    auto* ptr_ty = llvm::PointerType::getUnqual(*context_);
+    auto* main_ty = llvm::FunctionType::get(i32_ty, {i32_ty, ptr_ty}, false);
+    auto* c_main = llvm::Function::Create(main_ty, llvm::Function::ExternalLinkage, "main", *module_);
+
+    auto* entry = llvm::BasicBlock::Create(*context_, "entry", c_main);
+    llvm::IRBuilder<> ir(entry);
+
+    if (auto* init_fn = module_->getFunction(graphs->GetInit()->GetName()))
+      ir.CreateCall(init_fn);
+
+    llvm::Value* res = ir.CreateCall(kura_main);
+    if (m->main_returns_int_ && res->getType()->isIntegerTy()) {
+      llvm::Value* exit_code = ir.CreateIntCast(res, i32_ty, /*isSigned=*/true);
+      ir.CreateRet(exit_code);
+    } else {
+      ir.CreateRet(llvm::ConstantInt::get(i32_ty, 0));
+    }
   }
 
   if (optimize_)

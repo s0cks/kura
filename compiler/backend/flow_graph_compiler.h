@@ -15,13 +15,15 @@ class FlowGraphCompiler {
   std::unique_ptr<llvm::LLVMContext>& context_;
   std::unique_ptr<llvm::Module>& module_;
   bool optimize_;
+  bool emit_main_;
 
  public:
   explicit FlowGraphCompiler(std::unique_ptr<llvm::LLVMContext>& ctx, std::unique_ptr<llvm::Module>& module,
-                             bool optimize = true) :
+                             bool optimize = true, bool emit_main = false) :
     context_(ctx),
     module_(module),
-    optimize_(optimize) {}
+    optimize_(optimize),
+    emit_main_(emit_main) {}
   ~FlowGraphCompiler() = default;
 
   auto Compile(Module* m, ModuleGraph* graphs, std::vector<std::string>& errors) -> bool;

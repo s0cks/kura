@@ -6,6 +6,8 @@
 add_library(kura-tracing INTERFACE)
 target_include_directories(kura-tracing INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 if(KURA_ADD_TRACING_SUPPORT)
-  target_compile_definitions(kura-tracing INTERFACE KURA_TRACING_ENABLED)
+  target_compile_definitions(kura-tracing
+    INTERFACE KURA_TRACING_ENABLED
+              KURA_TRACY_LIB="$<TARGET_FILE:Tracy::TracyClient>")
   target_link_libraries(kura-tracing INTERFACE Tracy::TracyClient)
 endif()

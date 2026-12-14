@@ -29,6 +29,9 @@ struct Module {
   std::vector<expr::StoreLocalExpr*> bindings{};
   View* view = nullptr;
 
+  Function* main_func_;
+  bool main_returns_int_ = false;
+
   Module() = delete;
   Module(const std::string n) :
     name(std::move(n)) {}

@@ -178,6 +178,8 @@ class Generator {
   ModuleGraph* graphs_;
   std::string error_{};
 
+  bool emit_main_ = false;
+
   llvm::IntegerType* i32_;
   llvm::StructType* frame_hdr_ty_;  // { ptr parent, ptr resume_fn, ptr drop_fn, ptr out_slot, i32 slot_index, i32
                                     // generation, i32 cancel_tag }
@@ -3420,6 +3422,43 @@ class Generator {
     }
   }
 
+  void DefineMain(Module* m) {
+    if (!m->main_func_) {
+      Fail("no `main` function defined in root module");
+      return;
+    }
+
+    const auto graph = graphs_->GetGraphFor(m->main_func_);
+    const auto it = graph ? natives_.find(graph) : natives_.end();
+    if (it == natives_.end()) {
+      Fail("internal error: no generated code for `main`");
+      return;
+    }
+
+    if (module_->getFunction("main")) {
+      Fail("the C symbol `main` is already defined");
+      return;
+    }
+
+    llvm::Function* native_main = it->second;
+    auto* main_ty = llvm::FunctionType::get(i32_, {i32_, ptr_ty_}, false);
+    auto* c_main = llvm::Function::Create(main_ty, llvm::GlobalValue::ExternalLinkage, "main", module_.get());
+
+    b_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", c_main));
+
+    if (auto* mod_init = module_->getFunction("kura_module_init"))
+      b_.CreateCall(mod_init, {});
+
+    llvm::Value* res = b_.CreateCall(native_main, {});
+
+    if (m->main_returns_int_ && res->getType()->isIntegerTy()) {
+      llvm::Value* exit_code = b_.CreateIntCast(res, i32_, /*isSigned=*/true);
+      b_.CreateRet(exit_code);
+    } else {
+      b_.CreateRet(llvm::ConstantInt::get(i32_, 0));
+    }
+  }
+
   void DefineNative(FlowGraph* graph) {
     if (graph->IsExtern())
       return DefineExternNative(graph);
@@ -3582,6 +3621,10 @@ class Generator {
     const auto init = llvm::Function::Create(llvm::FunctionType::get(void_ty_, {}, false),
                                              llvm::GlobalValue::ExternalLinkage, "kura_module_init", module_.get());
     b_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", init));
+
+    if (emit_main_)
+      CallRt("kura_rt_init", void_ty_, {});
+
     for (const auto& name : variants_) {
       CallRt("kura_rt_register_variant", void_ty_, {b_.getInt64(rt::HashName(name)), NameConstant(name)});
     }
@@ -3705,10 +3748,11 @@ class Generator {
   }
 
  public:
-  Generator(llvm::LLVMContext& ctx, ModuleGraph* graphs) :
+  Generator(llvm::LLVMContext& ctx, ModuleGraph* graphs, const bool emit_main) :
     ctx_(ctx),
     module_(std::make_unique<llvm::Module>("kura", ctx)),
     b_(ctx),
+    emit_main_(emit_main),
     graphs_(graphs),
     i64_(llvm::Type::getInt64Ty(ctx)),
     i32_(llvm::Type::getInt32Ty(ctx)),
@@ -3736,9 +3780,12 @@ class Generator {
           DefineCExport(graph);
       }
     }
+
     DefineInit();
     DefineRunTests(m);
     DefineRunBenchmarks(m);
+    if (emit_main_)
+      DefineMain(m);
 
     if (error_.empty()) {
       std::string problems;
@@ -3756,9 +3803,9 @@ class Generator {
 };
 }  // namespace
 
-auto GenerateLLVM(llvm::LLVMContext& context, Module* module, ModuleGraph* graphs, std::string* error)
+auto GenerateLLVM(llvm::LLVMContext& context, Module* module, ModuleGraph* graphs, bool emit_main, std::string* error)
     -> std::unique_ptr<llvm::Module> {
-  Generator generator(context, graphs);
+  Generator generator(context, graphs, emit_main);
   auto result = generator.Generate(module, error);
   if (!result)
     return nullptr;

@@ -266,11 +266,14 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_bench_end)            \
   V(kura_rt_bench_suite_end)      \
   V(kura_rt_string_to_int)        \
-  V(kura_rt_string_to_float)
+  V(kura_rt_string_to_float)      \
+  V(kura_rt_init)
 // clang-format on
 
 extern "C" {
 using kura::rt::KuraValue;
+
+void kura_rt_init();
 
 [[noreturn]] void kura_rt_panic(const char* message);
 void kura_rt_print(const char* msg);
@@ -343,6 +346,7 @@ uint64_t kura_rt_view_depth();
 void kura_rt_view_unwind(uint64_t depth);
 
 // ── tracing ────────────────────────────────────────────────────────────────
+#if defined(KURA_TRACING_ENABLED) && defined(TRACY_ENABLE)
 // The zones `kurac --trace` compiles into a program. `srcloc` is a constant the compiler emits, laid out as Tracy's
 // `___tracy_source_location_data`. The runtime keeps the zones that are open on the thread, so an end closes the
 // innermost one. Without tracing support all of these do nothing (`kura_rt_tracy_enabled` says which it is).
@@ -355,6 +359,8 @@ void kura_rt_tracy_zone_begin_named(const char* name, uint64_t length, uint32_t 
 uint64_t kura_rt_tracy_depth();
 void kura_rt_tracy_unwind(uint64_t depth);
 int kura_rt_tracy_enabled();
+#endif  // KURA_TRACING_ENABLED
+
 void* kura_rt_seq_append(void* seq, uint64_t item_tag, uint64_t item_bits);
 void* kura_rt_seq_get_ptr(void* seq, int64_t index);
 uint64_t kura_rt_seq_get_bits(void* seq, int64_t index);
