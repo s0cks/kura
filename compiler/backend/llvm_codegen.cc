@@ -2152,17 +2152,6 @@ class Generator {
       CallRt("kura_rt_panic", void_ty_, {msg_cstr});
       b_.CreateUnreachable();
       return;
-    } else if (IsConstantStr(target, "print")) {  // TODO(@s0cks): ghost
-      llvm::Value* msg_cstr = nullptr;
-      if (const auto c_msg = args[0]->GetDefinition()->AsConstant();
-          c_msg && c_msg->GetValue()->GetType() == kStringType) {
-        msg_cstr = NameConstant(static_cast<String*>(c_msg->GetValue())->GetValue());
-      } else {
-        msg_cstr = CallRt("kura_rt_string_cstr", ptr_ty_, {As(args[0], CompileType::String())});
-      }
-
-      CallRt("kura_rt_print", void_ty_, {msg_cstr});
-      return;
     }
 
     // a module function called by name is a direct call in its own signature
