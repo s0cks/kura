@@ -10,7 +10,12 @@
 #include "dom/property.h"
 
 namespace kura {
+namespace arc {
+class Inserter;
+}
+
 class Function;
+class ModuleGraph;
 class LocalVariable;
 class CompileType;
 
@@ -51,6 +56,10 @@ struct CoroLayout {
 };
 
 class FlowGraph {
+  friend class arc::Inserter;
+  friend class ARCPassTest;
+  friend class FlowGraphBuilder;
+
  public:
   using BlockList = std::vector<EntryInstr*>;
 
@@ -80,11 +89,6 @@ class FlowGraph {
     function_(function),
     entry_(entry) {}
 
-  friend class FlowGraphBuilder;
-  inline void AddParameter(ParameterInstr* param) {
-    parameters_.push_back(param);
-  }
-
   inline void SetCaptures(std::vector<LocalVariable*> captures) {
     captures_ = std::move(captures);
   }
@@ -93,12 +97,15 @@ class FlowGraph {
     property_constraints_.push_back(std::move(constraint));
   }
 
-  void Remove(Instruction* instr);
   void Replace(Instruction* old, Instruction* instr);
   void ReplaceAllUsesWith(Definition* from, Definition* to);
 
  public:
   ~FlowGraph() = default;
+
+  void AddParameter(ParameterInstr* param) {
+    parameters_.push_back(param);
+  }
 
   // Unique within a ModuleGraph.
   auto GetName() const -> const std::string& {
@@ -201,7 +208,7 @@ class FlowGraph {
   auto SimplifyCFG() -> bool;
   auto DedupeLayoutSlotBegins() -> bool;
   auto OptimizeCOWUpdates() -> bool;
-  void InsertARC();
+  void InsertARC(ModuleGraph* m = nullptr);
 
   // The immediate dominator of `block` (null for the entry). Valid after
   // Finalize().

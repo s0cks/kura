@@ -1,3 +1,16 @@
+find_package(GTest REQUIRED)
+include(GoogleTest)
+
+macro(add_kuratest name sources)
+  add_executable(test-${name}
+    ${sources})
+  target_link_libraries(test-${name}
+    PRIVATE GTest::gtest_main)
+  gtest_discover_tests(test-${name}
+    DISCOVERY_MODE PRE_TEST)
+endmacro()
+
+
 add_library(kura-compiler STATIC)
 add_subdirectory(frontend/syntax)
 add_subdirectory(frontend/module)

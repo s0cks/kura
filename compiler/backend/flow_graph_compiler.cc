@@ -29,7 +29,7 @@ auto FlowGraphCompiler::Compile(Module* m, ModuleGraph* graphs, std::vector<std:
   for (FlowGraph* graph : graphs->GetGraphs()) {
     if (graph == graphs->GetInit())
       continue;
-    graph->InsertARC();
+    graph->InsertARC(graphs);
   }
 
   context_ = std::make_unique<llvm::LLVMContext>();

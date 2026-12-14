@@ -55,6 +55,7 @@ export default defineConfig({
       sidebar: [
         {
           label: "Getting Started",
+          collapsed: true,
           items: [
             { label: "Introduction", slug: "introduction" },
             { label: "Getting Started", slug: "getting-started" },
@@ -63,6 +64,7 @@ export default defineConfig({
         },
         {
           label: "Guides",
+          collapsed: true,
           items: [
             { label: "The MVU Model", slug: "guides/mvu" },
             { label: "UI Elements", slug: "guides/ui-elements" },
@@ -71,6 +73,7 @@ export default defineConfig({
         },
         {
           label: "Reference",
+          collapsed: true,
           items: [
             { label: "Syntax", slug: "reference/syntax" },
             {
@@ -96,17 +99,37 @@ export default defineConfig({
                 { label: "Vec", slug: "reference/types/vec" },
               ],
             },
-            { label: "Control Flow", slug: "reference/control-flow" },
-            { label: "Pipelines", slug: "reference/pipelines" },
-            { label: "Concepts", slug: "reference/concepts" },
-            { label: "Contracts", slug: "reference/contracts" },
-            { label: "Commands", slug: "reference/commands" },
-            { label: "Modules", slug: "reference/modules" },
-            { label: "Directives", slug: "reference/directives" },
-            { label: "Tests", slug: "reference/tests" },
-            { label: "Docs & Doctests", slug: "reference/documentation" },
-            { label: "Benchmarks", slug: "reference/benchmarks" },
-            { label: "C Interop", slug: "reference/c-interop" },
+            {
+              label: "Control Flow",
+              collapsed: true,
+              items: [
+                { autogenerate: { directory: "reference/control-flow" } },
+              ],
+            },
+            {
+              label: "Concepts",
+              collapsed: true,
+              items: [{ autogenerate: { directory: "reference/concepts" } }],
+            },
+            {
+              label: "Contracts",
+              collapsed: true,
+              items: [{ autogenerate: { directory: "reference/contracts" } }],
+            },
+            {
+              label: "Commands",
+              collapsed: true,
+              items: [{ autogenerate: { directory: "reference/commands" } }],
+            },
+            {
+              label: "Tests & Benchmarks",
+              collapsed: true,
+              items: [
+                {
+                  autogenerate: { directory: "reference/tests-and-benchmarks" },
+                },
+              ],
+            },
             {
               label: "UI Primitives",
               collapsed: true,
@@ -132,12 +155,17 @@ export default defineConfig({
                 nodeSlug("surface"),
               ],
             },
+            { label: "Modules", slug: "reference/modules" },
+            { label: "Directives", slug: "reference/directives" },
+            { label: "C Interop", slug: "reference/c-interop" },
             { label: "CLI", slug: "reference/cli" },
+            { label: "Docs", slug: "reference/documentation" },
             { label: "Compiler Errors", slug: "errors" },
           ],
         },
         {
           label: "Developers",
+          collapsed: true,
           items: [
             { label: "Building", slug: "building" },
             { autogenerate: { directory: "developers" } },

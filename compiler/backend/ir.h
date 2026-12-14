@@ -16,6 +16,11 @@
 #include "unary_op.h"
 
 namespace kura {
+
+namespace arc {
+class Inserter;
+}
+
 #define FOR_EACH_INSTRUCTION(V) \
   V(GraphEntry)                 \
   V(TargetEntry)                \
@@ -248,6 +253,29 @@ class Instruction {
     lhs->SetNext(rhs);
     if (rhs)
       rhs->SetPrevious(lhs);
+  }
+
+  static inline void Unlink(Instruction* instr) {
+    Instruction* prev = instr->GetPrevious();
+    Instruction* next = instr->GetNext();
+    if (prev)
+      prev->SetNext(next);
+    if (next)
+      next->SetPrevious(prev);
+    instr->SetNext(nullptr);
+    instr->SetPrevious(nullptr);
+  }
+
+  static inline void InsertBefore(Instruction* target, Instruction* new_instr) {
+    Instruction* prev = target->GetPrevious();
+    Instruction::Link(prev, new_instr);
+    Instruction::Link(new_instr, target);
+  }
+
+  static inline void InsertAfter(Instruction* target, Instruction* new_instr) {
+    Instruction* next = target->GetNext();
+    Instruction::Link(target, new_instr);
+    Instruction::Link(new_instr, next);
   }
 };
 
@@ -1586,6 +1614,7 @@ using PhiList = std::vector<PhiInstr*>;
 
 class JoinEntryInstr : public EntryInstr {
   friend class EffectVisitor;
+  friend class arc::Inserter;
 
  private:
   PhiList phis_{};

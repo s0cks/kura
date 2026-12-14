@@ -13,6 +13,7 @@ target_sources(kura-compiler
          stub.cc
          ir_printer.cc
          jit.cc
+         arc.cc
          layout_plan.cc
          llvm_codegen.cc
          program.cc
@@ -33,3 +34,6 @@ target_sources(kura-compiler
          type_analysis.cc
          node_visitor.cc
          value_visitor.cc)
+
+add_kuratest(arc arc_test.cc)
+target_link_libraries(test-arc PRIVATE kura-compiler)

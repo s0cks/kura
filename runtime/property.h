@@ -72,9 +72,13 @@ class Property : public TemplateObject<kPropertyType> {
   }
 
   static inline auto FindOrCreate(String* name, Type* type) -> Property* {
+    if (!type)
+      return nullptr;
+
     const auto prop = Find(name, type);
     if (prop)
       return prop;
+
     return New(name, type);
   }
 };

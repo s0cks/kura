@@ -6,6 +6,7 @@
 
 #include "backend/ir.h"
 #include "color.h"
+#include "compiler/backend/arc.h"
 #include "function.h"
 #include "gir.h"
 #include "heap/color_model.h"
@@ -13,47 +14,6 @@
 #include "type_id.h"
 
 namespace kura {
-// Helper to insert `new_instr` immediately before `target`.
-void InsertBefore(Instruction* target, Instruction* new_instr) {
-  Instruction* prev = target->GetPrevious();
-  Instruction::Link(prev, new_instr);
-  Instruction::Link(new_instr, target);
-}
-
-// Helper to insert `new_instr` immediately after `target`.
-void InsertAfter(Instruction* target, Instruction* new_instr) {
-  Instruction* next = target->GetNext();
-  Instruction::Link(target, new_instr);
-  Instruction::Link(new_instr, next);
-}
-
-// Returns true if `type` is a heap-allocated pointer or tagged value that participates in ARC.
-auto TypeNeedsARC(const CompileType* type) -> bool {
-  if (!type)
-    return false;
-
-  switch (type->GetKind()) {
-    case CompileType::kNever:
-    case CompileType::kNone:
-    case CompileType::kBool:
-    case CompileType::kInt:
-    case CompileType::kFloat:
-    case CompileType::kNumber:
-#define DEFINE_CASE(Name) case CompileType::k##Name:
-      FOR_EACH_COLOR_MODEL(DEFINE_CASE)
-#undef DEFINE_CASE
-    case CompileType::kVec2:
-    case CompileType::kVec3:
-    case CompileType::kRect:
-    case CompileType::kPx:
-    case CompileType::kPct:
-    case CompileType::kFr:
-    case CompileType::kHandle:
-      return false;
-    default:
-      return true;  // kString, kSeq, kRecord, kNode, kFunction (closure), kAny, kUnion, kVariant
-  }
-}
 
 static inline auto Name(const Value* value) -> std::string {
   if (!value || !value->GetDefinition())
@@ -211,12 +171,12 @@ auto FlowGraph::FoldConstantStrings() -> bool {
           // Case B: Identity elimination ("" + X -> X, or X + "" -> X when X is known String)
           else if (lhs_str && lhs_str->GetValue().empty() && rhs) {
             ReplaceAllUsesWith(bin, rhs);
-            Remove(bin);
+            Instruction::Unlink(bin);
             changed = true;
             any_changed = true;
           } else if (rhs_str && rhs_str->GetValue().empty() && lhs) {
             ReplaceAllUsesWith(bin, lhs);
-            Remove(bin);
+            Instruction::Unlink(bin);
             changed = true;
             any_changed = true;
           }
@@ -231,7 +191,7 @@ auto FlowGraph::FoldConstantStrings() -> bool {
 
                 Instruction* prev = bin->GetPrevious();
                 ReplaceAllUsesWith(bin, new_add);
-                Remove(bin);  // Unlink `bin` FIRST!
+                Instruction::Unlink(bin);  // Unlink `bin` FIRST!
                 Instruction::Link(prev, merged_c);
                 Instruction::Link(merged_c, new_add);
                 Instruction::Link(new_add, next);
@@ -273,8 +233,11 @@ static inline auto GetCSEKey(Instruction* instr) -> std::optional<std::string> {
     return s;
   };
 
-  if (const auto prop = instr->AsLoadProperty())
+  if (const auto prop = instr->AsLoadProperty()) {
+    if (!prop->GetProperty() || !prop->GetProperty()->GetPropertyName())
+      return std::nullopt;
     return "LoadProperty:" + std::string{prop->GetProperty()->GetPropertyName()->GetData()} + inputs_key();
+  }
 
   if (instr->IsLoadLength())
     return "LoadLength" + inputs_key();
@@ -336,7 +299,7 @@ auto FlowGraph::EliminateCommonSubexpressions() -> bool {
         if (!inserted) {
           // Dominated duplicate found -> replace all uses and remove!
           ReplaceAllUsesWith(dynamic_cast<Definition*>(instr), it->second);
-          Remove(instr);
+          Instruction::Unlink(instr);
           changed = true;
         } else {
           added_keys.push_back(std::move(*key));
@@ -364,7 +327,7 @@ auto FlowGraph::EliminateCommonSubexpressions() -> bool {
 void FlowGraph::Replace(Instruction* old_instr, Instruction* new_instr) {
   Instruction* prev = old_instr->GetPrevious();
   Instruction* next = old_instr->GetNext();
-  Remove(old_instr);
+  Instruction::Unlink(old_instr);
   if (prev)
     Instruction::Link(prev, new_instr);
   if (new_instr)
@@ -476,7 +439,7 @@ auto FlowGraph::EliminateEmptyLoops() -> bool {
 
     // 5. Bypass the loop: replace header's Branch with Goto(exit_block)
     Instruction* prev = branch->GetPrevious();
-    Remove(branch);
+    Instruction::Unlink(branch);
     Instruction::Link(prev, GotoInstr::New(exit_block));
     changed = true;
   }
@@ -510,7 +473,7 @@ auto FlowGraph::EliminateRedundantClips() -> bool {
         stack.push_back(ClipFrame{push, rect, same_as_current, false});
         if (same_as_current) {
           dead_clips.insert(push);
-          Remove(push);
+          Instruction::Unlink(push);
           changed = true;
         }
       } else if (const auto pop = instr->AsPopClip()) {
@@ -520,20 +483,20 @@ auto FlowGraph::EliminateRedundantClips() -> bool {
 
           if (top.redundant) {
             dead_clips.insert(pop);
-            Remove(pop);
+            Instruction::Unlink(pop);
             changed = true;
           } else if (!top.drew_anything) {
             dead_clips.insert(top.push);
             dead_clips.insert(pop);
-            Remove(top.push);
-            Remove(pop);
+            Instruction::Unlink(top.push);
+            Instruction::Unlink(pop);
             changed = true;
           }
         }
       } else if (const auto check = instr->AsCheckRendererStatus()) {
         Definition* target = check->GetValue() ? check->GetValue()->GetDefinition() : nullptr;
         if (target && dead_clips.contains(target)) {
-          Remove(check);
+          Instruction::Unlink(check);
           changed = true;
         }
       } else if (instr->IsGraphicsInstr() && !instr->IsLayoutRect()) {
@@ -599,7 +562,7 @@ auto FlowGraph::SimplifyCFG() -> bool {
     // Splice target's instruction chain onto block right before `go`, then remove `go`
     Instruction* prev = go->GetPrevious();
     Instruction* first_in_target = target->GetNext();
-    Remove(go);
+    Instruction::Unlink(go);
 
     if (first_in_target) {
       Instruction::Link(prev, first_in_target);
@@ -796,7 +759,7 @@ void FlowGraph::BuildCoroLayout() {
     layout.slots.push_back(CoroSpillSlot{
         .slot_index = slot_idx,
         .type = ty,
-        .needs_arc = TypeNeedsARC(ty),
+        .needs_arc = arc::TypeNeedsARC(ty),
     });
     def_to_slot[def] = slot_idx;
     return slot_idx;
@@ -838,12 +801,12 @@ void FlowGraph::BuildCoroLayout() {
         step_info.live_arc_slots.push_back(slot);
 
       // Spill right before SuspendInstr
-      InsertBefore(suspend, StoreFrameInstr::New(slot, Value::New(def)));
+      Instruction::InsertBefore(suspend, StoreFrameInstr::New(slot, Value::New(def)));
 
       // Reload at start of resume_blk
       auto* reload = LoadFrameInstr::New(slot);
       reload->SetCompileType(def->GetCompileType());
-      InsertAfter(reload_anchor, reload);
+      Instruction::InsertAfter(reload_anchor, reload);
       reload_anchor = reload;
 
       // Rewrite uses of `def` in blocks dominated by `resume_blk` (excluding the spill itself)
@@ -884,7 +847,7 @@ void FlowGraph::BuildCoroLayout() {
 auto InputIsConsumed(Instruction* instr, uint64_t idx) -> bool {
   if (instr->IsReturn() || instr->IsSeqAppend() || instr->IsUpdateRecord() || instr->IsNewList() ||
       instr->IsNewRecord() || instr->IsNewVariant() || instr->IsNewClosure() || instr->IsStoreLocal() ||
-      instr->IsCall() || instr->IsRegisterEvent() || instr->IsNewTuple() || instr->IsPerform() || instr->IsSuspend() ||
+      instr->IsRegisterEvent() || instr->IsNewTuple() || instr->IsPerform() || instr->IsSuspend() ||
       instr->IsResume()) {
     return true;
   }
@@ -895,257 +858,8 @@ auto InputIsConsumed(Instruction* instr, uint64_t idx) -> bool {
   return false;
 }
 
-void FlowGraph::InsertARC() {
-  using DefSet = std::unordered_set<Definition*>;
-
-  const auto insert_at_block_start = [](EntryInstr* entry_block, Instruction* new_instr) {
-    Instruction* anchor = entry_block;
-    while (anchor->GetNext() && anchor->GetNext()->IsPhi())
-      anchor = anchor->GetNext();
-    InsertAfter(anchor, new_instr);
-  };
-
-  // ── 1. Identify Borrowed Definitions ──────────────────────────────────────
-  // `view`'s `state` parameter is borrowed by the host frame loop.
-  if (name_ == "view" && !parameters_.empty()) {
-    parameters_[0]->SetBorrowed(true);
-  }
-
-  DefSet borrowed{};
-  for (ParameterInstr* param : parameters_) {
-    if (param->IsBorrowed()) {
-      borrowed.insert(param);
-    }
-  }
-
-  // Propagate borrowed status through read-only projections (LoadProperty / LoadIndex)
-  // in reverse postorder so reading fields/elements from a borrowed record/seq stays borrowed.
-  for (EntryInstr* block : reverse_postorder_) {
-    if (IsDead(block))
-      continue;
-    for (Instruction* instr = block->GetNext(); instr != nullptr; instr = instr->GetNext()) {
-      if (const auto load = instr->AsLoadProperty()) {
-        if (borrowed.contains(load->GetInstance()->GetDefinition()))
-          borrowed.insert(load);
-      } else if (const auto load = instr->AsLoadPropertySafely()) {
-        if (borrowed.contains(load->GetInstance()->GetDefinition()))
-          borrowed.insert(load);
-      } else if (const auto load = instr->AsLoadIndex()) {
-        if (borrowed.contains(load->GetInstance()->GetDefinition()))
-          borrowed.insert(load);
-      }
-    }
-  }
-
-  const auto is_owned_arc = [&](Definition* def) -> bool {
-    if (!def || def->IsStackAllocated() || def->IsConstant() || def->IsLoadFunction() || def->IsReturn())
-      return false;
-    if (borrowed.contains(def))
-      return false;
-    return TypeNeedsARC(def->GetCompileType());
-  };
-
-  // ── 2. Backward Liveness Analysis (Owned ARC Values Only) ─────────────────
-  std::unordered_map<EntryInstr*, DefSet> live_in{};
-  std::unordered_map<EntryInstr*, DefSet> live_out{};
-
-  bool changed = true;
-  while (changed) {
-    changed = false;
-
-    for (EntryInstr* block : postorder_) {
-      if (IsDead(block))
-        continue;
-
-      DefSet out{};
-      for (uint64_t i = 0; i < block->GetNumberOfSuccessors(); i++) {
-        EntryInstr* succ = block->GetSuccessorAt(i);
-        if (!succ || IsDead(succ))
-          continue;
-
-        out.insert(live_in[succ].begin(), live_in[succ].end());
-
-        if (const auto join = succ->AsJoinEntry()) {
-          for (PhiInstr* phi : join->GetPhis()) {
-            out.erase(phi);
-            for (const auto& in : phi->GetIncoming()) {
-              if (in.predecessor == block && in.value) {
-                if (Definition* def = in.value->GetDefinition(); is_owned_arc(def)) {
-                  out.insert(def);
-                }
-              }
-            }
-          }
-        }
-      }
-
-      DefSet live = out;
-      for (Instruction* instr = GetTerminator(block); instr != nullptr && instr != block;
-           instr = instr->GetPrevious()) {
-        if (instr->IsPhi())
-          continue;
-
-        if (instr->IsDefinition() && !instr->IsReturn()) {
-          live.erase(static_cast<Definition*>(instr));
-        }
-
-        for (uint64_t idx = 0; idx < instr->GetNumberOfInputs(); idx++) {
-          if (Value* input = instr->GetInputAt(idx)) {
-            if (Definition* def = input->GetDefinition(); is_owned_arc(def)) {
-              live.insert(def);
-            }
-          }
-        }
-      }
-
-      if (out != live_out[block] || live != live_in[block]) {
-        live_out[block] = std::move(out);
-        live_in[block] = std::move(live);
-        changed = true;
-      }
-    }
-  }
-
-  // ── 3. Insert Retain / Release & Detect Destructive Property Moves ────────
-  for (EntryInstr* block : reverse_postorder_) {
-    if (IsDead(block))
-      continue;
-
-    DefSet live = live_out[block];
-
-    // Record phi uses on outgoing edges as live at the end of `block`
-    for (uint64_t i = 0; i < block->GetNumberOfSuccessors(); i++) {
-      EntryInstr* succ = block->GetSuccessorAt(i);
-      if (const auto join = succ ? succ->AsJoinEntry() : nullptr) {
-        for (PhiInstr* phi : join->GetPhis()) {
-          for (const auto& in : phi->GetIncoming()) {
-            if (in.predecessor == block && in.value) {
-              if (Definition* def = in.value->GetDefinition(); is_owned_arc(def)) {
-                live.insert(def);
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Track properties overwritten by a consuming `UpdateRecord` in this block
-    std::unordered_map<Definition*, std::unordered_set<std::string>> destructive_overwrites{};
-
-    // Walk backward through `block`
-    for (Instruction* instr = GetTerminator(block); instr != nullptr && instr != block;) {
-      Instruction* prev = instr->GetPrevious();
-      if (instr->IsPhi()) {
-        instr = prev;
-        continue;
-      }
-
-      // Drop owned definitions that are dead immediately after creation (excluding ReturnInstr!)
-      if (instr->IsDefinition() && !instr->IsReturn()) {
-        auto* def = static_cast<Definition*>(instr);
-        if (is_owned_arc(def) && !live.contains(def)) {
-          InsertAfter(def, ReleaseInstr::New(Value::New(def)));
-        }
-        live.erase(def);
-      }
-
-      // Check if this is a consuming UpdateRecord (%new = UpdateRecord(%base, prop: %val))
-      if (const auto upd = instr->AsUpdateRecord()) {
-        Definition* base = upd->GetBase()->GetDefinition();
-        if (is_owned_arc(base) && !live.contains(base)) {
-          upd->SetMoveBase(true);
-          for (const auto& entry : upd->GetEntries()) {
-            destructive_overwrites[base].insert(std::string(entry.property->GetPropertyName()->GetData()));
-          }
-        }
-      }
-
-      // Check if this is a LoadProperty whose property is about to be destructively overwritten
-      bool is_destructive_take = false;
-      if (const auto load = instr->AsLoadProperty()) {
-        Definition* base = load->GetInstance()->GetDefinition();
-        const std::string prop_name(load->GetProperty()->GetPropertyName()->GetData());
-        if (auto it = destructive_overwrites.find(base);
-            it != destructive_overwrites.end() && it->second.contains(prop_name)) {
-          load->SetMove(true);
-          it->second.erase(prop_name);
-          is_destructive_take = true;
-        }
-      }
-
-      // Process inputs of `instr`
-      DefSet retained_this_instr{};
-      for (uint64_t idx = 0; idx < instr->GetNumberOfInputs(); idx++) {
-        Value* input = instr->GetInputAt(idx);
-        if (!input)
-          continue;
-        Definition* def = input->GetDefinition();
-        if (!def)
-          continue;
-
-        const bool consumes = InputIsConsumed(instr, idx);
-
-        // Case A: Borrowed value passed to a consuming instruction (e.g., returning a borrowed field)
-        // -> Retain it to create a fresh owned reference!
-        if (borrowed.contains(def) && TypeNeedsARC(def->GetCompileType())) {
-          if (consumes && retained_this_instr.insert(def).second) {
-            InsertBefore(instr, RetainInstr::New(Value::New(def)));
-          }
-          continue;
-        }
-
-        // Case B: Owned ARC value
-        if (!is_owned_arc(def))
-          continue;
-
-        // Destructive TakeProperty borrows `base` without keeping `base` alive or bumping its refcount
-        if (is_destructive_take && idx == LoadPropertyInstr::kInstancePos) {
-          continue;
-        }
-
-        const bool is_last_use = !live.contains(def);
-        if (consumes) {
-          if (is_last_use) {
-            live.insert(def);
-          } else {
-            if (retained_this_instr.insert(def).second) {
-              InsertBefore(instr, RetainInstr::New(Value::New(def)));
-            }
-          }
-        } else {
-          if (is_last_use) {
-            live.insert(def);
-            if (!live_out[block].contains(def)) {
-              InsertAfter(instr, ReleaseInstr::New(Value::New(def)));
-            }
-          }
-        }
-      }
-
-      // At a conditional Branch, drop owned values live on one arm but dead on the other
-      if (const auto branch = instr->AsBranch()) {
-        EntryInstr* then_bb = branch->GetThen();
-        EntryInstr* else_bb = branch->HasElse() ? static_cast<EntryInstr*>(branch->GetElse())
-                                                : static_cast<EntryInstr*>(branch->GetJoin());
-        if (then_bb && else_bb && then_bb != else_bb) {
-          DefSet dropped_then{};
-          DefSet dropped_else{};
-          for (Definition* v : live_out[block]) {
-            const bool in_then = live_in[then_bb].contains(v);
-            const bool in_else = live_in[else_bb].contains(v);
-            if (in_then && !in_else && dropped_else.insert(v).second) {
-              insert_at_block_start(else_bb, ReleaseInstr::New(Value::New(v)));
-            } else if (in_else && !in_then && dropped_then.insert(v).second) {
-              insert_at_block_start(then_bb, ReleaseInstr::New(Value::New(v)));
-            }
-          }
-        }
-      }
-      instr = prev;
-    }
-  }
-
-  BuildCoroLayout();
+void FlowGraph::InsertARC(ModuleGraph* mgraph) {
+  return arc::Inserter::Run(this, mgraph);
 }
 
 auto FlowGraph::OptimizeCOWUpdates() -> bool {
@@ -1194,7 +908,7 @@ auto FlowGraph::OptimizeCOWUpdates() -> bool {
             SetHasCOWMutations(true);
             ReplaceAllUsesWith(bin, append);
             Replace(bin, append);
-            Remove(list);
+            Instruction::Unlink(list);
             changed = true;
           }
         }
@@ -1243,7 +957,7 @@ auto FlowGraph::OptimizeCOWUpdates() -> bool {
           ReplaceAllUsesWith(rec, upd);
           Replace(rec, upd);
           for (Instruction* dead : to_remove) {
-            Remove(dead);
+            Instruction::Unlink(dead);
           }
           SetHasCOWMutations(true);
           changed = true;
@@ -1277,7 +991,7 @@ auto FlowGraph::DedupeLayoutSlotBegins() -> bool {
       if (const auto begin = instr->AsLayoutSlotBegin()) {
         if (pending_begin && pending_begin->GetPlan() == begin->GetPlan() &&
             pending_begin->GetSlot() == begin->GetSlot()) {
-          Remove(pending_begin);
+          Instruction::Unlink(pending_begin);
           changed = true;
         }
         pending_begin = begin;
@@ -1333,7 +1047,7 @@ auto FlowGraph::EliminateDeadCode() -> bool {
         if (instr->IsDefinition()) {
           auto* defn = dynamic_cast<Definition*>(instr);
           if (use_counts[defn] == 0 && HasNoSideEffects(instr)) {
-            Remove(instr);
+            Instruction::Unlink(instr);
             changed = true;
             any_changed = true;
           }
@@ -1368,7 +1082,7 @@ auto FlowGraph::FoldEmptyBranches() -> bool {
       // Ensure join_block has no Phis distinguishing between then_block and else_block
       if (const auto join = join_block->AsJoinEntry(); !join || join->GetPhis().empty()) {
         Instruction* prev = branch->GetPrevious();
-        Remove(branch);
+        Instruction::Unlink(branch);
         Instruction::Link(prev, GotoInstr::New(join_block));
         changed = true;
       }
@@ -1381,7 +1095,7 @@ auto FlowGraph::FoldEmptyBranches() -> bool {
         EntryInstr* taken = is_true ? then_block : else_block;
         if (taken) {
           Instruction* prev = branch->GetPrevious();
-          Remove(branch);
+          Instruction::Unlink(branch);
           Instruction::Link(prev, GotoInstr::New(taken));
           changed = true;
         }
@@ -1433,7 +1147,7 @@ void FlowGraph::EliminateDeadPaints() {
         if (instr->IsDefinition())
           dead_paints.insert(dynamic_cast<Definition*>(instr));
 
-        Remove(instr);
+        Instruction::Unlink(instr);
       }
 
       instr = next;
@@ -1462,9 +1176,9 @@ void FlowGraph::DedupeConstants() {
         auto [it, inserted] = pool.try_emplace(key, c);
         if (!inserted) {
           ReplaceAllUsesWith(c, it->second);
-          Remove(c);
+          Instruction::Unlink(c);
         } else if (block != entry_block) {
-          Remove(c);
+          Instruction::Unlink(c);
           Instruction* insert_after = entry_block;
           while (insert_after->GetNext() != nullptr && insert_after->GetNext()->IsParameter())
             insert_after = insert_after->GetNext();
@@ -1779,17 +1493,6 @@ auto FlowGraph::Verify(std::string* error) const -> bool {
     }
   }
   return true;
-}
-
-void FlowGraph::Remove(Instruction* instr) {
-  Instruction* prev = instr->GetPrevious();
-  Instruction* next = instr->GetNext();
-  if (prev)
-    prev->SetNext(next);
-  if (next)
-    next->SetPrevious(prev);
-  instr->SetNext(nullptr);
-  instr->SetPrevious(nullptr);
 }
 
 void FlowGraph::ReplaceAllUsesWith(Definition* from, Definition* to) {
