@@ -2,6 +2,7 @@
 #define KURA_FLOW_GRAPH_H
 
 #include <clang/AST/DeclObjC.h>
+#include <llvm/ADT/PostOrderIterator.h>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>

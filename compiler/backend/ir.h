@@ -279,6 +279,35 @@ class Instruction {
   }
 };
 
+struct InputIterator {
+ private:
+  Instruction* instr_;
+  uint32_t input_;
+
+ public:
+  InputIterator(Instruction* instr, uint32_t start = 0) :
+    instr_(instr),
+    input_(start) {}
+  ~InputIterator() = default;
+
+  auto HasNext() const -> bool {
+    return instr_ && input_ < instr_->GetNumberOfInputs();
+  }
+
+  auto GetNext() -> Value* {
+    const auto& next = instr_->GetInputAt(input_);
+    input_++;
+    return next;
+  }
+
+  auto GetNextDefinition() -> Definition* {
+    const auto next = GetNext();
+    if (next)
+      return next->GetDefinition();
+    return nullptr;
+  }
+};
+
 #define HAS_NAMED_INPUT(Name, P)                  \
  public:                                          \
   static constexpr const auto k##Name##Pos = (P); \
@@ -1669,6 +1698,28 @@ class JoinEntryInstr : public EntryInstr {
 
   static inline auto New(const PhiList phis) -> JoinEntryInstr* {
     return new JoinEntryInstr(std::move(phis));
+  }
+};
+
+class PhiListIterator {
+ private:
+  const PhiList& values_;
+  PhiList::const_iterator iter_;
+
+ public:
+  explicit PhiListIterator(const JoinEntryInstr* join) :
+    values_(join->GetPhis()),
+    iter_(values_.begin()) {}
+  ~PhiListIterator() = default;
+
+  auto HasNext() const -> bool {
+    return iter_ != values_.end();
+  }
+
+  auto Next() -> PhiInstr* {
+    const auto next = (*iter_);
+    iter_++;
+    return next;
   }
 };
 

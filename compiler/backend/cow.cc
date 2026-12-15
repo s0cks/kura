@@ -10,11 +10,12 @@ namespace kura {
 SIMPLE_PASS_FN(CopyOnWriteOptimizer) {
   bool changed = false;
 
-  // 1. Count definition uses (so we only fold single-use singleton lists)
   std::unordered_map<Definition*, uint32_t> use_counts{};
   for (const auto block : GetOwner()->GetReversePostorder()) {
     if (const auto join = block->AsJoinEntry()) {
-      for (const auto phi : join->GetPhis()) {
+      PhiListIterator phi_iter(join);
+      while (phi_iter.HasNext()) {
+        const auto phi = phi_iter.Next();
         for (const auto& in : phi->GetIncoming()) {
           if (in.value && in.value->GetDefinition())
             use_counts[in.value->GetDefinition()]++;
@@ -26,20 +27,16 @@ SIMPLE_PASS_FN(CopyOnWriteOptimizer) {
       if (instr->IsPhi())
         continue;
 
-      for (uint64_t i = 0; i < instr->GetNumberOfInputs(); i++) {
-        if (const auto input = instr->GetInputAt(i); input && input->GetDefinition())
-          use_counts[input->GetDefinition()]++;
-      }
+      InputIterator inputs(instr);
+      while (inputs.HasNext())
+        use_counts[inputs.GetNextDefinition()]++;
     }
   }
 
-  // 2. Walk blocks in reverse postorder and rewrite COW patterns
   for (const auto block : GetOwner()->GetReversePostorder()) {
     for (Instruction* instr = block->GetNext(); instr != nullptr;) {
-      // Save `next` before replacing/removing `instr`
       Instruction* next = instr->GetNext();
 
-      // Pattern A: BinaryOp(kAdd, seq, NewList(elem)) -> SeqAppend(seq, elem)
       if (const auto bin = instr->AsBinaryOp(); bin && bin->GetOp() == BinaryOp::kAdd) {
         Definition* lhs = bin->GetLeft()->GetDefinition();
         Definition* rhs = bin->GetRight()->GetDefinition();
@@ -60,13 +57,11 @@ SIMPLE_PASS_FN(CopyOnWriteOptimizer) {
         }
       }
 
-      // Pattern B: NewRecord(spread=%base) + Spread + StoreProperty... -> UpdateRecord
       else if (const auto rec = instr->AsNewRecord(); rec && rec->GetNumberOfInputs() == 1) {
         Definition* base = rec->GetInputAt(0)->GetDefinition();
         std::vector<UpdateRecordInstr::Entry> entries{};
         std::vector<Instruction*> to_remove{};
 
-        // Scan forward in the same block for its Spread and StoreProperty initializers
         Instruction* scan = next;
         bool saw_spread = false;
         bool self_ref = false;
@@ -92,12 +87,10 @@ SIMPLE_PASS_FN(CopyOnWriteOptimizer) {
           break;
         }
 
-        // Only fuse if we found the Spread + at least one StoreProperty and `rec` isn't used inside those values
         if (saw_spread && !self_ref && !entries.empty()) {
           auto* upd = UpdateRecordInstr::New(Value::New(base), std::move(entries));
           upd->SetCompileType(rec->GetCompileType());
 
-          // Advance `next` past all removed Spread/StoreProperty instructions
           next = scan;
 
           GetOwner()->ReplaceAllUsesWith(rec, upd);
