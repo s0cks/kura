@@ -5,12 +5,15 @@
 #include <llvm/Support/InitLLVM.h>
 #include <llvm/Support/TargetSelect.h>
 
-#include "backend/escape_analysis.h"
-#include "backend/flow_graph.h"
-#include "backend/llvm_codegen.h"
-#include "backend/purity_analysis.h"
-#include "backend/runtime_abi.h"
-#include "backend/type_analysis.h"
+#include "backend/cow.h"
+#include "compiler/backend/dce.h"
+#include "compiler/backend/escape_analysis.h"
+#include "compiler/backend/flow_graph.h"
+#include "compiler/backend/llvm_codegen.h"
+#include "compiler/backend/pass.h"
+#include "compiler/backend/purity_analysis.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/type_analysis.h"
 
 namespace kura {
 auto FlowGraphCompiler::Compile(Module* m, ModuleGraph* graphs, std::vector<std::string>& errors) -> bool {
@@ -20,8 +23,8 @@ auto FlowGraphCompiler::Compile(Module* m, ModuleGraph* graphs, std::vector<std:
   for (FlowGraph* graph : graphs->GetGraphs()) {
     if (graph->SimplifyCFG())
       graph->RebuildCFG();
-    graph->EliminateDeadCode();
-    graph->OptimizeCOWUpdates();
+    RunPass<DeadCodeElimination>(graph);
+    RunPass<CopyOnWriteOptimizer>(graph);
   }
 
   EscapeAnalysis::Run(graphs);

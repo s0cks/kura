@@ -1,13 +1,16 @@
 #ifndef KURA_FLOW_GRAPH_H
 #define KURA_FLOW_GRAPH_H
 
+#include <clang/AST/DeclObjC.h>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
-#include "backend/ir.h"
-#include "dom/property.h"
+#include "compiler/backend/coro_layout.h"
+#include "compiler/backend/ir.h"
+#include "compiler/backend/pass.h"
+#include "compiler/dom/property.h"
 
 namespace kura {
 namespace arc {
@@ -36,29 +39,15 @@ struct PropertyConstraint {
   std::string where{};
 };
 
-struct CoroSpillSlot {
-  uint32_t slot_index = 0;
-  CompileType* type = nullptr;
-  bool needs_arc = false;
-};
-
-struct CoroStepInfo {
-  uint32_t step = 0;
-  TargetEntryInstr* resume_block = nullptr;
-  ResumeValueInstr* resume_value = nullptr;
-  std::vector<uint32_t> live_arc_slots{};  // Released by `foo_drop` if cancelled at `step`
-  std::vector<Value*> active_defers{};     // Run in reverse order by `foo_drop` if cancelled at `step`
-};
-
-struct CoroLayout {
-  std::vector<CoroSpillSlot> slots{};
-  std::vector<CoroStepInfo> steps{};
-};
-
 class FlowGraph {
   friend class arc::Inserter;
   friend class ARCPassTest;
   friend class FlowGraphBuilder;
+  friend class CommonSubexpressionElimination;
+  friend class CopyOnWriteOptimizer;
+  friend class FlowGraphSimplifier;
+  friend class DedupeConstants;
+  friend class ConstantStringFolder;
 
  public:
   using BlockList = std::vector<EntryInstr*>;
@@ -197,8 +186,8 @@ class FlowGraph {
   // once, after the last instruction has been linked.
   void Finalize();
   void RebuildCFG();
-  void DedupeConstants();
-  void EliminateDeadPaints();
+  auto DedupeConstants() -> bool;
+  auto EliminateDeadPaints() -> bool;
   auto FoldEmptyBranches() -> bool;
   auto EliminateDeadCode() -> bool;
   auto EliminateEmptyLoops() -> bool;

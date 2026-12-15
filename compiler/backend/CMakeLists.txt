@@ -4,16 +4,32 @@ target_sources(kura-compiler
          compile_type.cc
          dom_lowering.cc
          effect_visitor.cc
+         escape_analysis.cc
          flow_graph.cc
          flow_graph_builder.cc
-         escape_analysis.cc
+         flow_graph_simplifier.cc
+         flow_graph_optimizer.cc
          flow_graph_compiler.cc
+         flow_graph_verifier.cc
          ir.cc
          gir.cc
          stub.cc
          ir_printer.cc
          jit.cc
+         pass.cc
          arc.cc
+         cse.cc
+         rce.cc
+         cow.cc
+         ele.cc
+         dce.cc
+         dpe.cc
+         coro.cc
+         coro_layout.cc
+         dbe.cc
+         dedupe_constants.cc
+         dedupe_lsb.cc
+         constant_folding.cc
          layout_plan.cc
          llvm_codegen.cc
          program.cc
