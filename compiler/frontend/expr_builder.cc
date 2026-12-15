@@ -3710,8 +3710,12 @@ auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<S
         }
       }
 
-      if (!prefix_.empty() && info_ != nullptr)
+      if (!prefix_.empty() && info_ != nullptr) {
         info_->witnesses[w.name] = w;
+        if (binding->is_pub)
+          info_->pub_witnesses.insert(w.name);
+      }
+
       witnesses_[w.name] = std::move(w);
       return {};
     }
