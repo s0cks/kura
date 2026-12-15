@@ -37,6 +37,7 @@ class Function {
   ParameterList parameters_{};
   expr::TypeExpr* return_type_ = nullptr;
   expr::DirectiveList directives_{};
+  bool is_pub = false;
   bool c_export_ = false;
   bool incomplete_ = false;
   CSignature* c_signature_ = nullptr;
@@ -93,6 +94,14 @@ class Function {
 
   auto GetDirectives() const -> const expr::DirectiveList& {
     return directives_;
+  }
+
+  void SetPub(const bool rhs) {
+    is_pub = rhs;
+  }
+
+  auto IsPub() const -> bool {
+    return is_pub;
   }
 
   // Declared `extern fn name(...): T => body`: callable from C under the C ABI.

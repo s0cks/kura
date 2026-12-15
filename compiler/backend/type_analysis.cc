@@ -1667,23 +1667,6 @@ class Analyzer {
     for (const auto& cmd : module_->commands)
       register_cmd_ops(cmd);
 
-    for (const auto& cmd : module_->commands) {
-      Params cmd_params{};
-      for (const auto& tp : cmd.type_params)
-        cmd_params[tp] = CompileType::Any();
-
-      for (const auto& [op_name, op] : cmd.ops) {
-        CmdOpSig sig{
-            .cmd_name = cmd.name,
-            .result = Resolve(op.result_type, cmd_params, "cmd " + cmd.name + "." + op_name),
-        };
-        for (expr::TypeExpr* param_te : op.param_types)
-          sig.params.push_back(Resolve(param_te, cmd_params, "cmd " + cmd.name + "." + op_name));
-
-        cmd_ops_[op_name] = std::move(sig);
-      }
-    }
-
     if (const auto init = graphs_->GetInit()) {
       Analyze(init, {}, true);
       init->SetSignature({}, CompileType::None());

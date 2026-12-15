@@ -23,9 +23,11 @@ class LocalVariable;  // TODO(@s0cks): remove
 
 struct Concept {
   std::string name{};
+  bool is_sealed = false;
   std::vector<std::string> type_params{};
   std::vector<std::pair<std::string, const syntax::Node*>> methods{};
   std::vector<const syntax::LawDecl*> laws{};
+  std::vector<const syntax::Node*> predicates{};
 };
 
 struct Witness {
@@ -1817,8 +1819,10 @@ struct CommandOpSpec {
 struct CommandSpec {
   std::string name{};
   bool is_extern = false;
+  bool is_sealed = false;
   std::vector<std::string> type_params{};
   std::unordered_map<std::string, CommandOpSpec> ops{};
+  std::vector<const syntax::Node*> predicates{};
 };
 
 // 1. Performing a command operation: `sleep(150.0)`

@@ -88,43 +88,56 @@ auto FindParts(syntax::Module* root) -> Parts {
 }
 
 constexpr auto kContract =
-    "a module that can be mounted has the same four parts as a program:\n"
-    "  type State = ...\n"
-    "  type Message = ...\n"
-    "  fn init(): State => ...\n"
-    "  fn update(msg: Message, state: State): State => ...\n"
-    "  fn view(state: State): Node => ...";
+    "a module that can be mounted exports the same five parts as a program:\n"
+    "  pub type State = ...\n"
+    "  pub type Message = ...\n"
+    "  pub fn init(): State => ...\n"
+    "  pub fn update(msg: Message, state: State): State => ...\n"
+    "  pub fn view(state: State): Node => ...";
 
-// Does the module have what a mount needs, in the shape it needs?
 auto CheckTarget(Module& parent, const MountPlan& plan, Module& target) -> bool {
   const auto span = plan.decl->alias.span;
   const auto parts = FindParts(target.GetRoot());
   std::vector<std::string> problems{};
 
-  if (!parts.state)
-    problems.emplace_back("`type State`");
-  if (!parts.message)
-    problems.emplace_back("`type Message`");
+  if (!parts.state) {
+    problems.emplace_back("`pub type State`");
+  } else if (!parts.state->is_pub) {
+    problems.emplace_back("`pub` on `type State` (it is private)");
+  }
+
+  if (!parts.message) {
+    problems.emplace_back("`pub type Message`");
+  } else if (!parts.message->is_pub) {
+    problems.emplace_back("`pub` on `type Message` (it is private)");
+  }
+
   if (!parts.init) {
-    problems.emplace_back("`fn init(): State`");
+    problems.emplace_back("`pub fn init(): State`");
   } else if (!parts.init->params.empty()) {
     problems.emplace_back("`init` without parameters (it has some)");
+  } else if (!parts.init->is_pub) {
+    problems.emplace_back("`pub` on `fn init` (it is private)");
   }
 
   if (!parts.update) {
-    problems.emplace_back("`fn update(msg: Message, state: State): State`");
+    problems.emplace_back("`pub fn update(msg: Message, state: State): State`");
   } else {
     const auto& p = parts.update->params;
     if (p.size() != 2 || ParamTypeName(p[0]) != "Message" || ParamTypeName(p[1]) != "State" ||
         TypeName(parts.update->result) != "State") {
-      problems.emplace_back("`update` as `update(msg: Message, state: State): State`");
+      problems.emplace_back("`update` as `pub fn update(msg: Message, state: State): State`");
+    } else if (!parts.update->is_pub) {
+      problems.emplace_back("`pub` on `fn update` (it is private)");
     }
   }
 
   if (!parts.view) {
-    problems.emplace_back("`fn view(state: State): Node`");
+    problems.emplace_back("`pub fn view(state: State): Node`");
   } else if (parts.view->params.size() != 1 || ParamTypeName(parts.view->params[0]) != "State") {
-    problems.emplace_back("`view` as `view(state: State): Node`");
+    problems.emplace_back("`view` as `pub fn view(state: State): Node`");
+  } else if (!parts.view->is_pub) {
+    problems.emplace_back("`pub` on `fn view` (it is private)");
   }
 
   if (problems.empty())
@@ -135,11 +148,11 @@ auto CheckTarget(Module& parent, const MountPlan& plan, Module& target) -> bool 
     list += (i ? ", " : "") + problems[i];
 
   Fail(parent, syntax::DiagnosticCodes::kMountMissingMember, span,
-       std::format("`{}` can't be mounted: {} is missing or different in {}", plan.alias, list,
+       std::format("`{}` can't be mounted: {} is missing or private in {}", plan.alias, list,
                    target.GetPath().filename().string()),
-       "this module doesn't follow the contract",
-       "add what is missing to that module, or write the composition by hand instead of mounting it", std::nullopt,
-       {kContract});
+       "this module doesn't follow the public mount contract",
+       "mark the required items `pub` in that module, or write the composition by hand instead of mounting it",
+       std::nullopt, {kContract});
   return false;
 }
 

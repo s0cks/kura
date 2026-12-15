@@ -1,0 +1,12 @@
+use "stdio.h"
+
+pub cmd SystemIO {
+  print: (String) => None,
+}
+
+pub let console: SystemIO = {
+  print: (msg: String) => {
+    stdio.printf("%s\n", msg)
+    None
+  },
+}

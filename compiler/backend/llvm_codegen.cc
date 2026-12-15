@@ -3600,7 +3600,9 @@ class Generator {
     const auto fn = graph->GetFunction();
     const bool is_entry = (name == "init" || name == "update" || name == "view" || name == "main");
     const bool preserved = fn != nullptr && fn->HasDirective("preserve");
-    const bool exported = fn != nullptr && !graph->IsExtern() && (is_entry || preserved);
+    const bool is_pub_root = fn != nullptr && fn->IsPub() && name.find('.') == std::string::npos;
+    const bool exported =
+        fn != nullptr && !graph->IsExtern() && (is_entry || preserved || (!emit_main_ && is_pub_root));
 
     thunks_[graph] =
         llvm::Function::Create(llvm::FunctionType::get(value_ty_, thunk_params, false),

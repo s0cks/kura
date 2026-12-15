@@ -82,21 +82,28 @@ class BuildError : public std::runtime_error {
   }
 };
 
-// What a module declared, under the names it gave things. A module that is imported has its names put in
-// front of: `inv` declaring `update` is `inv.update` in the program, so two modules can both have an `update`,
-// a `State` or a `Reset`, and the program tells them apart by name the way it tells C's `m.sqrt` from a `sqrt`
-// of its own.
 struct ModuleInfo {
   std::string prefix{};  // `inv.`, or nothing for the program's own file
   std::unordered_set<std::string> functions{};
   std::unordered_set<std::string> bindings{};
   std::unordered_set<std::string> types{};
   std::unordered_set<std::string> variants{};
-  // For each type that is a union (or one variant), the variants a value of it can be, in the names the program
-  // gives them: what `inv.Message` stands for in a pattern.
+
+  std::unordered_set<std::string> pub_functions{};
+  std::unordered_set<std::string> pub_bindings{};
+  std::unordered_set<std::string> pub_types{};
+  std::unordered_set<std::string> pub_variants{};
+  std::unordered_set<std::string> pub_commands{};
+  std::unordered_set<std::string> pub_concepts{};
+  std::unordered_set<std::string> pub_witnesses{};
+  std::unordered_set<std::string> pub_handlers{};
+
+  std::unordered_set<std::string> sealed_types{};
+
   std::unordered_map<std::string, std::vector<std::string>> type_variants{};
   std::unordered_map<std::string, std::vector<WithExpr::CommandHandler>> handlers{};
   std::unordered_map<std::string, CommandSpec> commands{};
+  std::unordered_map<std::string, Concept> concepts{};
   std::unordered_map<std::string, Witness> witnesses{};
 
   std::unordered_set<std::string> ghost_functions{};
@@ -207,6 +214,7 @@ class ExprBuilder {
   ModuleBuilder* owner_;
   const syntax::SyntaxTree& tree_;
   LocalScope* module_scope_ = nullptr;
+  std::unordered_set<std::string> external_sealed_types_{};
   std::unordered_set<std::string> function_names_{};
   std::unordered_set<std::string> use_aliases_{};
   std::unordered_map<std::string, std::shared_ptr<CHeader>> headers_{};
@@ -410,6 +418,16 @@ class ExprBuilder {
   auto BuildSeq(const syntax::Node* node) -> SeqExpr*;
   auto BuildBlock(const syntax::Block* block) -> SeqExpr*;
   auto BuildStringTemplate(const syntax::StringTemplate* ctx) -> Expr*;
+
+  const Witness* active_refined_witness_ = nullptr;
+  const WithExpr::CommandHandler* active_refined_handler_ = nullptr;
+
+  auto IsSealedConceptNode(const syntax::Node* type_node) const -> bool;
+  auto IsExternalSealedTypeNode(const syntax::Node* type_node) const -> bool;
+  auto CheckConceptRefinements(const syntax::Node* where, const syntax::Node* concept_type_node, const Witness& witness)
+      -> void;
+  auto CheckCommandRefinements(const syntax::Node* where, const CommandSpec& spec,
+                               const WithExpr::CommandHandler& handler) -> ExprList;
 
   // A `set` rule gives the elements of a kind below it defaults for properties they don't set themselves. It is
   // in force for the rest of the block, element, function or file it is written in, and for what is inside that.

@@ -1,16 +1,7 @@
-use "stdio.h"
-
-cmd Console {
-  print: (String) => None,
-}
+use "std/io.kui"
 
 fn main(): Int => {
-  given Console {
-    print: (msg: String) => {
-      stdio.printf("%s\n", msg)
-      None
-    },
-  }
+  given io.console 
   print("Hello World")
   0
 }

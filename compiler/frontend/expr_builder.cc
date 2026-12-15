@@ -51,7 +51,13 @@ auto ExprBuilder::IsConceptTypeNode(const syntax::Node* type_node) const -> bool
     return false;
 
   if (const auto* named = type_node->As<syntax::NamedType>())
-    return concepts_.contains(named->name.text);
+    return concepts_.contains(named->name.text) || concepts_.contains(Qualify(named->name.text));
+
+  if (const auto* qual = type_node->As<syntax::QualifiedType>()) {
+    const auto mod_it = module_aliases_.find(qual->qualifier.text);
+    if (mod_it != module_aliases_.end())
+      return mod_it->second->concepts.contains(qual->member.GetValue());
+  }
 
   if (const auto* inter = type_node->As<syntax::IntersectionType>()) {
     return std::all_of(inter->members.begin(), inter->members.end(), [&](const syntax::Node* m) {
@@ -97,6 +103,7 @@ auto ExprBuilder::ResolveConceptMethods(const syntax::Node* type_node,
 void ExprBuilder::BuildConceptDecl(const syntax::ConceptDecl* decl) {
   Concept c{};
   c.name = decl->name.text;
+  c.is_sealed = decl->is_sealed;
   for (const auto& tp : decl->type_params)
     c.type_params.push_back(tp.text);
 
@@ -104,10 +111,15 @@ void ExprBuilder::BuildConceptDecl(const syntax::ConceptDecl* decl) {
   for (const auto* bound : decl->bounds) {
     if (!ResolveConceptMethods(bound, c.methods, c.laws))
       Error(bound, "unknown concept in bound");
+
+    // Inherit predicates from parent bounds as well
+    if (const auto* named = bound->As<syntax::NamedType>()) {
+      if (const auto it = concepts_.find(named->name.text); it != concepts_.end())
+        c.predicates.insert(c.predicates.end(), it->second.predicates.begin(), it->second.predicates.end());
+    }
   }
 
   if (decl->alias_type != nullptr) {
-    // Either `concept Hashable<T> = Eq<T> & Hash<T>` OR `concept Eq<T> = (T, T) => Bool`
     if (IsConceptTypeNode(decl->alias_type)) {
       ResolveConceptMethods(decl->alias_type, c.methods, c.laws);
     } else if (decl->alias_type->Is<syntax::FunctionType>()) {
@@ -125,10 +137,17 @@ void ExprBuilder::BuildConceptDecl(const syntax::ConceptDecl* decl) {
     }
   }
 
-  if (concepts_.contains(c.name))
+  if (decl->predicate != nullptr)
+    c.predicates.push_back(decl->predicate);
+
+  const auto qname = Qualify(c.name);
+  if (concepts_.contains(qname))
     Error(decl, "concept '" + c.name + "' is already defined");
 
-  concepts_[c.name] = std::move(c);
+  if (!prefix_.empty() && info_ != nullptr)
+    info_->concepts[c.name] = c;
+
+  concepts_[qname] = std::move(c);
 }
 
 auto ExprBuilder::LiftWitnessCallable(const syntax::Node* expr_node, const std::string& hint_name) -> Function* {
@@ -176,11 +195,11 @@ auto ExprBuilder::LiftWitnessCallable(const syntax::Node* expr_node, const std::
 
 auto ExprBuilder::EvalComptimeWitness(const syntax::Node* expr_node, const syntax::Node* expected_type,
                                       const std::string& hint_name) -> Witness {
-  // 1. Named witness identifier (`UserByAge`, `UserEq`)
   if (const auto* ref = expr_node->As<syntax::VariantRef>()) {
     const auto it = witnesses_.find(ref->name.text);
     if (it == witnesses_.end())
       Error(expr_node, "undefined witness '" + ref->name.text + "'");
+
     return it->second;
   }
 
@@ -190,21 +209,24 @@ auto ExprBuilder::EvalComptimeWitness(const syntax::Node* expr_node, const synta
       return it->second;
   }
 
-  // Module-qualified witness (`coro.UserEq`)
   if (const auto* member = expr_node->As<syntax::Member>()) {
     const auto* head = member->object ? member->object->As<syntax::VarRef>() : nullptr;
     if (head != nullptr) {
       const auto mod_it = module_aliases_.find(head->name.text);
       if (mod_it != module_aliases_.end()) {
         const auto w_it = mod_it->second->witnesses.find(member->member.text);
-        if (w_it != mod_it->second->witnesses.end())
-          return w_it->second;
-        Error(expr_node, "module '" + head->name.text + "' has no witness named '" + member->member.text + "'");
+        if (w_it == mod_it->second->witnesses.end())
+          Error(expr_node, "module '" + head->name.text + "' has no witness named '" + member->member.text + "'");
+
+        const bool bypass_vis = in_test_;
+        if (!bypass_vis && !mod_it->second->pub_witnesses.contains(member->member.text))
+          Error(expr_node, "witness '" + member->member.text + "' is private to module '" + head->name.text + "'");
+
+        return w_it->second;
       }
     }
   }
 
-  // 2. Witness intersection (`UserEq & UserHash`)
   if (const auto* bin = expr_node->As<syntax::Binary>(); bin && bin->op == syntax::Binary::kIntersect) {
     Witness lhs = EvalComptimeWitness(bin->lhs, nullptr, hint_name + ".lhs");
     Witness rhs = EvalComptimeWitness(bin->rhs, nullptr, hint_name + ".rhs");
@@ -427,23 +449,46 @@ auto ExprBuilder::QualifyVariant(const std::string& name) const -> std::string {
 void ExprBuilder::CollectDeclaredNames() {
   const auto& items = tree_.GetRoot()->items;
   for (const auto* item : items) {
-    if (const auto* type = item->As<syntax::TypeDecl>())
+    if (const auto* type = item->As<syntax::TypeDecl>()) {
       info_->types.insert(type->name.text);
-    else if (const auto* fn = item->As<syntax::FnDecl>())
+      if (type->is_pub)
+        info_->pub_types.insert(type->name.text);
+      if (type->is_sealed)
+        info_->sealed_types.insert(type->name.text);
+    } else if (const auto* fn = item->As<syntax::FnDecl>()) {
       info_->functions.insert(fn->name.text);
-    else if (const auto* ext = item->As<syntax::ExternDecl>())
-      info_->functions.insert(ext->c_name.GetValue());
-    else if (const auto* binding = item->As<syntax::Binding>(); binding && binding->pattern == nullptr) {
+      if (fn->is_pub)
+        info_->pub_functions.insert(fn->name.text);
+    } else if (const auto* ext = item->As<syntax::ExternDecl>()) {
+      const auto name = ext->c_name.GetValue();
+      info_->functions.insert(name);
+      if (ext->is_pub)
+        info_->pub_functions.insert(name);
+    } else if (const auto* binding = item->As<syntax::Binding>(); binding && binding->pattern == nullptr) {
       const bool is_capitalized =
           !binding->name.text.empty() && std::isupper(static_cast<unsigned char>(binding->name.text.front()));
-      if (!is_capitalized)
+      if (!is_capitalized) {
         info_->bindings.insert(binding->name.text);
-    } else if (const auto* cmd = item->As<syntax::CmdDecl>())
+        if (binding->is_pub)
+          info_->pub_bindings.insert(binding->name.text);
+      } else if (binding->is_pub) {
+        info_->pub_witnesses.insert(binding->name.text);
+      }
+      if (binding->is_pub && binding->annotation != nullptr && IsCommandTypeNode(binding->annotation))
+        info_->pub_handlers.insert(binding->name.text);
+    } else if (const auto* cmd = item->As<syntax::CmdDecl>()) {
       info_->types.insert(cmd->name.text);
+      if (cmd->is_pub) {
+        info_->pub_types.insert(cmd->name.text);
+        info_->pub_commands.insert(cmd->name.text);
+      }
+    } else if (const auto* concept_decl = item->As<syntax::ConceptDecl>()) {
+      if (concept_decl->is_pub)
+        info_->pub_concepts.insert(concept_decl->name.text);
+    }
   }
 
-  // The variants of a type: the ones written with a payload, and a bare name in a union that is not a type
-  // (`Reset` in `Increment | Reset`), which is how a variant without a payload is written.
+  // Variants of a type: inherit `pub` from their owning TypeDecl
   for (const auto* item : items) {
     const auto* type = item->As<syntax::TypeDecl>();
     if (!type || !type->type)
@@ -461,15 +506,22 @@ void ExprBuilder::CollectDeclaredNames() {
     for (const auto* member : members) {
       if (const auto* variant = member->As<syntax::VariantType>()) {
         info_->variants.insert(variant->name.text);
+        if (type->is_pub)
+          info_->pub_variants.insert(variant->name.text);
+        if (type->is_sealed)
+          info_->sealed_types.insert(variant->name.text);
         names.push_back(Qualify(variant->name.text));
       } else if (const auto* named = member->As<syntax::NamedType>()) {
         const auto& name = named->name.text;
         if (named->args.empty() && !info_->types.contains(name) && !IsBuiltinTypeName(name)) {
           info_->variants.insert(name);
+          if (type->is_pub)
+            info_->pub_variants.insert(name);
+          if (type->is_sealed)
+            info_->sealed_types.insert(name);
           names.push_back(Qualify(name));
         }
       } else if (const auto* qualified = member->As<syntax::QualifiedType>()) {
-        // `inv.Message` in a union is every variant `inv.Message` has
         const auto alias = module_aliases_.find(qualified->qualifier.text);
         if (alias == module_aliases_.end())
           continue;
@@ -519,10 +571,15 @@ void ExprBuilder::ImportModule(const syntax::UseDecl* ctx, const std::string& al
   module_aliases_[alias] = info.get();
   for (const auto& [cmd_name, spec] : info->commands) {
     commands_[info->prefix + cmd_name] = spec;
-    for (const auto& [op_name, op_spec] : spec.ops) {
+    for (const auto& [op_name, op_spec] : spec.ops)
       command_ops_[op_name] = op_spec;
-    }
   }
+
+  for (const auto& [concept_name, concept_spec] : info->concepts)
+    concepts_[info->prefix + concept_name] = concept_spec;
+
+  for (const auto& sealed_ty : info->sealed_types)
+    external_sealed_types_.insert(info->prefix + sealed_ty);
 }
 
 auto ExprBuilder::ResolveCommandName(const syntax::Node* type_node) const -> std::optional<std::string> {
@@ -542,20 +599,50 @@ auto ExprBuilder::ResolveCommandName(const syntax::Node* type_node) const -> std
     const auto mod_it = module_aliases_.find(qual->qualifier.text);
     if (mod_it == module_aliases_.end())
       return std::nullopt;
+
     const auto member = qual->member.GetValue();
-    if (mod_it->second->commands.contains(member))
-      return mod_it->second->prefix + member;
-    return std::nullopt;
+    if (!mod_it->second->commands.contains(member))
+      return std::nullopt;
+
+    const bool bypass_vis = in_test_;
+    if (!bypass_vis && !mod_it->second->pub_commands.contains(member))
+      Error(type_node, "command '" + member + "' is private to module '" + qual->qualifier.text +
+                           "' (mark it `pub cmd` to export)");
+
+    return mod_it->second->prefix + member;
   }
 
   return std::nullopt;
 }
 
 auto ExprBuilder::ResolveModuleMember(const Node* where, const ModuleInfo& info, const std::string& member) -> Expr* {
-  if (info.functions.contains(member) || info.bindings.contains(member))
+  const std::string alias_name =
+      info.prefix.ends_with('.') ? info.prefix.substr(0, info.prefix.size() - 1) : info.prefix;
+  const bool bypass_vis = in_test_;
+  if (info.functions.contains(member)) {
+    if (!bypass_vis && !info.pub_functions.contains(member))
+      Error(where, "function '" + member + "' is private to module '" + alias_name + "' (mark it `pub fn` to export)");
+
     return LoadExactName(where, info.prefix + member);
-  if (info.variants.contains(member))
+  }
+
+  if (info.bindings.contains(member)) {
+    if (!bypass_vis && !info.pub_bindings.contains(member))
+      Error(where, "binding '" + member + "' is private to module '" + alias_name + "' (mark it `pub let` to export)");
+
+    return LoadExactName(where, info.prefix + member);
+  }
+
+  if (info.variants.contains(member)) {
+    if (!bypass_vis && !info.pub_variants.contains(member))
+      Error(where, "variant '" + member + "' belongs to a private type in module '" + alias_name + "'");
+
+    if (info.sealed_types.contains(member) && !in_test_)
+      Error(where, "cannot construct variant '" + member + "' of sealed type outside its defining module");
+
     return VariantExpr::New(info.prefix + member);
+  }
+
   Error(where, "the module doesn't declare '" + member + "'");
 }
 
@@ -721,6 +808,13 @@ auto ExprBuilder::SpecializeGenericCall(const syntax::Node* call_site, const std
       const syntax::Node* arg_node = (raw_idx < raw_args.size()) ? raw_args[raw_idx] : param->default_value;
       if (!arg_node)
         Error(call_site, "missing required concept witness argument for parameter " + std::to_string(i + 1));
+
+      if (!in_test_ && IsSealedConceptNode(param->type)) {
+        const bool is_existing_ref =
+            arg_node->Is<syntax::Member>() || arg_node->Is<syntax::VariantRef>() || arg_node->Is<syntax::VarRef>();
+        if (!is_existing_ref)
+          Error(arg_node, "cannot pass an inline witness for `sealed concept` outside its defining module");
+      }
 
       Witness w = EvalComptimeWitness(arg_node, param->type, fn->name.text + "." + std::to_string(i));
       mangled += "." + w.name;
@@ -1043,6 +1137,7 @@ auto ExprBuilder::BuildItems() -> void {
       if (ext->contracts.empty()) {
         next.func->SetCSignature(signature);
         next.func->SetDirectives(std::move(directives));
+        next.func->SetPub(ext->is_pub);
         m->AddFunction(next.func);
         continue;
       }
@@ -1053,6 +1148,7 @@ auto ExprBuilder::BuildItems() -> void {
       auto* raw_func = Function::New(raw_name);
       raw_func->SetCSignature(signature);
       raw_func->SetDirectives(std::move(directives));
+      raw_func->SetPub(ext->is_pub);
       if (!GetScope()->CreateLocal(raw_name))
         Error(next.where, "failed to declare raw extern function '" + next.name + "'");
       m->AddFunction(raw_func);
@@ -1132,6 +1228,7 @@ auto ExprBuilder::BuildItems() -> void {
     current_function_name_ = name;
 
     const auto* fn_decl = decl->As<syntax::FnDecl>();
+    func->SetPub(fn_decl->is_pub);
     EffectScope fn_eff{};
     if (fn_decl != nullptr) {
       fn_eff.is_co = fn_decl->is_co;
@@ -1694,6 +1791,16 @@ auto ExprBuilder::IsCommandTypeNode(const syntax::Node* type_node) const -> bool
 auto ExprBuilder::BuildCommandHandlerFromRecord(const syntax::Node* where, const std::string& qcmd,
                                                 const syntax::RecordLit* rec) -> WithExpr::CommandHandler {
   const auto& spec = commands_.at(qcmd);
+
+  // Enforce `sealed cmd`: only the defining module (or a `test` block) can instantiate a handler for it
+  if (spec.is_sealed && !in_test_) {
+    const auto dot_pos = qcmd.rfind('.');
+    const std::string cmd_prefix = (dot_pos != std::string::npos) ? qcmd.substr(0, dot_pos + 1) : "";
+    if (cmd_prefix != prefix_) {
+      Error(where, "cannot implement `sealed cmd` '" + qcmd + "' outside its defining module");
+    }
+  }
+
   WithExpr::CommandHandler out{.cmd_name = qcmd};
   std::unordered_set<std::string> handled_ops{};
 
@@ -1782,9 +1889,16 @@ auto ExprBuilder::EvalComptimeHandler(const syntax::Node* expr_node, const synta
       const auto mod_it = module_aliases_.find(head->name.text);
       if (mod_it != module_aliases_.end()) {
         const auto h_it = mod_it->second->handlers.find(member->member.text);
-        if (h_it != mod_it->second->handlers.end())
-          return h_it->second;
-        Error(expr_node, "module '" + head->name.text + "' has no command handler named '" + member->member.text + "'");
+        if (h_it == mod_it->second->handlers.end())
+          Error(expr_node,
+                "module '" + head->name.text + "' has no command handler named '" + member->member.text + "'");
+
+        const bool bypass_vis = in_test_;
+        if (!bypass_vis && !mod_it->second->pub_handlers.contains(member->member.text))
+          Error(expr_node,
+                "command handler '" + member->member.text + "' is private to module '" + head->name.text + "'");
+
+        return h_it->second;
       }
     }
   }
@@ -1824,7 +1938,7 @@ void ExprBuilder::BuildCmdDecl(const syntax::CmdDecl* decl) {
   if (commands_.contains(qname))
     Error(decl, "command '" + decl->name.text + "' is already defined");
 
-  CommandSpec spec{.name = qname, .is_extern = decl->is_extern};
+  CommandSpec spec{.name = qname, .is_extern = decl->is_extern, .is_sealed = decl->is_sealed};
   for (const auto& tp : decl->type_params)
     spec.type_params.push_back(tp.text);
 
@@ -1863,11 +1977,26 @@ void ExprBuilder::BuildCmdDecl(const syntax::CmdDecl* decl) {
     }
   }
 
+  if (decl->predicate != nullptr)
+    spec.predicates.push_back(decl->predicate);
+
   active_type_params_ = saved_tp;
   module_->commands.push_back(spec);
   if (!prefix_.empty() && info_ != nullptr)
     info_->commands[decl->name.text] = spec;
+
   commands_[qname] = std::move(spec);
+}
+
+auto ExprBuilder::IsExternalSealedTypeNode(const syntax::Node* type_node) const -> bool {
+  if (!type_node)
+    return false;
+  if (const auto* qual = type_node->As<syntax::QualifiedType>()) {
+    const auto mod_it = module_aliases_.find(qual->qualifier.text);
+    if (mod_it != module_aliases_.end())
+      return mod_it->second->sealed_types.contains(qual->member.GetValue());
+  }
+  return false;
 }
 
 // ╭────────────╮
@@ -1908,10 +2037,12 @@ auto ExprBuilder::BuildDirectives(const std::vector<syntax::Directive*>& directi
 auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
   if (!node)
     return nullptr;
+
   const auto build_all = [&](const std::vector<Node*>& nodes) {
     std::vector<TypeExpr*> types{};
     for (const auto* member : nodes)
       types.push_back(BuildType(member));
+
     return types;
   };
 
@@ -1939,13 +2070,16 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
             if (const auto inner = (*found)->GetDefinition()->AsUnion()) {
               for (auto* part : inner->GetMembers())
                 members.push_back(part);
+
               continue;
             }
           }
         }
       }
+
       members.push_back(BuildType(member));
     }
+
     return new UnionTypeExpr(std::move(members));
   }
 
@@ -1968,19 +2102,29 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     const auto name = qualified->member.GetValue();
     if (alias != "c" && !use_aliases_.contains(alias))
       Error(qualified, "'" + alias + "' is not a use");
+
     if (const auto module = module_aliases_.find(alias); module != module_aliases_.end()) {
       if (!module->second->types.contains(name))
         Error(qualified, "the module '" + alias + "' doesn't declare a type named '" + name + "'");
+
+      const bool bypass_vis = in_test_;
+      if (!bypass_vis && !module->second->pub_types.contains(name))
+        Error(qualified, "type '" + name + "' is private to module '" + alias + "' (mark it `pub type` to export)");
+
       return new NamedTypeExpr(module->second->prefix + name, std::move(args));
     }
+
     if (alias != "c") {
       const auto type = headers_.at(alias)->FindType(name);
       if (!type)
         Error(qualified, "'" + headers_.at(alias)->GetPath() + "' doesn't declare a type named '" + name + "'");
+
       if (!type->problem.empty())
         Error(qualified, alias + "." + name + " can't be used: " + type->problem);
+
       return TypeExprOf(type->type);
     }
+
     return new NamedTypeExpr(alias + "." + name, std::move(args));
   }
 
@@ -1993,6 +2137,7 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
       const auto* field = field_node->As<syntax::Field>();
       fields.push_back({field->name.text, BuildType(field->type), field->optional});
     }
+
     return new RecordTypeExpr(std::move(fields));
   }
 
@@ -2514,7 +2659,6 @@ auto ExprBuilder::PipeInto(Expr* lhs, const syntax::Node* callee, const std::vec
         return CastExpr::New(qtype, checked);
       }
 
-      // `payload |> Click()` is `Click(payload)`.
       if (!pipe_args.empty())
         Error(callee, "a piped variant takes no further arguments");
 
@@ -2565,12 +2709,30 @@ auto ExprBuilder::BuildMember(const syntax::Member* ctx) -> Expr* {
                      ".iterations => ...`");
   }
 
-  // `alias.name` names something from a header, not a property
   if (ctx->object->Is<syntax::VarRef>() || ctx->object->Is<syntax::VariantRef>()) {
     const auto base = TextOf(ctx->object);
     if (use_aliases_.contains(base))
       return ResolveImport(ctx, base, member);
   }
+
+  if (ctx->object->Is<syntax::Placeholder>()) {
+    if (active_refined_witness_ != nullptr) {
+      const auto m_it = active_refined_witness_->methods.find(member);
+      if (m_it == active_refined_witness_->methods.end())
+        Error(ctx, "concept has no method named '" + member + "'");
+      return LoadExactName(ctx, std::string(m_it->second->GetName()->GetData()));
+    }
+    if (active_refined_handler_ != nullptr) {
+      for (const auto& arm : active_refined_handler_->arms) {
+        if (arm.op_name == member) {
+          LambdaExpr::ParamList lam_params(arm.params.begin(), arm.params.end());
+          return LambdaExpr::New(std::move(lam_params), ToSeq(arm.body));
+        }
+      }
+      Error(ctx, "command '" + active_refined_handler_->cmd_name + "' has no operation named '" + member + "'");
+    }
+  }
+
   const auto target = Build(ctx->object);
   const auto property = Property::FindOrCreate(String::New(member), Type::NoneType());
   // `a?.b` is None when `a` is
@@ -2801,15 +2963,42 @@ auto ExprBuilder::BuildCallExpr(const syntax::Call* ctx) -> Expr* {
     return VariantExpr::New(QualifyVariant(name), args.front());
   }
 
-  // `inv.Click(payload)`: a variant of an imported module
+  // `inv.Click(payload)` or `inv.SealedDistinctType(val)`
   if (const auto* member = ctx->callee->As<syntax::Member>()) {
     const auto* head = member->object ? member->object->As<syntax::VarRef>() : nullptr;
     const auto module = head ? module_aliases_.find(head->name.text) : module_aliases_.end();
-    if (module != module_aliases_.end() && module->second->variants.contains(member->member.text)) {
-      const auto args = BuildArgs(ctx->args);
-      if (args.size() != 1)
-        Error(ctx, "variant '" + member->member.text + "' takes exactly one payload");
-      return VariantExpr::New(module->second->prefix + member->member.text, args.front());
+    if (module != module_aliases_.end()) {
+      const auto& mname = member->member.text;
+      if (module->second->variants.contains(mname)) {
+        if (!in_test_ && !module->second->pub_variants.contains(mname))
+          Error(ctx, "variant '" + mname + "' belongs to a private type in module '" + head->name.text + "'");
+        if (!in_test_ && module->second->sealed_types.contains(mname))
+          Error(ctx, "cannot construct variant '" + mname + "' of sealed type outside its defining module");
+
+        const auto args = BuildArgs(ctx->args);
+        if (args.size() != 1)
+          Error(ctx, "variant '" + mname + "' takes exactly one payload");
+
+        return VariantExpr::New(module->second->prefix + mname, args.front());
+      }
+
+      if (module->second->types.contains(mname)) {
+        if (!in_test_ && !module->second->pub_types.contains(mname))
+          Error(ctx, "type '" + mname + "' is private to module '" + head->name.text + "'");
+        if (!in_test_ && module->second->sealed_types.contains(mname))
+          Error(ctx,
+                "cannot construct sealed type '" + head->name.text + "." + mname + "' outside its defining module");
+
+        const auto qtype = module->second->prefix + mname;
+        if (distinct_types_.contains(qtype)) {
+          const auto args = BuildArgs(ctx->args);
+          if (args.size() != 1)
+            Error(ctx, "distinct type constructor '" + mname + "' takes exactly 1 argument");
+
+          Expr* checked = EnforceRefinementByName(ctx->args[0], qtype, args.front());
+          return CastExpr::New(qtype, checked);
+        }
+      }
     }
   }
 
@@ -2960,14 +3149,28 @@ auto ExprBuilder::BuildGiven(const syntax::GivenExpr* ctx) -> Expr* {
   for (const auto& h : handlers) {
     if (eff.allowed_cmds.insert(h.cmd_name).second)
       newly_allowed.push_back(h.cmd_name);
+
     if (!eff.observed_cmds.contains(h.cmd_name))
       newly_observed.push_back(h.cmd_name);
   }
 
+  ExprList refinement_checks{};
+  for (const auto& h : handlers) {
+    if (const auto cmd_it = commands_.find(h.cmd_name); cmd_it != commands_.end()) {
+      auto checks = CheckCommandRefinements(ctx, cmd_it->second, h);
+      refinement_checks.insert(refinement_checks.end(), checks.begin(), checks.end());
+    }
+  }
+
   SeqExpr* body = BuildSeq(ctx->body);
+  if (!refinement_checks.empty()) {
+    refinement_checks.push_back(body);
+    body = SeqExpr::New(std::move(refinement_checks));
+  }
 
   for (const auto& cmd : newly_allowed)
     eff.allowed_cmds.erase(cmd);
+
   for (const auto& cmd : newly_observed)
     eff.observed_cmds.erase(cmd);
 
@@ -3094,9 +3297,27 @@ auto ExprBuilder::BuildRecord(const syntax::RecordLit* ctx) -> Expr* {
   return RecordExpr::NewOrdered(std::move(entries));
 }
 
-// ╭────────╮
-// │ Blocks │
-// ╰────────╯
+auto ExprBuilder::IsSealedConceptNode(const syntax::Node* type_node) const -> bool {
+  if (!type_node)
+    return false;
+
+  if (const auto* qual = type_node->As<syntax::QualifiedType>()) {
+    const auto mod_it = module_aliases_.find(qual->qualifier.text);
+    if (mod_it != module_aliases_.end()) {
+      const auto c_it = mod_it->second->concepts.find(qual->member.GetValue());
+      return c_it != mod_it->second->concepts.end() && c_it->second.is_sealed;
+    }
+  }
+
+  if (const auto* inter = type_node->As<syntax::IntersectionType>()) {
+    return std::any_of(inter->members.begin(), inter->members.end(), [&](const syntax::Node* m) {
+      return IsSealedConceptNode(m);
+    });
+  }
+
+  return false;
+}
+
 auto ExprBuilder::BuildBinding(const syntax::Binding* binding) -> StoreLocalExpr* {
   StoreLocalExpr* store = nullptr;
   if (binding->is_let) {
@@ -3107,24 +3328,33 @@ auto ExprBuilder::BuildBinding(const syntax::Binding* binding) -> StoreLocalExpr
     }
 
     auto value = Build(binding->value);
+    if (binding->annotation != nullptr && !in_test_ && IsExternalSealedTypeNode(binding->annotation)) {
+      if (binding->value->Is<syntax::RecordLit>() || binding->value->Is<syntax::RecordUpdate>())
+        Error(binding->value, "cannot construct or mutate a `sealed` record type outside its defining module");
+    }
+
     if (binding->annotation != nullptr)
       value = EnforceRefinement(binding->value, binding->annotation, value);
+
     const auto local = DeclareLocal(binding->name.span, binding->name.text);
     store = StoreLocalExpr::New(local, value);
     store->SetAnnotation(BuildType(binding->annotation));
     // a value the compiler can compute can be used by a `static-assert`
     if (const auto constant = Fold(value))
       constants_[local] = *constant;
+
   } else {
     const auto& name = binding->name.text;
     if (!GetScope()->GetLocalRecursive(name))
       Error(binding->name.span, "cannot redefine '" + name + "': it is not defined");
+
     const auto value = Build(binding->value);
     const auto local = DeclareLocal(binding->name.span, name);
     store = StoreLocalExpr::New(local, value);
     if (const auto constant = Fold(value))
       constants_[local] = *constant;
   }
+
   store->SetDirectives(BuildDirectives(binding->directives));
   return store;
 }
@@ -3324,6 +3554,86 @@ auto ExprBuilder::GenerateLawSamples(TypeExpr* type, int depth) -> ExprList {
   return {Literal(None::Get())};
 }
 
+auto ExprBuilder::CheckCommandRefinements(const syntax::Node* where, const CommandSpec& spec,
+                                          const WithExpr::CommandHandler& handler) -> ExprList {
+  ExprList checks{};
+  if (spec.predicates.empty())
+    return checks;
+
+  const auto* saved_handler = active_refined_handler_;
+  active_refined_handler_ = &handler;
+
+  for (const auto* pred : spec.predicates) {
+    Expr* cond = Build(pred);
+    if (const auto folded = Fold(cond)) {
+      if (folded->kind != Constant::kBool) {
+        active_refined_handler_ = saved_handler;
+        Error(pred, "command `when` refinement condition must evaluate to a Bool");
+      }
+      if (!folded->boolean) {
+        active_refined_handler_ = saved_handler;
+        Error(where, "command handler violates `when` refinement on `" + spec.name + "`: `" + TextOf(pred) + "`");
+      }
+      continue;
+    }
+
+    // Dynamic check at `given` entry
+    const auto pos = tree_.GetSource().GetPosition(where ? where->span.begin : pred->span.begin);
+    const auto msg = std::format("{}:{}:{}: command refinement `{}` failed: `{}`", tree_.GetSource().GetName(),
+                                 pos.line + 1, pos.column, spec.name, TextOf(pred));
+    auto* panic_call = CallExpr::New(ResolveBuiltin(pred->span, "panic"), {Literal(String::New(msg))});
+    checks.push_back(IfExpr::New(cond, ToSeq(Literal(None::Get())), ToSeq(panic_call)));
+  }
+
+  active_refined_handler_ = saved_handler;
+  return checks;
+}
+
+void ExprBuilder::CheckConceptRefinements(const syntax::Node* where, const syntax::Node* concept_type_node,
+                                          const Witness& witness) {
+  std::vector<const syntax::Node*> predicates{};
+  const auto collect = [&](auto& self, const syntax::Node* node) -> void {
+    if (!node)
+      return;
+    if (const auto* named = node->As<syntax::NamedType>()) {
+      if (const auto it = concepts_.find(Qualify(named->name.text)); it != concepts_.end())
+        predicates.insert(predicates.end(), it->second.predicates.begin(), it->second.predicates.end());
+      else if (const auto it2 = concepts_.find(named->name.text); it2 != concepts_.end())
+        predicates.insert(predicates.end(), it2->second.predicates.begin(), it2->second.predicates.end());
+    } else if (const auto* qual = node->As<syntax::QualifiedType>()) {
+      const auto mod_it = module_aliases_.find(qual->qualifier.text);
+      if (mod_it != module_aliases_.end()) {
+        if (const auto c_it = mod_it->second->concepts.find(qual->member.GetValue());
+            c_it != mod_it->second->concepts.end())
+          predicates.insert(predicates.end(), c_it->second.predicates.begin(), c_it->second.predicates.end());
+      }
+    } else if (const auto* inter = node->As<syntax::IntersectionType>()) {
+      for (const auto* m : inter->members)
+        self(self, m);
+    }
+  };
+  collect(collect, concept_type_node);
+  if (predicates.empty())
+    return;
+
+  const auto* saved_witness = active_refined_witness_;
+  active_refined_witness_ = &witness;
+  for (const auto* pred : predicates) {
+    Expr* cond = Build(pred);
+    if (const auto folded = Fold(cond)) {
+      if (folded->kind != Constant::kBool) {
+        active_refined_witness_ = saved_witness;
+        Error(pred, "concept `when` refinement condition must evaluate to a Bool");
+      }
+      if (!folded->boolean) {
+        active_refined_witness_ = saved_witness;
+        Error(where, "witness `" + witness.name + "` violates concept `when` refinement: `" + TextOf(pred) + "`");
+      }
+    }
+  }
+  active_refined_witness_ = saved_witness;
+}
+
 // `let { a, b: c } = value` evaluates the value once into a local, then binds each name to a field of it.
 // A name that isn't a field of the value is an error where the field is read.
 auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<StoreLocalExpr*> {
@@ -3335,17 +3645,31 @@ auto ExprBuilder::BuildBindings(const syntax::Binding* binding) -> std::vector<S
     const bool annotated_cmd = binding->annotation != nullptr && IsCommandTypeNode(binding->annotation);
     if (annotated_cmd) {
       auto built_handlers = EvalComptimeHandler(binding->value, binding->annotation);
-      if (!prefix_.empty() && info_ != nullptr)
+      if (!prefix_.empty() && info_ != nullptr) {
         info_->handlers[binding->name.text] = built_handlers;
+        if (binding->is_pub)
+          info_->pub_handlers.insert(binding->name.text);
+      }
       handlers_[binding->name.text] = std::move(built_handlers);
       return {};
     }
 
+    // In BuildBindings, before EvalComptimeWitness:
     if (annotated_concept || is_intersect_expr) {
+      if (!in_test_ && binding->annotation != nullptr && IsSealedConceptNode(binding->annotation)) {
+        // Only allow referencing an existing `pub` witness from that module; forbid constructing a new one
+        const bool is_existing_ref = binding->value->Is<syntax::Member>() || binding->value->Is<syntax::VariantRef>() ||
+                                     binding->value->Is<syntax::VarRef>();
+        if (!is_existing_ref)
+          Error(binding, "cannot implement `sealed concept` outside its defining module");
+      }
+
       Witness w = EvalComptimeWitness(binding->value, binding->annotation, binding->name.text);
       w.name = binding->name.text;
 
+      // After verifying required methods, validate any `when` refinements on the concept!
       if (binding->annotation != nullptr) {
+        CheckConceptRefinements(binding, binding->annotation, w);
         std::vector<std::pair<std::string, const syntax::Node*>> req_methods{};
         std::vector<const syntax::LawDecl*> req_laws{};
         ResolveConceptMethods(binding->annotation, req_methods, req_laws);
@@ -4469,11 +4793,12 @@ auto ExprBuilder::BuildUi(const syntax::UiElement* ctx) -> Expr* {
       case syntax::Arg::kPositional: {
         // Views are not specified yet: a positional argument, as in
         // `#text(model.message)`, is stored as the `value` property. The space is the exception, as in Typst:
-        // `#h(8px)` is 8px of width, `#v(1fr)` a share of the height, and `#image("logo.png")` is the file of the picture.
-        const auto name = *kind == NodeExpr::Kind::kH       ? "width"
-                          : *kind == NodeExpr::Kind::kV       ? "height"
-                          : *kind == NodeExpr::Kind::kImage   ? "source"
-                                                              : "value";
+        // `#h(8px)` is 8px of width, `#v(1fr)` a share of the height, and `#image("logo.png")` is the file of the
+        // picture.
+        const auto name = *kind == NodeExpr::Kind::kH     ? "width"
+                        : *kind == NodeExpr::Kind::kV     ? "height"
+                        : *kind == NodeExpr::Kind::kImage ? "source"
+                                                          : "value";
         const auto property = Property::FindOrCreate(String::New(name), Type::NoneType());
         properties.push_back(StorePropertyExpr::New(property, Build(arg->value)));
         break;

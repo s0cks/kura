@@ -203,24 +203,66 @@ static inline auto IsPascalCase(const std::string& str) -> bool {
 using K = Token;
 
 const auto kExpressionStart = K::Set({
-    K::kNumber,   K::kString, K::kTrue,       K::kFalse,  K::kNone,   K::kPxLit, K::kPctLit, K::kFrLit,
-    K::kColorLit, K::kIdent,  K::kUpperIdent, K::kLBrack, K::kLBrace, K::kIf,    K::kMatch,  K::kFor,
-    K::kWhen,     K::kHash,   K::kDirective,  K::kLParen, K::kMinus,  K::kBang,  K::kDotDot, K::kDotDotEq,
-    K::kGhost,    K::kTilde,  K::kAmp,        K::kGiven,  K::kCo,
+    K::kColorLit, K::kIdent, K::kUpperIdent, K::kLBrack, K::kLBrace,   K::kIf,     K::kMatch,  K::kFor,
+    K::kGhost,    K::kTilde, K::kAmp,        K::kGiven,  K::kCo,       K::kNumber, K::kString, K::kTrue,
+    K::kFalse,    K::kNone,  K::kPxLit,      K::kPctLit, K::kFrLit,    K::kWhen,   K::kHash,   K::kDirective,
+    K::kLParen,   K::kMinus, K::kBang,       K::kDotDot, K::kDotDotEq,
 });
 
 // Where parsing of a top level item can safely start again.
-const auto kItemStart = K::Set({K::kConcept, K::kLet, K::kMount, K::kTest, K::kBenchmark, K::kFn, K::kType, K::kUse,
-                                K::kExtern, K::kDirective, K::kStaticAssert, K::kGhost, K::kTilde, K::kCo});
+const auto kItemStart = K::Set({
+    K::kBenchmark,
+    K::kCmd,
+    K::kCo,
+    K::kConcept,
+    K::kDirective,
+    K::kExtern,
+    K::kFn,
+    K::kGhost,
+    K::kLet,
+    K::kMount,
+    K::kPub,
+    K::kSealed,
+    K::kStaticAssert,
+    K::kTest,
+    K::kTilde,
+    K::kType,
+    K::kUse,
+});
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
-const auto kPatternStart =
-    K::Set({K::kUnderscore, K::kIdent, K::kNone, K::kUpperIdent, K::kMinus, K::kNumber, K::kString, K::kTrue, K::kFalse,
-            K::kLParen, K::kPxLit, K::kPctLit, K::kFrLit, K::kColorLit, K::kLBrace, K::kDotDot, K::kDotDotEq});
+const auto kPatternStart = K::Set({
+    K::kColorLit,
+    K::kDotDot,
+    K::kDotDotEq,
+    K::kFalse,
+    K::kFrLit,
+    K::kIdent,
+    K::kLBrace,
+    K::kLParen,
+    K::kMinus,
+    K::kNone,
+    K::kNumber,
+    K::kPctLit,
+    K::kPxLit,
+    K::kString,
+    K::kTrue,
+    K::kUnderscore,
+    K::kUpperIdent,
+});
 
 // What can stand as a child of a `#element { ... }` besides an element, a binding or a `set` rule.
-const auto kChildExpressionStart =
-    K::Set({K::kString, K::kPxLit, K::kPctLit, K::kFrLit, K::kWhen, K::kIf, K::kFor, K::kMatch, K::kIdent});
+const auto kChildExpressionStart = K::Set({
+    K::kFor,
+    K::kFrLit,
+    K::kIdent,
+    K::kIf,
+    K::kMatch,
+    K::kPctLit,
+    K::kPxLit,
+    K::kString,
+    K::kWhen,
+});
 
 inline auto IsCloser(const Token::Kind kind) -> bool {
   return kind == K::kRParen || kind == K::kRBrace || kind == K::kRBrack;
@@ -605,16 +647,30 @@ class TreeBuilder {
     }
   }
 
+  auto ParseRefinementPredicate() -> Node* {
+    if (!Accept(K::kWhen))
+      return nullptr;
+    ++contract_ensures_depth_;
+    FlagScope contract_scope(in_contract_clause_, true);
+    FlagScope condition_scope(no_brace_pattern_, true);
+    auto* pred = ParseExpression();
+    --contract_ensures_depth_;
+    return pred;
+  }
+
   // `fn`, `type`, `use` and `extern` only ever start a top level declaration (as
   // a member name after a `.` they are just names), so meeting one while in the
   // middle of something else means the something else was never finished.
   auto AtItemKeyword() const -> bool {
     const auto kind = PeekKind();
 
+    if (kind == K::kPub || kind == K::kSealed)
+      return !(index_ > 0 && tokens_[index_ - 1].kind == K::kDot);
+
     if (kind == K::kGhost || kind == K::kTilde) {
       const auto next = PeekKind(1);
       return next == K::kFn || next == K::kCo || next == K::kType || next == K::kLet || next == K::kLBrace ||
-             next == K::kHash || next == K::kExtern;
+             next == K::kHash || next == K::kExtern || next == K::kSealed || next == K::kPub;
     }
 
     if (kind != K::kFn && kind != K::kConcept && kind != K::kType && kind != K::kUse && kind != K::kMount &&
@@ -881,10 +937,13 @@ class TreeBuilder {
     return arg;
   }
 
-  auto ParseCmdDecl(std::vector<Directive*> directives, const bool is_extern) -> Node* {
+  auto ParseCmdDecl(std::vector<Directive*> directives, const bool is_extern, const bool is_pub = false,
+                    const bool is_sealed = false) -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = CmdDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
+    decl->is_pub = is_pub;
+    decl->is_sealed = is_sealed;
     decl->is_extern = is_extern;
     Next();  // `cmd`
 
@@ -914,6 +973,7 @@ class TreeBuilder {
 
     if (Accept(K::kAssign)) {
       decl->alias_type = ParseTypeExpr();
+      decl->predicate = ParseRefinementPredicate();
       decl->span = SpanFrom(begin);
       return decl;
     }
@@ -936,6 +996,7 @@ class TreeBuilder {
     }
 
     ExpectClosing(K::kRBrace, open.span);
+    decl->predicate = ParseRefinementPredicate();
     decl->span = SpanFrom(begin);
     return decl;
   }
@@ -1013,10 +1074,13 @@ class TreeBuilder {
     return inter;
   }
 
-  auto ParseConceptDecl(std::vector<Directive*> directives) -> Node* {
+  auto ParseConceptDecl(std::vector<Directive*> directives, const bool is_pub = false, const bool is_sealed = false)
+      -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = ConceptDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
+    decl->is_pub = is_pub;
+    decl->is_sealed = is_sealed;
     Next();  // `concept`
     if (Is(K::kUpperIdent)) {
       const auto name = Next();
@@ -1046,6 +1110,7 @@ class TreeBuilder {
 
     if (Accept(K::kAssign)) {
       decl->alias_type = ParseTypeExpr();
+      decl->predicate = ParseRefinementPredicate();
       decl->span = SpanFrom(begin);
       return decl;
     }
@@ -1089,6 +1154,7 @@ class TreeBuilder {
     }
 
     ExpectClosing(K::kRBrace, open.span);
+    decl->predicate = ParseRefinementPredicate();
     decl->span = SpanFrom(begin);
     return decl;
   }
@@ -3035,12 +3101,13 @@ class TreeBuilder {
     return node;
   }
 
-  // ---- declarations ---------------------------------------------------------
-
-  auto ParseTypeDecl(std::vector<Directive*> directives) -> Node* {
+  auto ParseTypeDecl(std::vector<Directive*> directives, const bool is_pub = false, const bool is_sealed = false)
+      -> Node* {
     const auto begin = directives.empty() ? Here() : directives.front()->span.begin;
     auto* decl = TypeDecl::New(Span(begin, begin));
     decl->directives = std::move(directives);
+    decl->is_pub = is_pub;
+    decl->is_sealed = is_sealed;
     Next();  // `type`
     if (Is(K::kUpperIdent)) {
       const auto name = Next();
@@ -3076,12 +3143,7 @@ class TreeBuilder {
       decl->type = ParseTypeExpr();
     }
 
-    if (Accept(K::kWhen)) {
-      ++contract_ensures_depth_;
-      FlagScope contract_scope(in_contract_clause_, true);
-      decl->predicate = ParseExpression();
-      --contract_ensures_depth_;
-    }
+    decl->predicate = ParseRefinementPredicate();
 
     decl->span = SpanFrom(begin);
     return decl;
@@ -3460,28 +3522,97 @@ class TreeBuilder {
   auto ParseItem() -> Node* {
     const auto begin = Here();
     auto directives = ParseDirectives();
+
+    bool is_pub = false;
+    Span pub_span{};
+    if (Is(K::kPub)) {
+      is_pub = true;
+      pub_span = Next().span;
+    }
+
+    bool is_sealed = false;
+    Span sealed_span{};
+    if (Is(K::kSealed)) {
+      is_sealed = true;
+      sealed_span = Next().span;
+    }
+
+    const auto reject_sealed = [&](const std::string_view what) {
+      if (is_sealed) {
+        Report(DiagnosticCodes::kUnexpectedToken, sealed_span, std::format("`sealed` cannot be applied to {}", what),
+               "remove `sealed`");
+      }
+    };
+
+    const auto reject_pub = [&](const std::string_view what) {
+      if (is_pub) {
+        Report(DiagnosticCodes::kUnexpectedToken, pub_span, std::format("`pub` cannot be applied to {}", what),
+               "remove `pub`");
+      }
+    };
+
     switch (PeekKind()) {
-      case K::kType:
-        return ParseTypeDecl(std::move(directives));
-      case K::kFn:
-        return ParseFnDecl(std::move(directives));
-      case K::kTest:
+      case K::kType: {
+        auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives), is_pub, is_sealed));
+        td->span = SpanFrom(begin);
+        return td;
+      }
+      case K::kFn: {
+        reject_sealed("a function");
+        auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+        fn->is_pub = is_pub;
+        fn->span = SpanFrom(begin);
+        return fn;
+      }
+      case K::kTest: {
+        reject_pub("a `test` block");
+        reject_sealed("a `test` block");
         return ParseTestDecl(std::move(directives));
-      case K::kBenchmark:
+      }
+      case K::kBenchmark: {
+        reject_pub("a `benchmark` block");
+        reject_sealed("a `benchmark` block");
         return ParseBenchmarkDecl(std::move(directives));
-      case K::kExtern:
-        return ParseExternDecl(std::move(directives));
-      case K::kUse:
+      }
+      case K::kExtern: {
+        reject_sealed("an `extern` declaration");
+        auto* node = ParseExternDecl(std::move(directives));
+        if (auto* ext = node->As<ExternDecl>())
+          ext->is_pub = is_pub;
+        else if (auto* cmd = node->As<CmdDecl>())
+          cmd->is_pub = is_pub;
+        node->span = SpanFrom(begin);
+        return node;
+      }
+      case K::kUse: {
+        reject_pub("a `use` declaration");
+        reject_sealed("a `use` declaration");
         return ParseUseDecl(std::move(directives));
-      case K::kMount:
+      }
+      case K::kMount: {
+        reject_pub("a `mount` declaration");
+        reject_sealed("a `mount` declaration");
         return ParseMountDecl(std::move(directives));
-      case K::kLet:
-        return ParseBinding(std::move(directives));
-      case K::kConcept:
-        return ParseConceptDecl(std::move(directives));
-      case K::kCmd:
-        return ParseCmdDecl(std::move(directives), false);
+      }
+      case K::kLet: {
+        reject_sealed("a `let` binding");
+        auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
+        bind->is_pub = is_pub;
+        bind->span = SpanFrom(begin);
+        return bind;
+      }
+      case K::kConcept: {
+        auto* cd = static_cast<ConceptDecl*>(ParseConceptDecl(std::move(directives), is_pub, is_sealed));
+        cd->span = SpanFrom(begin);
+        return cd;
+      }
+      case K::kCmd: {
+        auto* cmd = static_cast<CmdDecl*>(ParseCmdDecl(std::move(directives), false, is_pub, is_sealed));
+        cmd->span = SpanFrom(begin);
+        return cmd;
+      }
       case K::kCo: {
+        reject_sealed("a `co fn` declaration");
         Next();
         if (!Is(K::kFn)) {
           ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `fn` after `co`, found " + Found(Peek()),
@@ -3490,31 +3621,35 @@ class TreeBuilder {
         }
 
         auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+        fn->is_pub = is_pub;
         fn->is_co = true;
         fn->span = SpanFrom(begin);
         return fn;
       }
       case K::kStaticAssert:
-        if (directives.empty())
+        if (directives.empty() && !is_pub && !is_sealed)
           return ParseStaticAssert();
         break;
       default:
         break;
     }
 
-    if (directives.empty() && IsGhostModifier() && PeekKind(1) == K::kLBrace)
+    if (directives.empty() && !is_pub && !is_sealed && IsGhostModifier() && PeekKind(1) == K::kLBrace)
       return ParseTopLevelGhostBlock();
 
     if (IsGhostModifier()) {
       Next();  // consume `ghost` or `~`
       switch (PeekKind()) {
         case K::kFn: {
+          reject_sealed("a ghost function");
           auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+          fn->is_pub = is_pub;
           fn->is_ghost = true;
           fn->span = SpanFrom(begin);
           return fn;
         }
         case K::kCo: {
+          reject_sealed("a ghost coroutine function");
           Next();
           if (!Is(K::kFn)) {
             ReportHere(DiagnosticCodes::kUnexpectedToken,
@@ -3523,19 +3658,22 @@ class TreeBuilder {
           }
 
           auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
+          fn->is_pub = is_pub;
           fn->is_ghost = true;
           fn->is_co = true;
           fn->span = SpanFrom(begin);
           return fn;
         }
         case K::kLet: {
+          reject_sealed("a ghost binding");
           auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
+          bind->is_pub = is_pub;
           bind->is_ghost = true;
           bind->span = SpanFrom(begin);
           return bind;
         }
         case K::kType: {
-          auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives)));
+          auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives), is_pub, is_sealed));
           td->is_ghost = true;
           td->span = SpanFrom(begin);
           return td;
@@ -3549,11 +3687,13 @@ class TreeBuilder {
       }
     }
 
-    if (Is(K::kIdent) && PeekKind(1) == K::kAssign)
+    if (Is(K::kIdent) && PeekKind(1) == K::kAssign) {
+      reject_pub("a redefinition");
+      reject_sealed("a redefinition");
       return ParseBinding(std::move(directives));
-    if (directives.empty() && Peek().Test(kExpressionStart) && !Is(K::kDirective)) {
-      // An expression where a declaration belongs. Parse it anyway so the
-      // message can quote it, and so a later error inside it is still found.
+    }
+
+    if (directives.empty() && !is_pub && !is_sealed && Peek().Test(kExpressionStart) && !Is(K::kDirective)) {
       auto* expr = ParseExpression();
       if (!DiagnoseAssignToExpression(expr)) {
         Report(DiagnosticCodes::kTopLevelExpression, expr->span,
@@ -3562,6 +3702,21 @@ class TreeBuilder {
       }
       return NewError(begin);
     }
+
+    if (is_sealed) {
+      ReportHere(DiagnosticCodes::kExpectedItem,
+                 "expected `cmd`, `type`, or `concept` after `sealed`, found " + Found(Peek()),
+                 "expected a sealable declaration here");
+      return NewError(begin);
+    }
+
+    if (is_pub) {
+      ReportHere(DiagnosticCodes::kExpectedItem,
+                 "expected `fn`, `type`, `cmd`, `concept`, `let`, or `extern` after `pub`, found " + Found(Peek()),
+                 "expected a declaration here");
+      return NewError(begin);
+    }
+
     ReportHere(DiagnosticCodes::kExpectedItem, "expected a declaration, found " + Found(Peek()),
                "expected `fn`, `type`, `let`, `set`, `static-assert`, `use` or `extern`");
     return NewError(begin);

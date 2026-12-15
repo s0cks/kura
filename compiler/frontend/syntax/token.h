@@ -54,6 +54,8 @@ namespace kura::syntax {
   V(Concept, "concept")                \
   V(Law, "law")                        \
   V(Distinct, "distinct")              \
+  V(Pub, "pub")                        \
+  V(Sealed, "sealed")                  \
   V(Defer, "defer")                    \
   V(Ghost, "ghost")
 

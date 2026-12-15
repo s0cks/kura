@@ -302,6 +302,16 @@ concept IsExternable = requires(N node) {
   { node.is_extern } -> std::convertible_to<bool>;
 };
 
+template <typename N>
+concept IsPublishable = requires(N node) {
+  { node.is_pub } -> std::convertible_to<bool>;
+};
+
+template <typename N>
+concept IsSealable = requires(N node) {
+  { node.is_sealed } -> std::convertible_to<bool>;
+};
+
 #define DEFINE_DECL_NODE(Name) \
   DEFINE_NODE(Name)            \
   DocComment doc{};
@@ -427,19 +437,25 @@ struct Module : Node {
 struct CmdDecl : Node {
   DEFINE_DECL_NODE(CmdDecl);
   std::vector<Directive*> directives{};
+  bool is_pub = false;
   bool is_extern = false;
+  bool is_sealed = false;
   Name name{};
   std::vector<Name> type_params{};
   std::vector<Field*> ops{};
   Node* alias_type = nullptr;
+  Node* predicate = nullptr;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
     detail::VisitAll(fn, ops);
     detail::Visit(fn, alias_type);
+    detail::Visit(fn, predicate);
   }
 };
 static_assert(HasName<CmdDecl>);
+static_assert(IsPublishable<CmdDecl>);
+static_assert(IsSealable<CmdDecl>);
 static_assert(IsExternable<CmdDecl>);
 static_assert(HasDirectives<CmdDecl>);
 
@@ -450,6 +466,8 @@ struct TypeDecl : Node {  // TODO(@s0cks): allow extern types
   Name name{};
   std::vector<Name> type_params{};
   Node* type = nullptr;
+  bool is_pub = false;
+  bool is_sealed = false;
   bool is_distinct = false;
   bool is_ghost = false;
   Node* predicate = nullptr;
@@ -460,6 +478,8 @@ struct TypeDecl : Node {  // TODO(@s0cks): allow extern types
     detail::Visit(fn, predicate);
   }
 };
+static_assert(IsPublishable<TypeDecl>);
+static_assert(IsSealable<TypeDecl>);
 static_assert(HasDirectives<TypeDecl>);
 static_assert(HasName<TypeDecl>);
 static_assert(IsGhostable<TypeDecl>);
@@ -481,6 +501,7 @@ struct FnDecl : Node {
   std::vector<Name> type_params{};
   bool is_ghost = false;
   bool is_co = false;
+  bool is_pub = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
@@ -494,6 +515,7 @@ struct FnDecl : Node {
 static_assert(HasDirectives<FnDecl>);
 static_assert(HasName<FnDecl>);
 static_assert(HasContracts<FnDecl>);
+static_assert(IsPublishable<FnDecl>);
 static_assert(IsGhostable<FnDecl>);
 static_assert(IsResumable<FnDecl>);
 
@@ -561,6 +583,7 @@ struct ExternDecl : Node {
   std::vector<ContractClause*> contracts{};
   Node* result = nullptr;
   Node* body = nullptr;  // optional
+  bool is_pub = false;
   bool is_ghost = false;
   bool is_co = false;
 
@@ -579,6 +602,7 @@ static_assert(HasContracts<ExternDecl>);
 static_assert(HasBody<ExternDecl>);
 static_assert(IsGhostable<ExternDecl>);
 static_assert(IsResumable<ExternDecl>);
+static_assert(IsPublishable<ExternDecl>);
 
 // `use "header.h" as alias`
 struct UseDecl : Node {
@@ -621,6 +645,7 @@ struct Binding : Node {
   DEFINE_DECL_NODE(Binding);
   std::vector<Directive*> directives{};
   bool is_let = true;
+  bool is_pub = false;
   bool is_ghost = false;
   Name name{};
   Node* pattern = nullptr;     // optional, instead of `name`
@@ -634,6 +659,7 @@ struct Binding : Node {
     detail::Visit(fn, value);
   }
 };
+static_assert(IsPublishable<Binding>);
 static_assert(HasDirectives<Binding>);
 static_assert(IsGhostable<Binding>);
 static_assert(HasName<Binding>);
@@ -1378,6 +1404,9 @@ struct ConceptDecl : Node {
   std::vector<Node*> bounds{};
   std::vector<Node*> members{};
   Node* alias_type = nullptr;
+  Node* predicate = nullptr;
+  bool is_pub = false;
+  bool is_sealed = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, directives);
@@ -1388,6 +1417,8 @@ struct ConceptDecl : Node {
 };
 static_assert(HasName<ConceptDecl>);
 static_assert(HasDirectives<ConceptDecl>);
+static_assert(IsPublishable<ConceptDecl>);
+static_assert(IsSealable<ConceptDecl>);
 
 struct Defer : Node {
   DEFINE_NODE(Defer);
