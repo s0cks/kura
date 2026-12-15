@@ -15,16 +15,13 @@ class CoroLayoutBuilder : Pass {
     kura::Pass(owner) {}
   ~CoroLayoutBuilder() = default;
 
-  auto GetOwner() const -> FlowGraph* {
-    return owner_;
-  }
-
   auto GetResult() const -> const CoroLayout& {
     return result_;
   }
 
-  auto Run() -> bool override;
+  DECLARE_PASS_TYPE(CoroLayoutBuilder);
 };
+static_assert(IsPass<CoroLayoutBuilder>);
 }  // namespace kura
 
 #endif  // KURA_CORO_H

@@ -1,12 +1,13 @@
 #include "compiler/backend/coro.h"
 
+#include "backend/pass.h"
 #include "compiler/backend/arc.h"
 #include "compiler/backend/flow_graph.h"
 
 namespace kura {
 using DefSet = std::unordered_set<Definition*>;
 
-auto CoroLayoutBuilder::Run() -> bool {
+SIMPLE_PASS_FN(CoroLayoutBuilder) {
   std::vector<std::pair<EntryInstr*, SuspendInstr*>> suspends{};
   for (EntryInstr* blk : GetOwner()->GetReversePostorder()) {
     if (GetOwner()->IsDead(blk))
