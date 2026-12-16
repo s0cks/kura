@@ -27,4 +27,5 @@ add_library(kura-linter STATIC
   "${COMPILED_RULES_OBJECT}")
 target_link_libraries(kura-linter
   PUBLIC kura-cst
+         kura-diagnostics
          kura-scheme)

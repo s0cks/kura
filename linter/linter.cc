@@ -50,7 +50,7 @@ static inline auto ToJson(const std::vector<std::string>& notes) -> json_t* {
 
 [[nodiscard]] static inline auto ToJson(const SourceFile& source, const Diagnostic& diag) -> json_t* {
   json_t* d = json_object();
-  json_object_set(d, "severity", json_string(kura::cst::ToString(diag.severity).data()));
+  json_object_set(d, "severity", json_string(ToString(diag.severity).data()));
   json_object_set(d, "code", CodeToJson(diag.code));
   json_object_set(d, "message", json_string(diag.message.c_str()));
   if (!diag.help.empty())
@@ -311,13 +311,13 @@ void Linter::Lint(SyntaxTree& tree) noexcept {
 
   switch (GetFormat()) {
     case cli::Format::kPlain:
-      cst::Render(std::cout, source, diagnostics, {.color = false, .tab_width = 2});
+      Render(std::cout, source, diagnostics, {.color = false, .tab_width = 2});
       break;
     case cli::Format::kColored:
-      cst::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
+      Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
       break;
     case cli::Format::kPretty:
-      cst::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
+      Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
       break;
     case cli::Format::kJson:
       PrintJson(std::cout, source, diagnostics);

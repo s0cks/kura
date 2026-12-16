@@ -29,7 +29,6 @@ class Linter {
   cli::Format format_ = cli::Format::kPretty;
   scm::SchemeState state_{};
   std::vector<RegisteredRule> rules_{};
-  // rules_ indexed by Node::Kind, resolved lazily (see RulesFor)
   std::vector<std::vector<const RegisteredRule*>> by_kind_{};
   std::vector<bool> resolved_{};
 

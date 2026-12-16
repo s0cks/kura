@@ -1,5 +1,5 @@
-#ifndef KURA_TEXT_EDIT_H
-#define KURA_TEXT_EDIT_H
+#ifndef KURA_RT_TEXT_EDIT_H
+#define KURA_RT_TEXT_EDIT_H
 
 // The text of an input, and what is being done to it: a caret, a selection, and the edits a keyboard makes. It is only
 // text: where the letters are on the screen is the runtime's business (see runtime_input.cc), and where the text goes
@@ -203,4 +203,4 @@ class TextEdit {
 };
 }  // namespace kura::rt
 
-#endif  // KURA_TEXT_EDIT_H
+#endif  // KURA_RT_TEXT_EDIT_H

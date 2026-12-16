@@ -162,14 +162,14 @@ COMMAND_FN(build) {
 
     const auto& tree = root_mod->GetTree();
 
-    cst::DiagnosticList diagnostics{};
+    DiagnosticList diagnostics{};
     if (!tree.GetDiagnostics().empty())
       diagnostics.Append(tree.GetDiagnostics());
 
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    cst::Render(std::cerr, tree.GetSource(), diagnostics);
+    Render(std::cerr, tree.GetSource(), diagnostics);
     return EXIT_FAILURE;
   }
 

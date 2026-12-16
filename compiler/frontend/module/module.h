@@ -99,7 +99,7 @@ class Module {
   std::vector<Import> imports_{};
   // Problems with the module as a part of a program, as opposed to the ones
   // the parser found in its text. Their spans are in this module's text.
-  std::vector<cst::Diagnostic> diagnostics_{};
+  std::vector<Diagnostic> diagnostics_{};
 
  public:
   Module() = default;
@@ -144,11 +144,11 @@ class Module {
     return nullptr;
   }
 
-  auto GetDiagnostics() const -> const std::vector<cst::Diagnostic>& {
+  auto GetDiagnostics() const -> const std::vector<Diagnostic>& {
     return diagnostics_;
   }
 
-  void AddDiagnostic(cst::Diagnostic diagnostic) {
+  void AddDiagnostic(Diagnostic diagnostic) {
     diagnostics_.push_back(std::move(diagnostic));
   }
 

@@ -11,4 +11,5 @@ add_library(kura-expr
          ghost.cc
          test_builder.cc
          unused_tracker.cc)
+target_link_libraries(kura-expr PUBLIC kura-diagnostics)
 target_link_libraries(kura-compiler PUBLIC kura-expr)

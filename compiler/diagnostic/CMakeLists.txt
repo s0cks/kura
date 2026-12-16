@@ -23,7 +23,11 @@ add_custom_target(kura-diagnostic-codes
   DEPENDS "${DIAGNOSTIC_CODES_SOURCE}")
 
 add_library(kura-diagnostics STATIC
-  diagnostic.cc)
+  diagnostic.cc
+  diagnostic_code.cc
+  renderer.cc
+  severity.cc
+  suppression.cc)
 target_link_libraries(kura-diagnostics
   PUBLIC rang::rang)
 add_dependencies(kura-diagnostics kura-diagnostic-codes)

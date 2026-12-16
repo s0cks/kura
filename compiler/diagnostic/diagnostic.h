@@ -4,25 +4,24 @@
 #include <algorithm>
 #include <cstdint>
 #include <iosfwd>
+#include <rang.hpp>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "compiler/diagnostic/diagnostic_code.h"
 #include "compiler/diagnostic/diagnostic_codes.h"
+#include "compiler/diagnostic/severity.h"
 #include "compiler/frontend/source.h"
+#include "compiler/frontend/text_edit.h"
 
-namespace kura::cst {
-enum class Severity : uint8_t {
-  kNote,
-  kStyle,
-  kWarning,
-  kError,
-};
+namespace kura {
+using cst::SourceFile;
 
 // clang-format off
-enum DiagnosticCodes : uint64_t {
+enum DiagnosticCodes : DiagnosticCode {
 #define DEFINE_CODE(Name, Number, Summary) k##Name = Number,
   FOR_EACH_SYNTAX_DIAGNOSTIC(DEFINE_CODE)
 #undef DEFINE_CODE
@@ -30,41 +29,19 @@ enum DiagnosticCodes : uint64_t {
 };
 // clang-format on
 
-using DiagnosticCode = uint64_t;
-
-// "E0007"
-auto ToString(DiagnosticCode code) -> std::string;
-// The one line summary of a code, empty for an unknown one.
-auto GetSummary(DiagnosticCode code) -> std::string_view;
-auto ToString(Severity severity) -> std::string_view;
-auto ParseDiagnosticCode(const std::string_view rhs) -> std::optional<DiagnosticCode>;
-
-struct TextEdit {
-  enum class Kind : uint8_t {
-    kFix,
-    kSuppress,
-  };
-
-  Kind kind = Kind::kFix;
-  Span span;                // Byte range [begin, end) in SourceFile to replace
-  std::string replacement;  // Text to insert (empty = deletion, begin == end = insertion)
-  std::string title{};
-};
-
 struct Diagnostic {
+  using Note = std::string;
+  using Help = std::string;
+
   Severity severity = Severity::kError;
   DiagnosticCode code = 0;
   std::string message;
-  // The span the message is about. Editors underline this.
   Span span;
-  // What the span itself should say, e.g. "expected `=>` here".
   std::string span_label;
   std::vector<Label> labels{};
-  // A suggestion for how to fix it ("help: ...").
-  std::string help;
-  // Extra context ("note: ...").
-  std::vector<std::string> notes{};
-  std::vector<TextEdit> suggestions{};  // Machine-applicable edits (empty if manual fix only)
+  Help help;
+  std::vector<Note> notes{};
+  std::vector<kura::TextEdit> suggestions{};
 
   auto WithLabel(const Span& s, std::string text) -> Diagnostic& {
     labels.push_back({s, std::move(text)});
@@ -85,13 +62,13 @@ struct Diagnostic {
     return severity == Severity::kError;
   }
 
-  auto WithSuggestion(const TextEdit rhs) -> Diagnostic& {
+  auto WithSuggestion(const kura::TextEdit rhs) -> Diagnostic& {
     suggestions.push_back(rhs);
     return *this;
   }
 };
 
-auto MakeAddIgnoreEdit(const SourceFile& source, const Diagnostic& d) -> TextEdit;
+auto MakeAddIgnoreEdit(const SourceFile& source, const Diagnostic& d) -> kura::TextEdit;
 
 class DiagnosticList {
  private:
@@ -120,7 +97,7 @@ class DiagnosticList {
   auto Warning(const DiagnosticCode code, const Span& span, std::string message, std::string span_label = {})
       -> Diagnostic& {
     Diagnostic d{};
-    d.severity = Severity::kWarning;
+    d.severity = Severity::kWarn;
     d.code = code;
     d.message = std::move(message);
     d.span = span;
@@ -143,8 +120,6 @@ class DiagnosticList {
     return diagnostics_;
   }
 
-  // Orders by where in the file the diagnostics are; equal positions keep the
-  // order they were reported in.
   void SortBySpan() {
     std::stable_sort(diagnostics_.begin(), diagnostics_.end(), [](const Diagnostic& a, const Diagnostic& b) {
       return a.span.begin < b.span.begin;
@@ -202,98 +177,90 @@ class DiagnosticList {
   }
 };
 
-struct SuppressionRule {
-  bool all = false;
-  bool used = false;
-  Span span{};
-  std::vector<DiagnosticCode> codes{};
-
-  auto Matches(const DiagnosticCode rhs) const -> bool {
-    if (all)
-      return true;
-
-    return std::find(codes.begin(), codes.end(), rhs) != codes.end();
-  }
-};
-
-using SuppressionRuleList = std::vector<SuppressionRule>;
-
-struct SuppressionRange {
-  uint32_t start = 0;
-  uint32_t end = UINT32_MAX;
-  Span span{};
-  SuppressionRule rule{};
-};
-
-using SuppressionRangeList = std::vector<SuppressionRange>;
-
-struct SuppressionSet {
-  SuppressionRuleList file{};
-  std::unordered_map<uint32_t, SuppressionRuleList> lines{};
-  SuppressionRangeList ranges{};
-
-  auto IsEmpty() const -> bool {
-    return file.empty() && lines.empty() && ranges.empty();
-  }
-
-  auto IsSuppressed(const uint32_t line, const DiagnosticCode code) -> bool {
-    for (auto& rule : file) {
-      if (rule.Matches(code)) {
-        rule.used = true;
-        return true;
-      }
-    }
-
-    if (const auto it = lines.find(line); it != lines.end()) {
-      for (auto& rule : it->second) {
-        if (rule.Matches(code)) {
-          rule.used = true;
-          return true;
-        }
-      }
-    }
-
-    for (auto& entry : ranges) {
-      if (line >= entry.start && line <= entry.end && entry.rule.Matches(code)) {
-        entry.rule.used = true;
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  void ReportUnused(const SourceFile& source, DiagnosticList& diagnostics) const;
-};
-
-void ApplySuppressions(const SourceFile& source, SuppressionSet& suppressions, DiagnosticList& diagnostics);
-
-void ParseSuppressionRuleComments(const SourceFile& source, const std::vector<Span>& comments, SuppressionSet& rules,
-                                  DiagnosticList& diagnostics);
-
 struct RenderOptions {
   bool color = false;
-  // How many source lines of context to show around a span is always one: the
-  // line the span starts on. Multi line spans are drawn on their first line.
+
   uint32_t tab_width = 4;
   bool show_explain = true;
 };
 
-// Renders in the style of rustc, with Elm's habit of putting the advice in
-// plain words:
-//
-//   error[E0009]: functions always need a parameter list
-//    --> examples/foo.kui:3:7
-//     |
-//   3 | fn get-pos: Position => { x: 1, }
-//     |            ^ expected `(` here
-//     = help: write `fn get-pos(): Position => ...`
+class DiagnosticRenderer {
+  std::ostream& stream_;
+  const RenderOptions& opts_;
+  std::string gutter_{};
+
+  inline auto stream() -> std::ostream& {
+    return stream_;
+  }
+
+  inline auto colorize() const -> bool {
+    return opts_.color;
+  }
+
+#define DEFINE_PAINT_COLOR(Color)                                                 \
+  inline auto Color(const std::string_view rhs) -> DiagnosticRenderer& {          \
+    if (colorize()) {                                                             \
+      stream() << rang::fg::Color << rhs << rang::fg::reset;                      \
+    } else {                                                                      \
+      stream() << rhs;                                                            \
+    }                                                                             \
+    return *this;                                                                 \
+  }                                                                               \
+  inline auto bold_##Color(const std::string_view rhs) -> DiagnosticRenderer& {   \
+    if (colorize()) {                                                             \
+      stream() << rang::style::bold << rang::fg::Color << rhs << rang::fg::reset; \
+    } else {                                                                      \
+      stream() << rhs;                                                            \
+    }                                                                             \
+    return *this;                                                                 \
+  }
+
+  DEFINE_PAINT_COLOR(red);
+  DEFINE_PAINT_COLOR(blue);
+  DEFINE_PAINT_COLOR(green);
+  DEFINE_PAINT_COLOR(yellow);
+  DEFINE_PAINT_COLOR(cyan);
+  DEFINE_PAINT_COLOR(magenta);
+  DEFINE_PAINT_COLOR(gray);
+#undef DEFINE_PAINT_COLOR
+
+  inline auto bold(std::string_view rhs) -> DiagnosticRenderer& {
+    if (colorize()) {
+      stream() << rang::style::bold << rhs << rang::style::reset;
+    } else {
+      stream() << rhs;
+    }
+    return *this;
+  }
+
+  void RenderExplain(const Diagnostic& d);
+
+  void RenderNote(const Diagnostic::Note& rhs);
+
+  inline void RenderAllNotes(const std::vector<Diagnostic::Note>& rhs) {
+    for (const auto& note : rhs)
+      RenderNote(note);
+  }
+
+  void RenderHelp(const Diagnostic::Help& rhs);
+
+ public:
+  explicit DiagnosticRenderer(std::ostream& stream, const RenderOptions& opts) :
+    stream_(stream),
+    opts_(opts) {}
+  ~DiagnosticRenderer() = default;
+
+  void Render(const SourceFile& source, const Diagnostic& d);
+};
+
+auto ToString(const DiagnosticCode code) -> std::string;
+
 void Render(std::ostream& out, const SourceFile& source, const Diagnostic& diagnostic,
             const RenderOptions& options = {});
 void Render(std::ostream& out, const SourceFile& source, const DiagnosticList& diagnostics,
             const RenderOptions& options = {});
 auto RenderToString(const SourceFile& source, const DiagnosticList& diagnostics, const RenderOptions& options = {})
     -> std::string;
-}  // namespace kura::cst
+}  // namespace kura
 
-#endif  // KURA_DIAGNOSTIC_H
+#endif

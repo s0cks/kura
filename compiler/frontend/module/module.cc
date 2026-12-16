@@ -11,10 +11,6 @@
 
 namespace kura::module {
 namespace fs = std::filesystem;
-using cst::Diagnostic;
-using cst::DiagnosticCode;
-using cst::DiagnosticCodes;
-using cst::Severity;
 
 auto DiskFileSystem::Read(const fs::path& path) const -> std::optional<std::string> {
   std::error_code ec{};

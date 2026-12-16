@@ -41,7 +41,7 @@ struct KeyHash {
 };
 
 struct State {
-  TextEdit edit{};
+  rt::TextEdit edit{};
   // how far the text is moved left to keep the caret in view, when it is wider than the input
   float scroll = 0;
   // the caret is shown for the first half of a period from here, so that it is while it moves

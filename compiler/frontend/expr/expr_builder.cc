@@ -772,7 +772,7 @@ auto ExprBuilder::BuildModule() -> Module* {
     }
 
     auto& mutable_tree = const_cast<cst::SyntaxTree&>(tree_);
-    cst::ApplySuppressions(mutable_tree.GetSource(), mutable_tree.GetSuppressions(), mutable_tree.GetDiagnostics());
+    ApplySuppressions(mutable_tree.GetSource(), mutable_tree.GetSuppressions(), mutable_tree.GetDiagnostics());
     mutable_tree.GetSuppressions().ReportUnused(mutable_tree.GetSource(), mutable_tree.GetDiagnostics());
     mutable_tree.GetDiagnostics().SortBySpan();
   }
@@ -791,9 +791,6 @@ void ExprBuilder::MarkSymbolRead(const LocalVariable* local) {
 void ExprBuilder::EmitUnusedWarning(const TrackedSymbol& sym) {
   if (!prefix_.empty())
     return;
-
-  using cst::DiagnosticCodes;
-  using cst::TextEdit;
 
   const auto code = sym.role == SymbolRole::kFunction ? DiagnosticCodes::kUnusedFunction
                   : sym.role == SymbolRole::kParam    ? DiagnosticCodes::kUnusedParam
@@ -817,7 +814,7 @@ void ExprBuilder::EmitUnusedWarning(const TrackedSymbol& sym) {
         });
   }
 
-  diag.WithSuggestion(cst::MakeAddIgnoreEdit(tree_.GetSource(), diag));
+  diag.WithSuggestion(MakeAddIgnoreEdit(tree_.GetSource(), diag));
 }
 
 auto ExprBuilder::HasConceptParamsOrGenerics(const cst::FnDecl* fn) -> bool {

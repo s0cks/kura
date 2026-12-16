@@ -37,14 +37,14 @@ COMMAND_FN(bench) {
   if (root_mod->HasErrors()) {
     const auto& tree = root_mod->GetTree();
 
-    cst::DiagnosticList diagnostics{};
+    DiagnosticList diagnostics{};
     if (!tree.GetDiagnostics().empty())
       diagnostics.Append(tree.GetDiagnostics());
 
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    cst::Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
+    Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
     return EXIT_FAILURE;
   }
 

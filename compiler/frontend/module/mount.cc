@@ -6,11 +6,7 @@
 #include <optional>
 
 namespace kura::module {
-using cst::Diagnostic;
-using cst::DiagnosticCode;
-using cst::DiagnosticCodes;
 using cst::Node;
-using cst::Severity;
 
 namespace {
 // Reports a problem with `where`, which `mount` needs to be different. The
@@ -147,7 +143,7 @@ auto CheckTarget(Module& parent, const MountPlan& plan, Module& target) -> bool 
   for (size_t i = 0; i < problems.size(); i++)
     list += (i ? ", " : "") + problems[i];
 
-  Fail(parent, cst::DiagnosticCodes::kMountMissingMember, span,
+  Fail(parent, DiagnosticCodes::kMountMissingMember, span,
        std::format("`{}` can't be mounted: {} is missing or private in {}", plan.alias, list,
                    target.GetPath().filename().string()),
        "this module doesn't follow the public mount contract",
@@ -386,7 +382,7 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
     if (plan.view_sites.empty() && !finder.bad) {
       Diagnostic d{};
       d.code = DiagnosticCodes::kMountNeverShown;
-      d.severity = Severity::kWarning;
+      d.severity = Severity::kWarn;
       d.span = span;
       d.message =
           std::format("`{}` is mounted but `#{}` is never used, so its view is never shown", plan.alias, plan.alias);

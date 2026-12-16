@@ -69,7 +69,7 @@ COMMAND_FN(explain) {
   const auto color_mode = (opts.format == cli::Format::kPlain) ? rang::control::Off : rang::control::Auto;
   rang::setControlMode(color_mode);
 
-  RenderOptions render_opts{
+  kura::explain::RenderOptions render_opts{
       .color = color_mode,
       .tab_width = 2,
       .base_indent = 1,
@@ -109,7 +109,7 @@ COMMAND_FN(explain) {
       return EXIT_SUCCESS;
     }
 
-    RenderOptions buf_opts = render_opts;
+    kura::explain::RenderOptions buf_opts = render_opts;
     if (buf_opts.color == rang::control::Auto) {
       buf_opts.color = stdout_is_tty() ? rang::control::Force : rang::control::Off;
       buf_opts.nerd_icons = opts.format == cli::Format::kPretty;
@@ -203,7 +203,7 @@ COMMAND_FN(explain) {
   }
 
   if (opts.pager) {
-    RenderOptions buf_opts = render_opts;
+    kura::explain::RenderOptions buf_opts = render_opts;
     if (buf_opts.color == rang::control::Auto) {
       buf_opts.color = stdout_is_tty() ? rang::control::Force : rang::control::Off;
       buf_opts.nerd_icons = opts.format == cli::Format::kPretty;

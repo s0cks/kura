@@ -7,11 +7,6 @@
 
 namespace kura::module {
 namespace {
-
-using cst::Diagnostic;
-using cst::DiagnosticCodes;
-using cst::Severity;
-
 auto IsKnownOS(std::string_view tok) -> bool {
   static const std::unordered_set<std::string_view> kOS = {"linux",   "darwin", "macos",   "windows", "freebsd",
                                                            "openbsd", "netbsd", "android", "ios",     "wasm32",

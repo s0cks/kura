@@ -80,7 +80,7 @@ COMMAND_FN(test) {
     if (!host_tree || !host_tree->IsValid()) {
       std::cerr << "parse error in `" << opts.filename << "`\n";
       if (host_tree)
-        cst::Render(std::cerr, host_tree->GetSource(), host_tree->GetDiagnostics());
+        Render(std::cerr, host_tree->GetSource(), host_tree->GetDiagnostics());
       return EXIT_FAILURE;
     }
 
@@ -114,14 +114,14 @@ COMMAND_FN(test) {
 
     const auto& tree = root_mod->GetTree();
 
-    cst::DiagnosticList diagnostics{};
+    DiagnosticList diagnostics{};
     if (!tree.GetDiagnostics().empty())
       diagnostics.Append(tree.GetDiagnostics());
 
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    cst::Render(std::cerr, tree.GetSource(), diagnostics);
+    Render(std::cerr, tree.GetSource(), diagnostics);
     return EXIT_FAILURE;
   }
 

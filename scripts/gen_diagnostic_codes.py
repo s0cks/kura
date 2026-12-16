@@ -121,7 +121,10 @@ def main():
     )
     with out as f:
         f.write("#include <array>\n")
-        f.write("#include <cstdint>\n\n")
+        f.write("#include <cstdint>\n")
+        f.write("\n")
+        f.write('#include "compiler/diagnostic/diagnostic_code.h"\n')
+        f.write("\n\n")
         f.write("namespace " + args.namespace + " {\n")
 
         f.write("// clang-format off\n")

@@ -42,9 +42,10 @@ endif()
 
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
 include_directories("${CMAKE_CURRENT_BINARY_DIR}")
+
 add_subdirectory(util)
-add_subdirectory(libs)
 add_subdirectory(tracing)
+add_subdirectory(libs)
 add_subdirectory(heap)
 add_subdirectory(runtime)
 add_subdirectory(layout)

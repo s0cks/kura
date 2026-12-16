@@ -32,9 +32,9 @@
 #include <variant>
 #include <vector>
 
-#include "compiler/frontend/span.h"
 #include "compiler/frontend/cst/cst.h"
 #include "compiler/frontend/cst/parser.h"
+#include "compiler/frontend/span.h"
 #include "djot.h"
 
 #define DJEME_VERSION "0.0.0"
@@ -566,7 +566,7 @@ class SchemeState {
   auto ExpandQuasiquote(Value form, Env* env, int depth) -> Value;
   auto Eval(Value expr, Env* env) -> Value;
   void RegisterPrelude(const std::string_view rhs);
-  void RegisterDiagnosticBuiltins(kura::cst::DiagnosticList& diagnostics);
+  void RegisterDiagnosticBuiltins(kura::DiagnosticList& diagnostics);
 };
 
 struct DocTest {

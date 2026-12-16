@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "compiler/diagnostic/diagnostic.h"
+#include "compiler/diagnostic/suppression.h"
 #include "compiler/frontend/cst/cst.h"
 #include "compiler/frontend/cst/token.h"
 #include "compiler/frontend/source.h"

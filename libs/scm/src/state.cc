@@ -194,10 +194,10 @@ auto SchemeState::ExpandQuasiquote(Value form, Env* env, int depth) -> Value {
 }
 
 namespace {
-auto ParseDiagnosticCode(std::string_view code_name) -> kura::cst::DiagnosticCode {
+auto ParseDiagnosticCode(std::string_view code_name) -> kura::DiagnosticCode {
 #define MATCH_CODE(Name, Code, Desc) \
   if (code_name == #Name)            \
-    return kura::cst::DiagnosticCodes::k##Name;
+    return kura::DiagnosticCodes::k##Name;
 
   FOR_EACH_SYNTAX_DIAGNOSTIC(MATCH_CODE)
 #undef MATCH_CODE
@@ -205,7 +205,7 @@ auto ParseDiagnosticCode(std::string_view code_name) -> kura::cst::DiagnosticCod
 }
 }  // namespace
 
-void SchemeState::RegisterDiagnosticBuiltins(kura::cst::DiagnosticList& diagnostics) {
+void SchemeState::RegisterDiagnosticBuiltins(kura::DiagnosticList& diagnostics) {
   // (fmt "template {} {}" arg1 arg2 ...)
   DefineBuiltin("fmt", [](SchemeState& s, std::span<const Value> args) -> Value {
     if (args.empty())
@@ -297,8 +297,8 @@ void SchemeState::RegisterDiagnosticBuiltins(kura::cst::DiagnosticList& diagnost
           for (Value ed = edits; ed.IsPair(); ed = Cdr(ed)) {
             Value pair = Car(ed);
             if (pair.IsPair() && Cdr(pair).IsPair()) {
-              builder.WithSuggestion(kura::cst::TextEdit{
-                  kura::cst::TextEdit::Kind::kFix,
+              builder.WithSuggestion(kura::TextEdit{
+                  kura::TextEdit::Kind::kFix,
                   ExtractSpan(Car(pair)),
                   std::string(ExtractString(Car(Cdr(pair)))),
               });

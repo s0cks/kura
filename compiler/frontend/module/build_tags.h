@@ -21,7 +21,7 @@ struct BuildContext {
 
 struct BuildEvalResult {
   bool included = true;
-  std::optional<cst::Diagnostic> error{};
+  std::optional<Diagnostic> error{};
 };
 
 auto MatchesFilenameConstraints(const std::filesystem::path& path, const BuildContext& ctx) -> bool;
