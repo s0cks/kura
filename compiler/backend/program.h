@@ -5,11 +5,10 @@
 #include <string>
 #include <vector>
 
-#include "backend/flow_graph.h"
-#include "backend/jit.h"
-#include "backend/runtime_abi.h"
-#include "module.h"
-#include "view.h"
+#include "compiler/backend/flow_graph.h"
+#include "compiler/backend/jit.h"
+#include "runtime/module.h"
+#include "runtime/view.h"
 
 namespace kura {
 // A `.kui` file that has been parsed, compiled and loaded into a JIT: what a host that runs Kura

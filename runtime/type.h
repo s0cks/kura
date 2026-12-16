@@ -8,9 +8,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "common.h"
-#include "printer.h"
-#include "type_id.h"
+#include "runtime/common.h"
+#include "runtime/printer.h"
+#include "runtime/type_id.h"
 
 namespace kura {
 class Type;

@@ -81,10 +81,10 @@ auto FormatDocument(Document& doc, const FormattingOptions& options, const std::
   // The formatter does not know every form of the language yet, and what it does
   // not know it leaves out. Formatting is only allowed to change how the code looks,
   // so the result has to read back as the same tree; if it doesn't, the file is left as it is.
-  const auto reparsed = syntax::ParseText(doc.GetUri(), formatted);
+  const auto reparsed = cst::ParseText(doc.GetUri(), formatted);
   const bool parses = reparsed && !std::any_of(reparsed->GetDiagnostics().begin(), reparsed->GetDiagnostics().end(),
                                                [](const auto& d) { return d.IsError(); });
-  if (!parses || syntax::PrintTreeToString(*reparsed) != syntax::PrintTreeToString(*doc.GetTree())) {
+  if (!parses || cst::PrintTreeToString(*reparsed) != cst::PrintTreeToString(*doc.GetTree())) {
     return std::unexpected(
         "the formatter does not support some of the syntax in this file yet, and would have changed what it means");
   }

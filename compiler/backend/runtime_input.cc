@@ -1,5 +1,5 @@
 // Inputs: see runtime_input.h.
-#include "backend/runtime_input.h"
+#include "compiler/backend/runtime_input.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,8 +8,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/text_edit.h"
-#include "view.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/text_edit.h"
+#include "compiler/diagnostic/diagnostic.h"
+#include "runtime/view.h"
 
 namespace kura::rt::input {
 namespace {

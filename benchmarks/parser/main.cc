@@ -44,7 +44,7 @@ static inline void BM_Parse(benchmark::State& state) {
   heap::Heap::SetCurrent(heap);
 
   {
-    const auto tree = syntax::ParseText(label, code);
+    const auto tree = cst::ParseText(label, code);
     if (!tree->IsValid()) {
       std::cerr << sample.label << " tree is invalid" << std::endl;
       std::cerr << "code: \n" << sample.data << std::endl;
@@ -57,7 +57,7 @@ static inline void BM_Parse(benchmark::State& state) {
     heap->model().Reset();
     state.ResumeTiming();
 
-    const auto tree = syntax::ParseText(label, code);
+    const auto tree = cst::ParseText(label, code);
     benchmark::DoNotOptimize(tree.get());
     benchmark::ClobberMemory();
   }

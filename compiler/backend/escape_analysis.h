@@ -1,7 +1,7 @@
 #ifndef KURA_ESCAPE_ANALYSIS_H
 #define KURA_ESCAPE_ANALYSIS_H
 
-#include "backend/flow_graph.h"
+#include "compiler/backend/flow_graph.h"
 
 namespace kura {
 // Decides which of a function's allocations can live on its stack.

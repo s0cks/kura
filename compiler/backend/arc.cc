@@ -5,10 +5,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backend/ir.h"
-#include "function.h"
-#include "ir.h"
-#include "property.h"
+#include "compiler/backend/ir.h"
+#include "runtime/function.h"
+#include "runtime/property.h"
 
 namespace kura::arc {
 

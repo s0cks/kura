@@ -1,11 +1,11 @@
-#include "backend/c_header.h"
+#include "compiler/backend/c_header.h"
 
 #include <cctype>
 #include <sstream>
 
-#include "c_type.h"
-#include "function.h"
-#include "module.h"
+#include "runtime/c_type.h"
+#include "runtime/function.h"
+#include "runtime/module.h"
 
 namespace kura {
 namespace {

@@ -1,12 +1,12 @@
-#include "type.h"
+#include "runtime/type.h"
 
 #include <sstream>
 
-#include "color.h"
-#include "object.h"
-#include "property.h"
-#include "record.h"
-#include "type_id.h"
+#include "runtime/color.h"
+#include "runtime/object.h"
+#include "runtime/property.h"
+#include "runtime/record.h"
+#include "runtime/type_id.h"
 
 namespace kura {
 #define DEFINE_BUILTIN_TYPE(Name)               \

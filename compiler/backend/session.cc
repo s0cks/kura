@@ -1,11 +1,10 @@
-#include "backend/session.h"
+#include "compiler/backend/session.h"
 
 #include <algorithm>
 #include <format>
 #include <iostream>
 #include <print>
 
-#include "backend/runtime_abi.h"
 #include "heap/heap.h"
 #include "tracing/tracing.h"
 

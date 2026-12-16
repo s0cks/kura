@@ -95,6 +95,7 @@ class LocalScope {
   auto CreateLocal(String* name) -> LocalVariable*;
   auto GetLocal(const std::string name) const -> LocalVariable*;
   auto GetLocalRecursive(const std::string name) const -> LocalVariable*;
+  auto GetLocal(const String* rhs) -> LocalVariable*;
 
  public:
   static inline auto New(LocalScope* parent = nullptr) -> LocalScope* {

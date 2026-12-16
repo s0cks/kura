@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
-#include "flow_graph.h"
-#include "module.h"
+#include "compiler/backend/flow_graph.h"
+#include "runtime/module.h"
 
 namespace kura {
 class FlowGraphCompiler {

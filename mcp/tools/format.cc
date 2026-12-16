@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 #include "formatter/formatter.h"
 #include "mcp/content.h"
 
@@ -22,7 +22,7 @@ TOOL_FN(Format) {
   if (!code)
     return std::nullopt;
 
-  const auto tree = syntax::ParseText(name.value(), code.value());
+  const auto tree = cst::ParseText(name.value(), code.value());
 
   std::stringstream ss{};
   fmt::Formatter::Format(ss, (*tree));

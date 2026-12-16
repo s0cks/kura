@@ -1,10 +1,10 @@
-#include "dom/property.h"
+#include "compiler/dom/property.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
-#include "object.h"
+#include "runtime/object.h"
 
 namespace kura::dom {
 namespace {
@@ -89,9 +89,7 @@ auto BuildSchema() -> std::vector<PropertyDef> {
   add("direction", MaskOf(Kind::kLine), kString, kLineDirections);
 
   add("color", kFields, kColor);
-  add("color", MaskOf(Kind::kProgress) | MaskOf(Kind::kToggle) | MaskOf(Kind::kSlider) |
-                           MaskOf(Kind::kSelect),
-      kColor);
+  add("color", MaskOf(Kind::kProgress) | MaskOf(Kind::kToggle) | MaskOf(Kind::kSlider) | MaskOf(Kind::kSelect), kColor);
   add("value", MaskOf(Kind::kSlider), kNumbers, {}, 0, 1);
   add("value", MaskOf(Kind::kToggle), kBool);
   add("size", kFields | MaskOf(Kind::kSelect), kPx, {}, 0);

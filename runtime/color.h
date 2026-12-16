@@ -3,8 +3,8 @@
 
 #include "heap/color_model.h"
 #include "heap/color_storage.h"
-#include "object.h"
-#include "type_id.h"
+#include "runtime/object.h"
+#include "runtime/type_id.h"
 
 namespace kura {
 template <const TypeId T>

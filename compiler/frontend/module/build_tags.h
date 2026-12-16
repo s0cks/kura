@@ -7,7 +7,7 @@
 #include <string_view>
 #include <unordered_set>
 
-#include "frontend/syntax/diagnostic.h"
+#include "compiler/diagnostic/diagnostic.h"
 
 namespace kura::module {
 
@@ -21,7 +21,7 @@ struct BuildContext {
 
 struct BuildEvalResult {
   bool included = true;
-  std::optional<syntax::Diagnostic> error{};
+  std::optional<cst::Diagnostic> error{};
 };
 
 auto MatchesFilenameConstraints(const std::filesystem::path& path, const BuildContext& ctx) -> bool;

@@ -5,7 +5,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 #include "lsp/binder.h"
 #include "lsp/diagnostic.h"
 #include "lsp/symbol.h"
@@ -19,12 +19,12 @@ class Document {
  private:
   URI uri_;
   std::string contents_{};
-  std::unique_ptr<syntax::SyntaxTree> tree_{};
+  std::unique_ptr<cst::SyntaxTree> tree_{};
   // Counts every change to `contents_`. `tree_version_` is the version the
   // tree was parsed from, so a tree older than the text can be told apart.
   uint64_t version_ = 0;
   uint64_t tree_version_ = 0;
-  std::shared_ptr<const syntax::SourceFile> source_{};
+  std::shared_ptr<const cst::SourceFile> source_{};
   std::unique_ptr<Bindings> bindings_{};
   std::vector<Diagnostic> syntax_diagnostics_{};
 
@@ -44,11 +44,11 @@ class Document {
     return contents_;
   }
 
-  auto GetTree() -> std::unique_ptr<syntax::SyntaxTree>& {
+  auto GetTree() -> std::unique_ptr<cst::SyntaxTree>& {
     return tree_;
   }
 
-  auto GetTree() const -> const std::unique_ptr<syntax::SyntaxTree>& {
+  auto GetTree() const -> const std::unique_ptr<cst::SyntaxTree>& {
     return tree_;
   }
 
@@ -68,7 +68,7 @@ class Document {
 
   // The current text with its line table. Unlike the tree's source, this one
   // is never behind the text.
-  auto GetSource() const -> const syntax::SourceFile& {
+  auto GetSource() const -> const cst::SourceFile& {
     return *source_;
   }
 
@@ -77,22 +77,22 @@ class Document {
   auto ToPosition(uint32_t offset) const -> Position;
   auto ToRange(const Span& span) const -> Range;
 
-  auto GetRoot() const -> const syntax::Module* {
+  auto GetRoot() const -> const cst::Module* {
     if (!tree_)
       return nullptr;
 
     return tree_->GetRoot();
   }
 
-  auto GetNodeAtPos(const Position& rhs) const -> const syntax::Node* {
-    const auto offset = tree_->GetSource().GetOffset(syntax::Position{
+  auto GetNodeAtPos(const Position& rhs) const -> const cst::Node* {
+    const auto offset = tree_->GetSource().GetOffset(cst::Position{
         .line = static_cast<uint32_t>(rhs.line),
         .column = static_cast<uint32_t>(rhs.character),
     });
-    return syntax::FindNodeAt(tree_->GetRoot(), offset);
+    return cst::FindNodeAt(tree_->GetRoot(), offset);
   }
 
-  void SetSyntaxTree(std::unique_ptr<syntax::SyntaxTree>&& rhs, const uint64_t version) {
+  void SetSyntaxTree(std::unique_ptr<cst::SyntaxTree>&& rhs, const uint64_t version) {
     tree_ = std::move(rhs);
     tree_version_ = version;
     bindings_.reset();
@@ -117,8 +117,8 @@ class Document {
     syntax_diagnostics_ = std::move(diagnostics);
   }
 
-  auto GetOffsetNode(uint32_t offset) const -> const syntax::Node* {
-    return tree_ ? syntax::FindNodeAt(tree_->GetRoot(), offset) : nullptr;
+  auto GetOffsetNode(uint32_t offset) const -> const cst::Node* {
+    return tree_ ? cst::FindNodeAt(tree_->GetRoot(), offset) : nullptr;
   }
 
   void GetSymbols(std::vector<Symbol>& rhs) const;
@@ -131,7 +131,7 @@ class Document {
 // A position in `source` the way LSP counts it: a line, and a column in UTF-16
 // code units rather than bytes. For text that is not the document's current
 // text, such as a tree an index run finished after another edit.
-auto ToLspPosition(const syntax::SourceFile& source, uint32_t offset) -> Position;
+auto ToLspPosition(const cst::SourceFile& source, uint32_t offset) -> Position;
 
 class DocumentStore {
  private:

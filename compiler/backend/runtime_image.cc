@@ -14,8 +14,11 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/gir.h"
-#include "backend/runtime_abi.h"
+#include "compiler/backend/gir.h"
+#include "compiler/backend/ir.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/runtime_input.h"
+#include "runtime/view.h"
 
 namespace {
 struct Picture {

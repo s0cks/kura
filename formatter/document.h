@@ -6,7 +6,7 @@
 #include <variant>
 #include <vector>
 
-#include "compiler/frontend/syntax/ast.h"
+#include "compiler/frontend/cst/cst.h"
 #include "formatter/config.h"
 
 namespace kura::fmt {
@@ -130,7 +130,7 @@ static inline auto SingleQuote(NodePtr rhs) -> NodePtr {
   return Quote(rhs, true);
 }
 
-auto Lower(const Config& config, const syntax::Node& node) -> NodePtr;
+auto Lower(const Config& config, const cst::Node& node) -> NodePtr;
 auto Render(NodePtr root, const int max_width) -> std::string;
 }  // namespace kura::fmt
 

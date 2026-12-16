@@ -8,9 +8,9 @@
 namespace kura::module {
 namespace {
 
-using syntax::Diagnostic;
-using syntax::DiagnosticCodes;
-using syntax::Severity;
+using cst::Diagnostic;
+using cst::DiagnosticCodes;
+using cst::Severity;
 
 auto IsKnownOS(std::string_view tok) -> bool {
   static const std::unordered_set<std::string_view> kOS = {"linux",   "darwin", "macos",   "windows", "freebsd",

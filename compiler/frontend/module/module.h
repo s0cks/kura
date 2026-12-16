@@ -10,10 +10,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "compiler/diagnostic/diagnostic.h"
+#include "compiler/frontend/cst/cst.h"
+#include "compiler/frontend/cst/parser.h"
 #include "compiler/frontend/module/build_tags.h"
-#include "compiler/frontend/syntax/ast.h"
-#include "compiler/frontend/syntax/diagnostic.h"
-#include "compiler/frontend/syntax/parser.h"
 
 // Which file a `use "x.kui"` means, and the graph of files that results. This
 // is the one place that knows: `kurac` and the language server both ask here,
@@ -75,12 +75,12 @@ auto ResolveHeader(const std::filesystem::path& importer, std::string_view heade
                    const std::optional<std::filesystem::path>& std_root) -> ResolvedHeader;
 
 // The name an import is known by: the `as` name, or the file's base name.
-auto GetImportAlias(const syntax::UseDecl& use) -> std::string;
+auto GetImportAlias(const cst::UseDecl& use) -> std::string;
 
 class Module;
 
 struct Import {
-  const syntax::UseDecl* decl = nullptr;
+  const cst::UseDecl* decl = nullptr;
   bool is_module = false;
   std::string alias{};
   std::filesystem::path path{};
@@ -94,12 +94,12 @@ class Module {
  private:
   bool excluded_ = false;
   std::filesystem::path path_{};
-  std::unique_ptr<syntax::SyntaxTree> tree_{};
+  std::unique_ptr<cst::SyntaxTree> tree_{};
   size_t text_hash_ = 0;
   std::vector<Import> imports_{};
   // Problems with the module as a part of a program, as opposed to the ones
   // the parser found in its text. Their spans are in this module's text.
-  std::vector<syntax::Diagnostic> diagnostics_{};
+  std::vector<cst::Diagnostic> diagnostics_{};
 
  public:
   Module() = default;
@@ -118,18 +118,18 @@ class Module {
     return path_;
   }
 
-  auto GetTree() -> syntax::SyntaxTree& {
+  auto GetTree() -> cst::SyntaxTree& {
     return *tree_;
   }
 
-  auto GetTree() const -> const syntax::SyntaxTree& {
+  auto GetTree() const -> const cst::SyntaxTree& {
     return *tree_;
   }
 
   // The tree is the module's own, so it may be changed (see ApplyMounts); the
   // parser hands out a const pointer only because most of its users must not.
-  auto GetRoot() -> syntax::Module* {
-    return const_cast<syntax::Module*>(tree_->GetRoot());
+  auto GetRoot() -> cst::Module* {
+    return const_cast<cst::Module*>(tree_->GetRoot());
   }
 
   auto GetImports() const -> const std::vector<Import>& {
@@ -144,11 +144,11 @@ class Module {
     return nullptr;
   }
 
-  auto GetDiagnostics() const -> const std::vector<syntax::Diagnostic>& {
+  auto GetDiagnostics() const -> const std::vector<cst::Diagnostic>& {
     return diagnostics_;
   }
 
-  void AddDiagnostic(syntax::Diagnostic diagnostic) {
+  void AddDiagnostic(cst::Diagnostic diagnostic) {
     diagnostics_.push_back(std::move(diagnostic));
   }
 

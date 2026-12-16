@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "common.h"
-#include "dom/kind.h"
-#include "dom/property.h"
+#include "compiler/dom/kind.h"
+#include "compiler/dom/property.h"
 
 namespace kura {
 class Object;

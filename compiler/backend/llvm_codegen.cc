@@ -1,5 +1,3 @@
-#include "backend/llvm_codegen.h"
-
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -21,21 +19,22 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/c_compile.h"
-#include "backend/compile_type.h"
-#include "backend/gir.h"
-#include "backend/ir.h"
-#include "backend/runtime_abi.h"
-#include "backend/swizzle.h"
-#include "c_type.h"
-#include "color.h"
-#include "common.h"
-#include "function.h"
+#include "compiler/backend/c_compile.h"
+#include "compiler/backend/compile_type.h"
+#include "compiler/backend/flow_graph.h"
+#include "compiler/backend/gir.h"
+#include "compiler/backend/ir.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/swizzle.h"
 #include "heap/objects.h"
-#include "local_scope.h"
-#include "module.h"
-#include "object.h"
-#include "property.h"
+#include "runtime/c_type.h"
+#include "runtime/color.h"
+#include "runtime/common.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
+#include "runtime/module.h"
+#include "runtime/object.h"
+#include "runtime/property.h"
 
 #define LOWER_FN(Name) void Emit##Name(Name##Instr* instr)
 

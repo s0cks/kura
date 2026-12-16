@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/compile_type.h"
+#include "compiler/backend/compile_type.h"
 
 namespace kura {
 struct CRecord;
@@ -30,11 +30,11 @@ struct CType {
     kU64,
     kF32,
     kF64,
-    kCString,  // const char *: a String
-    kHandle,   // an opaque pointer: a Handle
-    kRecord,   // a struct passed by value: a record
-    kOut,      // `T *` that C writes through: the call returns it
-    kCallback, // a function pointer: a named Kura function
+    kCString,   // const char *: a String
+    kHandle,    // an opaque pointer: a Handle
+    kRecord,    // a struct passed by value: a record
+    kOut,       // `T *` that C writes through: the call returns it
+    kCallback,  // a function pointer: a named Kura function
   };
 
   Kind kind = kVoid;
@@ -200,12 +200,11 @@ struct CType {
   // `const char *`) and the `c.` names for the rest.
   static auto FromName(const std::string& name) -> std::optional<CType> {
     static const std::unordered_map<std::string, Kind> kNames{
-        {"Bool", kBool},      {"Int", kI64},        {"Float", kF64},       {"String", kCString},
-        {"c.bool", kBool},    {"c.char", kI8},      {"c.schar", kI8},      {"c.uchar", kU8},
-        {"c.short", kI16},    {"c.ushort", kU16},   {"c.int", kI32},       {"c.uint", kU32},
-        {"c.long", kI64},     {"c.ulong", kU64},    {"c.longlong", kI64},  {"c.ulonglong", kU64},
-        {"c.size_t", kU64},   {"c.ssize_t", kI64},  {"c.intptr_t", kI64},  {"c.uintptr_t", kU64},
-        {"c.float", kF32},    {"c.double", kF64},
+        {"Bool", kBool},       {"Int", kI64},      {"Float", kF64},     {"String", kCString}, {"c.bool", kBool},
+        {"c.char", kI8},       {"c.schar", kI8},   {"c.uchar", kU8},    {"c.short", kI16},    {"c.ushort", kU16},
+        {"c.int", kI32},       {"c.uint", kU32},   {"c.long", kI64},    {"c.ulong", kU64},    {"c.longlong", kI64},
+        {"c.ulonglong", kU64}, {"c.size_t", kU64}, {"c.ssize_t", kI64}, {"c.intptr_t", kI64}, {"c.uintptr_t", kU64},
+        {"c.float", kF32},     {"c.double", kF64},
     };
     if (name.starts_with("c.handle:") && name.size() > 9) {
       CType type = Make(kHandle);

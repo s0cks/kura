@@ -5,8 +5,8 @@
 
 namespace kura::module {
 namespace {
-using syntax::DiagnosticCode;
-using syntax::DiagnosticCodes;
+using cst::DiagnosticCode;
+using cst::DiagnosticCodes;
 using test::HasCode;
 using test::MemoryFileSystem;
 namespace fs = std::filesystem;
@@ -39,10 +39,10 @@ TEST(ResolveHeaderTest, StdCannotClimbOut) {
 }
 
 TEST(AliasTest, DefaultsToTheFileName) {
-  auto tree = syntax::ParseText("a", "use \"ui/inventory.kui\"\nuse \"x.kui\" as other\n");
+  auto tree = cst::ParseText("a", "use \"ui/inventory.kui\"\nuse \"x.kui\" as other\n");
   const auto& items = tree->GetRoot()->items;
-  EXPECT_EQ(GetImportAlias(*items[0]->As<syntax::UseDecl>()), "inventory");
-  EXPECT_EQ(GetImportAlias(*items[1]->As<syntax::UseDecl>()), "other");
+  EXPECT_EQ(GetImportAlias(*items[0]->As<cst::UseDecl>()), "inventory");
+  EXPECT_EQ(GetImportAlias(*items[1]->As<cst::UseDecl>()), "other");
 }
 
 TEST(GraphTest, LoadsWhatIsImportedAndOrdersDependenciesFirst) {

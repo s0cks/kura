@@ -43,20 +43,20 @@ void Diagnostic::operator>>(json_t* doc) const {
   json_object_set_new(doc, "data", data);
 }
 
-auto ToLspSeverity(const syntax::Severity severity) -> Diagnostic::Severity {
+auto ToLspSeverity(const cst::Severity severity) -> Diagnostic::Severity {
   switch (severity) {
-    case syntax::Severity::kError:
+    case cst::Severity::kError:
       return Diagnostic::kError;
-    case syntax::Severity::kWarning:
+    case cst::Severity::kWarning:
       return Diagnostic::kWarning;
-    case syntax::Severity::kStyle:
-    case syntax::Severity::kNote:
+    case cst::Severity::kStyle:
+    case cst::Severity::kNote:
       return Diagnostic::kHint;
   }
   return Diagnostic::kInformation;
 }
 
-auto ConvertDiagnostic(const syntax::Diagnostic& d, const syntax::SourceFile& source, const std::string& uri) -> Diagnostic {
+auto ConvertDiagnostic(const cst::Diagnostic& d, const cst::SourceFile& source, const std::string& uri) -> Diagnostic {
   Diagnostic out{
       .range = Range{ToLspPosition(source, d.span.begin), ToLspPosition(source, d.span.end)},
       .severity = ToLspSeverity(d.severity),
@@ -77,7 +77,7 @@ auto ConvertDiagnostic(const syntax::Diagnostic& d, const syntax::SourceFile& so
   return out;
 }
 
-auto ToLspMessage(const syntax::Diagnostic& d) -> std::string {
+auto ToLspMessage(const cst::Diagnostic& d) -> std::string {
   std::string message = d.message;
   if (!d.span_label.empty() && d.span_label != d.message)
     message += std::format("\n{}", d.span_label);

@@ -18,13 +18,13 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/runtime_abi.h"
-#include "backend/runtime_input.h"
-#include "backend/runtime_text.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/runtime_input.h"
+#include "compiler/backend/runtime_text.h"
 #include "layout/layout.h"
-#include "object.h"
+#include "runtime/object.h"
+#include "runtime/view.h"
 #include "tracing/tracing.h"
-#include "view.h"
 
 namespace {
 namespace lay = kura::layout;

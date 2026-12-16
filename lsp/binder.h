@@ -45,7 +45,7 @@ struct Decl {
   Span name_span{};
   // The whole declaration, for outlines and for "where does this end".
   Span span{};
-  const syntax::Node* node = nullptr;
+  const cst::Node* node = nullptr;
   // The type a variant or field belongs to, or the function a parameter
   // belongs to. -1 for the rest.
   int32_t parent = -1;
@@ -105,11 +105,11 @@ class Bindings {
   std::vector<Occurrence> occurrences_{};
   std::unordered_map<std::string, std::vector<uint32_t>> fields_by_name_{};
   std::vector<Span> unresolved_{};
-  std::unordered_map<uint32_t, const syntax::Node*> decl_types_{};
+  std::unordered_map<uint32_t, const cst::Node*> decl_types_{};
   std::vector<QualifiedRef> qualified_{};
 
  public:
-  static auto Build(const syntax::Module* root) -> std::unique_ptr<Bindings>;
+  static auto Build(const cst::Module* root) -> std::unique_ptr<Bindings>;
 
   auto GetDecls() const -> const std::vector<Decl>& {
     return decls_;
@@ -162,7 +162,7 @@ class Bindings {
   }
 
   // The declaration made for `node`, such as a FnDecl or a TypeDecl.
-  auto FindDeclOf(const syntax::Node* node) const -> const Decl* {
+  auto FindDeclOf(const cst::Node* node) const -> const Decl* {
     for (const auto& d : decls_) {
       if (d.node == node)
         return &d;
@@ -173,7 +173,7 @@ class Bindings {
   // The type a name was written with, or that could be told from where it
   // came from (a payload of a variant, a field), as the type node of the
   // tree. Null when it is not known.
-  auto GetDeclType(uint32_t decl) const -> const syntax::Node* {
+  auto GetDeclType(uint32_t decl) const -> const cst::Node* {
     const auto it = decl_types_.find(decl);
     return it == decl_types_.end() ? nullptr : it->second;
   }

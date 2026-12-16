@@ -1,4 +1,4 @@
-#include "backend/jit.h"
+#include "compiler/backend/jit.h"
 
 #include <llvm/ExecutionEngine/Orc/Core.h>
 #include <llvm/ExecutionEngine/Orc/ExecutionUtils.h>
@@ -8,7 +8,7 @@
 #include <llvm/Support/Error.h>
 #include <llvm/Support/TargetSelect.h>
 
-#include "backend/llvm_codegen.h"
+#include "compiler/backend/llvm_codegen.h"
 
 namespace kura {
 auto Jit::RunTests(const char* filter, const bool fail_fast, uint64_t* failed, std::string* error) -> bool {

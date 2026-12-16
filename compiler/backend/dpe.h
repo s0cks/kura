@@ -1,7 +1,7 @@
 #ifndef KURA_DPE_H
 #define KURA_DPE_H
 
-#include "backend/pass.h"
+#include "compiler/backend/pass.h"
 
 namespace kura {
 DECLARE_SIMPLE_PASS_TYPE(DeadPaintElimination);

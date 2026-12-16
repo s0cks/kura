@@ -7,8 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "dom/node.h"
-#include "frontend/expr.h"
+#include "compiler/dom/node.h"
+#include "compiler/frontend/expr/expr.h"
 
 namespace kura {
 class Function;

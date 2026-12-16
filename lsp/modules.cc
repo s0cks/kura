@@ -53,7 +53,7 @@ auto ModuleResolver::Load(const fs::path& path) -> Document* {
   return entry.doc.get();
 }
 
-auto ModuleResolver::LoadUse(const Document& from, const syntax::UseDecl& use_decl) -> Document* {
+auto ModuleResolver::LoadUse(const Document& from, const cst::UseDecl& use_decl) -> Document* {
   if (!use_decl.has_header)
     return nullptr;
   return Load(ResolvePath(from, use_decl.header));
@@ -99,7 +99,7 @@ auto ResolveQualified(ModuleResolver& modules, Document& from, const QualifiedRe
   if (!bindings)
     return std::nullopt;
 
-  const auto* use = bindings->GetDecl(ref.alias).node ? bindings->GetDecl(ref.alias).node->As<syntax::UseDecl>() : nullptr;
+  const auto* use = bindings->GetDecl(ref.alias).node ? bindings->GetDecl(ref.alias).node->As<cst::UseDecl>() : nullptr;
   if (!use)
     return std::nullopt;
 

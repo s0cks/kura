@@ -257,7 +257,7 @@ void Server::HandleDocumentLink(const Request& req) {
 
   json_t* result = json_array();
   for (const auto* item : doc->GetRoot()->items) {
-    const auto* use = item->As<syntax::UseDecl>();
+    const auto* use = item->As<cst::UseDecl>();
     if (!use || !use->has_header)
       continue;
 

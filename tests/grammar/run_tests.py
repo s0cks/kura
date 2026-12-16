@@ -2,11 +2,11 @@
 """
 Syntax tests for Kura's hand-written parser.
 Every file in valid/ must parse with no diagnostics at all, and every file in invalid/ must be rejected.
-Usage: python3 run_tests.py path/to/kura-syntax-dump
+Usage: python3 run_tests.py path/to/kura-cst-dump
 
-kura-syntax-dump is built by CMake (target `kura-syntax-dump`, from tests/syntax) and needs nothing but
+kura-cst-dump is built by CMake (target `kura-cst-dump`, from tests/syntax) and needs nothing but
 the C++ standard library; there is no parser generator or Java involved any more. The unit tests in
-tests/syntax (`kura-syntax-tests`, run by ctest) go much deeper: error recovery, spans, fuzzing. This
+tests/syntax (`kura-cst-tests`, run by ctest) go much deeper: error recovery, spans, fuzzing. This
 script is the quick end-to-end check over the sample programs.
 """
 

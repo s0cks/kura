@@ -1,15 +1,15 @@
-#include "dom/builder.h"
+#include "compiler/dom/builder.h"
 
 #include <algorithm>
 
-#include "backend/swizzle.h"
-#include "color.h"
-#include "frontend/expr.h"
-#include "function.h"
+#include "compiler/backend/swizzle.h"
+#include "compiler/frontend/expr/expr.h"
 #include "heap/color_model.h"
 #include "heap/color_storage.h"
-#include "local_scope.h"
-#include "object.h"
+#include "runtime/color.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
+#include "runtime/object.h"
 
 namespace kura::dom {
 namespace {
@@ -688,7 +688,8 @@ void Builder::ApplyInheritedRules(Node* node, expr::NodeExpr* expr) {
 
       const auto folded = Fold(entry->value);
       if (!folded) {
-        Error(where + " '" + entry->property + "': the value of a `set` rule has to be a compile-time constant, found " +
+        Error(where + " '" + entry->property +
+              "': the value of a `set` rule has to be a compile-time constant, found " +
               std::string{entry->value->GetName()});
         continue;
       }

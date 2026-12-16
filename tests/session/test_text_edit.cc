@@ -2,7 +2,7 @@
 // selection, and it is UTF-8 that never gets cut in the middle of a letter.
 #include <gtest/gtest.h>
 
-#include "backend/text_edit.h"
+
 
 namespace {
 using kura::rt::TextEdit;

@@ -1,10 +1,9 @@
-#include "backend/effect_visitor.h"
+#include "compiler/backend/effect_visitor.h"
 
-#include "backend/flow_graph.h"
-#include "backend/ir.h"
-#include "backend/value_visitor.h"
-#include "function.h"
-#include "local_scope.h"
+#include "compiler/backend/c_compile.h"
+#include "compiler/backend/value_visitor.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
 
 namespace {
 static inline auto LookupBuiltinCastTarget(std::string_view name, kura::TypeId* out_type) {

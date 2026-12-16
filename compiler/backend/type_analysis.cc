@@ -1,4 +1,4 @@
-#include "backend/type_analysis.h"
+#include "compiler/backend/type_analysis.h"
 
 #include <algorithm>
 #include <functional>
@@ -7,19 +7,17 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "backend/compile_type.h"
-#include "backend/ir.h"
-#include "backend/swizzle.h"
-#include "c_type.h"
-#include "frontend/builtins.h"
-#include "frontend/expr.h"
-#include "frontend/type_expr.h"
-#include "function.h"
+#include "compiler/backend/swizzle.h"
+#include "compiler/frontend/expr/builtins.h"
+#include "compiler/frontend/expr/expr.h"
+#include "compiler/frontend/expr/type_expr.h"
 #include "heap/color_model.h"
-#include "local_scope.h"
-#include "module.h"
-#include "object.h"
-#include "property.h"
+#include "runtime/c_type.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
+#include "runtime/module.h"
+#include "runtime/object.h"
+#include "runtime/property.h"
 
 namespace kura {
 static inline auto CompileTypeToTypeId(CompileType* rhs) -> TypeId {

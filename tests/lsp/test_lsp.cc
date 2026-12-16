@@ -27,7 +27,7 @@ auto Apply(const Document& doc, const CodeAction& action) -> std::string {
 auto Fix(const std::string& text, const Range& range, const bool index = true) -> std::vector<std::string> {
   Document doc("file:///test.kui", text);
   if (index)
-    doc.SetSyntaxTree(syntax::ParseText("test.kui", text), doc.GetVersion());
+    doc.SetSyntaxTree(cst::ParseText("test.kui", text), doc.GetVersion());
 
   std::vector<std::string> results{};
   for (const auto& action : GetCodeActions(doc, range))
@@ -127,7 +127,7 @@ TEST(CodeActionTest, NothingWhenTheTreeIsOlderThanTheText) {
   DocumentStore store;
   store.Update("u", "fn a => 1");
   auto* doc = store.Get("u");
-  doc->SetSyntaxTree(syntax::ParseText("u", doc->GetContents()), doc->GetVersion());
+  doc->SetSyntaxTree(cst::ParseText("u", doc->GetContents()), doc->GetVersion());
   EXPECT_EQ(GetCodeActions(*doc, kWholeFile).size(), 1u);
 
   store.Update("u", "fn a => 12");

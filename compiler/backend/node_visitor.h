@@ -1,8 +1,8 @@
 #ifndef KURA_NODE_VISITOR_H
 #define KURA_NODE_VISITOR_H
 
-#include "frontend/expr.h"
-#include "value_visitor.h"
+#include "compiler/backend/value_visitor.h"
+#include "compiler/frontend/expr/expr.h"
 
 namespace kura {
 class NodeVisitor : public ValueVisitor {

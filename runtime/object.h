@@ -1,9 +1,9 @@
 #ifndef KURA_OBJECT_H
 #define KURA_OBJECT_H
 
-#include "common.h"
-#include "geometry.h"
-#include "type.h"
+#include "runtime/common.h"
+#include "runtime/geometry.h"
+#include "runtime/type.h"
 
 namespace kura {
 class Object;

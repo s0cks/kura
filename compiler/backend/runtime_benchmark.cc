@@ -10,9 +10,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/runtime_abi.h"
-#include "benchmark.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/runtime_input.h"
 #include "heap/objects.h"
+#include "runtime/benchmark.h"
+#include "runtime/view.h"
 
 using kura::heap::RecordObj;
 

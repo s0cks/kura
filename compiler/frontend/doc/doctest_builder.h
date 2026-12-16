@@ -1,7 +1,7 @@
 #ifndef KURA_DOCTEST_BUILDER_H
 #define KURA_DOCTEST_BUILDER_H
 
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 
 namespace kura {
 struct SynthesizedDocTests {
@@ -11,7 +11,7 @@ struct SynthesizedDocTests {
   uint32_t fail_cases = 0;
 };
 
-[[nodiscard]] auto BuildSynthesizedDocTests(const syntax::SyntaxTree& tree, std::string_view filter = {})
+[[nodiscard]] auto BuildSynthesizedDocTests(const cst::SyntaxTree& tree, std::string_view filter = {})
     -> SynthesizedDocTests;
 }  // namespace kura
 

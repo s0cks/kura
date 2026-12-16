@@ -1,10 +1,8 @@
-#include "backend/ir_printer.h"
+#include "compiler/backend/ir_printer.h"
 
-#include "backend/compile_type.h"
-#include "backend/ir.h"
-#include "common.h"
-#include "function.h"
-#include "local_scope.h"
+#include "runtime/common.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
 
 namespace kura {
 void IRPrinter::PrintInstruction(Instruction* instr) {

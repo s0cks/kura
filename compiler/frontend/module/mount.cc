@@ -6,11 +6,11 @@
 #include <optional>
 
 namespace kura::module {
-using syntax::Diagnostic;
-using syntax::DiagnosticCode;
-using syntax::DiagnosticCodes;
-using syntax::Node;
-using syntax::Severity;
+using cst::Diagnostic;
+using cst::DiagnosticCode;
+using cst::DiagnosticCodes;
+using cst::Node;
+using cst::Severity;
 
 namespace {
 // Reports a problem with `where`, which `mount` needs to be different. The
@@ -33,9 +33,9 @@ void Fail(Module& module, const DiagnosticCode code, const Span where, std::stri
 // What a function body evaluates to: through a block's last expression, and parentheses.
 auto Tail(Node* body) -> Node* {
   while (body) {
-    if (auto* block = body->As<syntax::Block>()) {
+    if (auto* block = body->As<cst::Block>()) {
       body = block->result;
-    } else if (auto* paren = body->As<syntax::Paren>()) {
+    } else if (auto* paren = body->As<cst::Paren>()) {
       body = paren->inner;
     } else {
       break;
@@ -45,37 +45,37 @@ auto Tail(Node* body) -> Node* {
 }
 
 auto TypeName(const Node* type) -> std::string {
-  const auto* named = type ? type->As<syntax::NamedType>() : nullptr;
+  const auto* named = type ? type->As<cst::NamedType>() : nullptr;
   return named ? named->name.GetValue() : std::string{};
 }
 
 auto ParamName(const Node* param) -> std::string {
-  const auto* p = param ? param->As<syntax::Param>() : nullptr;
+  const auto* p = param ? param->As<cst::Param>() : nullptr;
   return p ? p->name.GetValue() : std::string{};
 }
 
 auto ParamTypeName(const Node* param) -> std::string {
-  const auto* p = param ? param->As<syntax::Param>() : nullptr;
+  const auto* p = param ? param->As<cst::Param>() : nullptr;
   return p ? TypeName(p->type) : std::string{};
 }
 
 struct Parts {
-  syntax::TypeDecl* state = nullptr;
-  syntax::TypeDecl* message = nullptr;
-  syntax::FnDecl* init = nullptr;
-  syntax::FnDecl* update = nullptr;
-  syntax::FnDecl* view = nullptr;
+  cst::TypeDecl* state = nullptr;
+  cst::TypeDecl* message = nullptr;
+  cst::FnDecl* init = nullptr;
+  cst::FnDecl* update = nullptr;
+  cst::FnDecl* view = nullptr;
 };
 
-auto FindParts(syntax::Module* root) -> Parts {
+auto FindParts(cst::Module* root) -> Parts {
   Parts parts{};
   for (auto* item : root->items) {
-    if (auto* type = item->As<syntax::TypeDecl>()) {
+    if (auto* type = item->As<cst::TypeDecl>()) {
       if (type->name.text == "State")
         parts.state = type;
       else if (type->name.text == "Message")
         parts.message = type;
-    } else if (auto* fn = item->As<syntax::FnDecl>()) {
+    } else if (auto* fn = item->As<cst::FnDecl>()) {
       if (fn->name.text == "init")
         parts.init = fn;
       else if (fn->name.text == "update")
@@ -147,7 +147,7 @@ auto CheckTarget(Module& parent, const MountPlan& plan, Module& target) -> bool 
   for (size_t i = 0; i < problems.size(); i++)
     list += (i ? ", " : "") + problems[i];
 
-  Fail(parent, syntax::DiagnosticCodes::kMountMissingMember, span,
+  Fail(parent, cst::DiagnosticCodes::kMountMissingMember, span,
        std::format("`{}` can't be mounted: {} is missing or private in {}", plan.alias, list,
                    target.GetPath().filename().string()),
        "this module doesn't follow the public mount contract",
@@ -160,7 +160,7 @@ struct SiteFinder {
   std::string alias;
   std::vector<MountPlan::ViewSite>& sites;
   Module& module;
-  const syntax::FnDecl* current = nullptr;
+  const cst::FnDecl* current = nullptr;
   bool bad = false;
 
   void Walk(Node* node) {
@@ -168,10 +168,10 @@ struct SiteFinder {
       return;
 
     const auto* previous = current;
-    if (auto* fn = node->As<syntax::FnDecl>())
+    if (auto* fn = node->As<cst::FnDecl>())
       current = fn;
 
-    if (auto* element = node->As<syntax::UiElement>(); element && element->tag.GetValue() == alias) {
+    if (auto* element = node->As<cst::UiElement>(); element && element->tag.GetValue() == alias) {
       std::string state_param{};
       if (current) {
         for (const auto* p : current->params) {
@@ -212,9 +212,9 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
   std::vector<MountPlan> plans{};
   auto* root = module.GetRoot();
 
-  std::vector<syntax::MountDecl*> mounts{};
+  std::vector<cst::MountDecl*> mounts{};
   for (auto* item : root->items) {
-    if (auto* mount = item->As<syntax::MountDecl>())
+    if (auto* mount = item->As<cst::MountDecl>())
       mounts.push_back(mount);
   }
   if (mounts.empty())
@@ -277,7 +277,7 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
         std::format("add it yourself, or leave `mount {}` out and write the composition by hand", plan.alias);
 
     // State: a record that doesn't have the field.
-    if (!parts.state || !parts.state->type || !parts.state->type->Is<syntax::RecordType>()) {
+    if (!parts.state || !parts.state->type || !parts.state->type->Is<cst::RecordType>()) {
       cannot(parts.state ? parts.state->span : mount_span,
              std::format("`mount {}` needs `State` to be a record, to add the field `{}: {}.State` to", plan.alias,
                          plan.alias, plan.alias),
@@ -285,9 +285,9 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
              parts.state ? "write `type State = { ... }` as a record" : "add `type State = { ... }`");
     } else {
       plan.state = parts.state;
-      plan.state_record = parts.state->type->As<syntax::RecordType>();
+      plan.state_record = parts.state->type->As<cst::RecordType>();
       for (const auto* f : plan.state_record->fields) {
-        const auto* field = f->As<syntax::Field>();
+        const auto* field = f->As<cst::Field>();
         if (field && field->name.GetValue() == plan.alias) {
           cannot(field->span, std::format("`State` already has a field called `{}`", plan.alias), "the name is taken",
                  std::format("rename that field, or mount `{}` under another name with `use ... as`", plan.alias));
@@ -298,8 +298,8 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
 
     // Message: a union or one variant, which can be given one more member.
     if (!parts.message || !parts.message->type ||
-        !(parts.message->type->Is<syntax::UnionType>() || parts.message->type->Is<syntax::VariantType>() ||
-          parts.message->type->Is<syntax::NamedType>())) {
+        !(parts.message->type->Is<cst::UnionType>() || parts.message->type->Is<cst::VariantType>() ||
+          parts.message->type->Is<cst::NamedType>())) {
       cannot(parts.message ? parts.message->span : mount_span,
              std::format("`mount {}` needs `Message` to be a union of variants, to add `{}.Message` to", plan.alias,
                          plan.alias),
@@ -308,10 +308,10 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
     } else {
       plan.message = parts.message;
       const auto contains = [&](const Node* member) {
-        const auto* q = member->As<syntax::QualifiedType>();
+        const auto* q = member->As<cst::QualifiedType>();
         return q && q->qualifier.GetValue() == plan.alias && q->member.GetValue() == "Message";
       };
-      const auto* onion = parts.message->type->As<syntax::UnionType>();
+      const auto* onion = parts.message->type->As<cst::UnionType>();
       const bool has =
           onion ? std::any_of(onion->members.begin(), onion->members.end(), contains) : contains(parts.message->type);
       if (has) {
@@ -326,11 +326,11 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
              std::format("`mount {}` needs `fn init(): State` to add `{}: {}.init()` to", plan.alias, plan.alias,
                          plan.alias),
              "this file has no usable `init`", "add `fn init(): State => { ... }`");
-    } else if (auto* record = Tail(parts.init->body) ? Tail(parts.init->body)->As<syntax::RecordLit>() : nullptr) {
+    } else if (auto* record = Tail(parts.init->body) ? Tail(parts.init->body)->As<cst::RecordLit>() : nullptr) {
       plan.init_record = record;
       for (const auto* e : record->entries) {
-        const auto* entry = e->As<syntax::Arg>();
-        if (entry && (entry->form == syntax::Arg::kNamed || entry->form == syntax::Arg::kPun) &&
+        const auto* entry = e->As<cst::Arg>();
+        if (entry && (entry->form == cst::Arg::kNamed || entry->form == cst::Arg::kPun) &&
             entry->name.GetValue() == plan.alias) {
           cannot(entry->span, std::format("`init` already sets `{}`", plan.alias), "the mount sets it",
                  std::format("remove `{}: ...` from `init`: the mount adds `{}: {}.init()`", plan.alias, plan.alias,
@@ -355,8 +355,8 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
     } else {
       plan.update_msg = ParamName(parts.update->params[0]);
       plan.update_state = ParamName(parts.update->params[1]);
-      auto* match = Tail(parts.update->body) ? Tail(parts.update->body)->As<syntax::MatchExpr>() : nullptr;
-      const auto* scrutinee = match && match->scrutinee ? match->scrutinee->As<syntax::VarRef>() : nullptr;
+      auto* match = Tail(parts.update->body) ? Tail(parts.update->body)->As<cst::MatchExpr>() : nullptr;
+      const auto* scrutinee = match && match->scrutinee ? match->scrutinee->As<cst::VarRef>() : nullptr;
       if (!match || !scrutinee || scrutinee->name.GetValue() != plan.update_msg) {
         cannot(parts.update->body ? parts.update->body->span : parts.update->span,
                std::format("`update` isn't a `match {}`, so an arm for `{}.Message` can't be added to it",
@@ -365,8 +365,8 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
       } else {
         plan.update_match = match;
         for (const auto* a : match->arms) {
-          const auto* arm = a->As<syntax::MatchArm>();
-          const auto* type = arm && arm->pattern ? arm->pattern->As<syntax::TypePattern>() : nullptr;
+          const auto* arm = a->As<cst::MatchArm>();
+          const auto* type = arm && arm->pattern ? arm->pattern->As<cst::TypePattern>() : nullptr;
           if (type && type->qualifier.GetValue() == plan.alias) {
             cannot(arm->span, std::format("`update` already has an arm for `{}.Message`", plan.alias),
                    "the mount adds this arm",
@@ -402,8 +402,8 @@ auto PlanMounts(Module& module) -> std::vector<MountPlan> {
 }
 
 namespace {
-auto Name(const std::string& text, const Span span) -> syntax::Name {
-  syntax::Name name{};
+auto Name(const std::string& text, const Span span) -> cst::Name {
+  cst::Name name{};
   name.span = span;
   name.text = text;
   name.missing = false;
@@ -411,27 +411,27 @@ auto Name(const std::string& text, const Span span) -> syntax::Name {
 }
 
 auto Ref(const std::string& name, const Span span) -> Node* {
-  auto* ref = syntax::VarRef::New(span);
+  auto* ref = cst::VarRef::New(span);
   ref->name = Name(name, span);
   return ref;
 }
 
 auto MemberOf(Node* object, const std::string& member, const Span span) -> Node* {
-  auto* m = syntax::Member::New(span);
+  auto* m = cst::Member::New(span);
   m->object = object;
   m->member = Name(member, span);
   return m;
 }
 
 auto CallOf(Node* callee, std::vector<Node*> args, const Span span) -> Node* {
-  auto* call = syntax::Call::New(span);
+  auto* call = cst::Call::New(span);
   call->callee = callee;
   call->args = std::move(args);
   return call;
 }
 
 auto QualifiedOf(const std::string& alias, const std::string& member, const Span span) -> Node* {
-  auto* type = syntax::QualifiedType::New(span);
+  auto* type = cst::QualifiedType::New(span);
   type->qualifier = Name(alias, span);
   type->member = Name(member, span);
   return type;
@@ -449,44 +449,44 @@ void ApplyMounts(Module& module, const std::vector<MountPlan>& plans) {
     const auto& alias = plan.alias;
 
     // type State = { ..., inv: inv.State }
-    auto* field = syntax::Field::New(at);
+    auto* field = cst::Field::New(at);
     field->name = Name(alias, at);
     field->type = QualifiedOf(alias, "State", at);
     plan.state_record->fields.push_back(field);
 
     // type Message = ... | inv.Message
     auto* message_type = QualifiedOf(alias, "Message", at);
-    if (auto* onion = plan.message->type->As<syntax::UnionType>()) {
+    if (auto* onion = plan.message->type->As<cst::UnionType>()) {
       onion->members.push_back(message_type);
     } else {
-      auto* made = syntax::UnionType::New(plan.message->type->span);
+      auto* made = cst::UnionType::New(plan.message->type->span);
       made->members = {plan.message->type, message_type};
       plan.message->type = made;
     }
 
     // fn init(): State => { ..., inv: inv.init() }
-    auto* init_entry = syntax::Arg::New(at);
-    init_entry->form = syntax::Arg::kNamed;
+    auto* init_entry = cst::Arg::New(at);
+    init_entry->form = cst::Arg::kNamed;
     init_entry->name = Name(alias, at);
     init_entry->value = CallOf(MemberOf(Ref(alias, at), "init", at), {}, at);
     plan.init_record->entries.push_back(init_entry);
 
     // inv.Message => { state | inv: inv.update(msg, state.inv) }
-    auto* pattern = syntax::TypePattern::New(at);
+    auto* pattern = cst::TypePattern::New(at);
     pattern->qualifier = Name(alias, at);
     pattern->member = Name("Message", at);
 
-    auto* entry = syntax::UpdateEntry::New(at);
+    auto* entry = cst::UpdateEntry::New(at);
     entry->path = {Name(alias, at)};
-    entry->op = syntax::UpdateEntry::kSet;
+    entry->op = cst::UpdateEntry::kSet;
     entry->op_span = at;
     entry->value = CallOf(MemberOf(Ref(alias, at), "update", at),
                           {Ref(plan.update_msg, at), MemberOf(Ref(plan.update_state, at), alias, at)}, at);
-    auto* update = syntax::RecordUpdate::New(at);
+    auto* update = cst::RecordUpdate::New(at);
     update->base = Ref(plan.update_state, at);
     update->entries = {entry};
 
-    auto* arm = syntax::MatchArm::New(at);
+    auto* arm = cst::MatchArm::New(at);
     arm->pattern = pattern;
     arm->body = update;
     // First, so an arm that catches everything further down can't hide it.

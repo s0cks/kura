@@ -16,7 +16,7 @@ Document::Document(const URI uri, std::string contents) :
 void Document::Update(std::string content) {
   contents_ = std::move(content);
   version_++;
-  source_ = std::make_shared<const syntax::SourceFile>(std::string(uri_), contents_);
+  source_ = std::make_shared<const cst::SourceFile>(std::string(uri_), contents_);
 }
 
 auto Document::ToOffset(const Position& rhs) const -> uint32_t {
@@ -63,7 +63,7 @@ auto Document::EnsureTree() -> bool {
   if (IsTreeCurrent())
     return true;
 
-  SetSyntaxTree(syntax::ParseText(uri_, contents_), version_);
+  SetSyntaxTree(cst::ParseText(uri_, contents_), version_);
   return tree_ != nullptr;
 }
 
@@ -76,7 +76,7 @@ auto Document::GetBindings() -> const Bindings* {
   return bindings_.get();
 }
 
-auto ToLspPosition(const syntax::SourceFile& source, const uint32_t offset) -> Position {
+auto ToLspPosition(const cst::SourceFile& source, const uint32_t offset) -> Position {
   const auto pos = source.GetPosition(offset);
   return Position{
       static_cast<int>(pos.line),
@@ -89,8 +89,8 @@ void Document::GetSymbols(std::vector<Symbol>& rhs) const {
   if (!root)
     return;
 
-  root->ForEachChild([this, &rhs](const syntax::Node* node) {
-    if (auto* fn = node->As<syntax::FnDecl>()) {
+  root->ForEachChild([this, &rhs](const cst::Node* node) {
+    if (auto* fn = node->As<cst::FnDecl>()) {
       const auto start_pos = tree_->GetSource().GetPosition(fn->span.begin);
       const auto end_pos = tree_->GetSource().GetPosition(fn->span.end);
       Range range{

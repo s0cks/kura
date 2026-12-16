@@ -8,12 +8,12 @@
 #include <string_view>
 #include <vector>
 
+#include "compiler/backend/test_suite_state.h"
+#include "compiler/frontend/source.h"
+#include "compiler/frontend/span.h"
 #include "djot.h"
-#include "frontend/span.h"
-#include "frontend/syntax/source.h"
 #include "renderer/renderer_abi.h"
 #include "runtime/test_suite.h"
-#include "test_suite_state.h"
 
 namespace kura::rt {
 using kura::TestFlags;
@@ -328,7 +328,7 @@ void* kura_rt_record_clone(void* src_ptr);
 int64_t kura_rt_string_to_int(void* ptr);
 double kura_rt_string_to_float(void* ptr);
 
-void kura_rt_set_source(const kura::syntax::SourceFile* source);
+void kura_rt_set_source(const kura::cst::SourceFile* source);
 
 // ── rendering ──────────────────────────────────────────────────────────────
 // The draw calls compiled code makes. They forward to the renderer the host gave this thread (see

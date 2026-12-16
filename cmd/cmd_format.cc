@@ -16,11 +16,11 @@ static inline auto Slurp(const std::string& filename) -> std::optional<std::stri
   return {std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())};
 }
 
-static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::unique_ptr<kura::syntax::SyntaxTree> {
+static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::unique_ptr<kura::cst::SyntaxTree> {
   const auto contents = Slurp(filename);
   if (!contents)
     return nullptr;
-  return kura::syntax::ParseText(filename, *contents);
+  return kura::cst::ParseText(filename, *contents);
 }
 }  // namespace
 

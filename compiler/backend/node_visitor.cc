@@ -1,10 +1,8 @@
-#include "node_visitor.h"
+#include "compiler/backend/node_visitor.h"
 
-#include "backend/dom_lowering.h"
-#include "backend/flow_graph_builder.h"
-#include "backend/ir.h"
-#include "dom/builder.h"
-#include "frontend/expr.h"
+#include "compiler/backend/dom_lowering.h"
+#include "compiler/dom/builder.h"
+#include "compiler/frontend/expr/expr.h"
 
 namespace kura {
 auto NodeVisitor::Render(expr::Expr* expr) -> VisitResult {

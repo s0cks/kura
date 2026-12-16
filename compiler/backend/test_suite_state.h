@@ -9,7 +9,7 @@
 
 #include "compiler/frontend/span.h"
 #include "djot.h"
-#include "test_suite.h"
+#include "runtime/test_suite.h"
 
 namespace kura {
 struct TestResult {

@@ -1,7 +1,7 @@
 #ifndef KURA_FORMATTER_H
 #define KURA_FORMATTER_H
 
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 #include "formatter/config.h"
 #include "formatter/document.h"
 
@@ -45,7 +45,7 @@ class Formatter {
   }
 
  public:
-  static void Format(std::ostream& stream, const syntax::SyntaxTree& rhs, const Config config = {});
+  static void Format(std::ostream& stream, const cst::SyntaxTree& rhs, const Config config = {});
 };
 }  // namespace kura::fmt
 

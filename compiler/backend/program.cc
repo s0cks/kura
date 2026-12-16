@@ -1,17 +1,16 @@
-#include "backend/program.h"
+#include "compiler/backend/program.h"
 
 #include <cstring>
 #include <fstream>
 #include <mutex>
 #include <sstream>
 
-#include "backend/compile_type.h"
-#include "backend/flow_graph_builder.h"
-#include "backend/flow_graph_compiler.h"
-#include "frontend/expr_builder.h"
-#include "frontend/module/module.h"
+#include "compiler/backend/flow_graph_builder.h"
+#include "compiler/backend/flow_graph_compiler.h"
+#include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/module/module.h"
 #include "runtime/local_scope.h"
-#include "type.h"
+#include "runtime/type.h"
 
 namespace kura {
 namespace {

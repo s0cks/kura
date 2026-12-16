@@ -1,7 +1,7 @@
 #ifndef KURA_BACKEND_VALUE_VISITOR_H
 #define KURA_BACKEND_VALUE_VISITOR_H
 
-#include "backend/effect_visitor.h"
+#include "compiler/backend/effect_visitor.h"
 
 namespace kura {
 class ValueVisitor : public EffectVisitor {

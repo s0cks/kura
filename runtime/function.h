@@ -4,10 +4,10 @@
 #include <string>
 #include <vector>
 
-#include "c_type.h"
 #include "common.h"
-#include "frontend/type_expr.h"
-#include "object.h"
+#include "compiler/frontend/expr/type_expr.h"
+#include "runtime/c_type.h"
+#include "runtime/object.h"
 
 namespace kura {
 class GraphEntryInstr;
@@ -16,10 +16,12 @@ namespace expr {
 class Expr;
 class SeqExpr;
 class ExprBuilder;
+class TestBuilder;
 }  // namespace expr
 
 class Function {
   friend class expr::ExprBuilder;
+  friend class expr::TestBuilder;
   DEFINE_NON_COPYABLE_TYPE(Function);
 
  public:

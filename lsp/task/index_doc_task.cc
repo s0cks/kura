@@ -11,7 +11,7 @@
 namespace kura::lsp {
 void IndexDocumentTask::DoWork(IndexDocumentTask* ctx) {
   log::info(std::format("indexing {}", ctx->name));
-  ctx->tree = syntax::ParseText(ctx->name, ctx->text);
+  ctx->tree = cst::ParseText(ctx->name, ctx->text);
 
   // The tree that was just parsed belongs to `text`, so positions come from a
   // source file made of that text, not from whatever the document holds by the

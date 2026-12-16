@@ -10,10 +10,9 @@ macro(add_kuratest name sources)
     DISCOVERY_MODE PRE_TEST)
 endmacro()
 
+add_subdirectory(diagnostic)
 
 add_library(kura-compiler STATIC)
-add_subdirectory(frontend/syntax)
-add_subdirectory(frontend/module)
 add_subdirectory(frontend)
 add_subdirectory(backend)
 add_subdirectory(dom)
@@ -26,9 +25,7 @@ target_link_libraries(kura-compiler
   PUBLIC kurart
          PNG::PNG
          JPEG::JPEG
-         kura-syntax
          kura-tracing
-         kura-module
          djot)
 
 #TODO(@s0cks): this is pretty stupid

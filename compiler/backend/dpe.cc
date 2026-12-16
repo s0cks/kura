@@ -1,7 +1,5 @@
 #include "compiler/backend/dpe.h"
 
-#include "backend/dce.h"
-#include "backend/pass.h"
 #include "compiler/backend/flow_graph.h"
 #include "compiler/backend/gir.h"
 #include "compiler/backend/ir.h"

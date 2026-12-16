@@ -1,6 +1,6 @@
-// kura-syntax-dump: parse a Kura source file and show what the parser made of it.
+// kura-cst-dump: parse a Kura source file and show what the parser made of it.
 //
-//   kura-syntax-dump [--tokens] [--ast] [--spans] [--color] FILE...
+//   kura-cst-dump [--tokens] [--ast] [--spans] [--color] FILE...
 //
 // Diagnostics are always printed (to stderr). The exit status is 1 when any
 // file has errors, so the grammar test script can use it as a pass/fail check.
@@ -13,7 +13,7 @@
 #include "frontend/syntax/parser.h"
 
 int main(int argc, char** argv) {
-  using namespace kura::syntax;
+  using namespace kura::cst;
   bool tokens = false;
   bool ast = false;
   bool spans = false;
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     }
   }
   if (files == 0) {
-    std::cerr << "usage: kura-syntax-dump [--tokens] [--ast] [--spans] [--color] FILE...\n";
+    std::cerr << "usage: kura-cst-dump [--tokens] [--ast] [--spans] [--color] FILE...\n";
     return 2;
   }
   return status;

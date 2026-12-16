@@ -3,7 +3,7 @@
 
 #include <ostream>
 
-#include "common.h"
+#include "runtime/common.h"
 
 namespace kura {
 class Printer {

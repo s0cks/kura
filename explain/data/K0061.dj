@@ -1,0 +1,13 @@
+---
+id: UnusedLocal
+code: K0061
+title: Unused Local
+severity: WARNING
+since: 0.1.0
+category: style
+deprecated: False
+tags: []
+description: "An unused local"
+---
+
+An unused local

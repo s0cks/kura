@@ -1,0 +1,561 @@
+(* ============================================================================
+   Kura -- master grammar (v1)
+
+   Tracks:   github.com/s0cks/kura, branch main
+   As of:    3b10808  "feat: allow loading commands from std/"  (2026-12-11)
+   Derived:  compiler/frontend/cst/GRAMMAR.md, token.h, and the parser.cc /
+             expr_builder.cc changes up to 3b10808: unit tests (186db30), `???`,
+             tuples (types, expressions, patterns, `...` in both), destructuring
+             in `let`, `match`, parameters and lambda parameters, and commands
+             (`cmd`, `co`, `uses`, `given`).
+
+   The hand-written parser is the source of truth. If this file and the parser
+   (or tests/syntax, tests/grammar) ever disagree, the parser wins -- fix this file.
+
+   Notation (ISO 14977 flavour, concatenation by juxtaposition)
+     =            definition              ;       end of rule
+     |            alternative             ( ... ) grouping
+     [ x ]        optional                { x }   zero or more   (one or more: x { x })
+     'tok'        a terminal / token      ? ... ? a character class or description
+     (* ... * )    comment
+   Rules the grammar cannot express are written as comments under the rule they
+   affect and collected in section 7 (Context rules).
+
+   There are NO statement terminators:  let a = 1 let b = 2  is two bindings.
+   ============================================================================ *)
+
+
+(* ============================================================================
+   1. LEXICAL
+   ============================================================================ *)
+
+(* Whitespace and comments separate tokens and mean nothing else. *)
+whitespace    = ? space, tab, CR or LF ? ;
+comment       = '//' { ? any character except LF ? } ;
+
+lower         = ? a-z ? ;
+upper         = ? A-Z ? ;
+digit         = ? 0-9 ? ;
+word-char     = lower | upper | digit | '_' ;
+ghostMod      = 'ghost' | '~' ;
+
+(* The lexer takes the longest match; on a tie, keywords/literals beat `name`. *)
+
+(* kebab-case: `a-b` is ONE name. `_` alone is the wildcard; `_x` is a name. *)
+name          = ( lower | '_' ) { word-char } { '-' segment } ;
+segment       = word-char { word-char } ;
+                (* a segment needs at least one non-digit: `x-1` is `x` minus `1`
+                   (diagnostic: "did you mean `x - 1`?"), but `pos-2d` is one name *)
+
+Name          = upper { word-char } ;                   (* types and variants; no hyphens *)
+raw-name      = '`' raw-char { raw-char } '`' ;         (* C names that clash with keywords *)
+raw-char      = ? any character except '`', CR, LF ? ;
+
+directive-tok = '@' lower { lower | digit } { '-' ( lower | digit ) { lower | digit } } ;
+
+number        = digit { digit } [ '.' digit { digit } ] ;   (* `0..10` is `0` `..` `10` *)
+px-lit        = number 'px' ;
+pct-lit       = number '%' ;
+fr-lit        = number 'fr' ;                           (* the unit suffix always wins *)
+unit          = px-lit | pct-lit | fr-lit ;
+
+color         = 'black' | 'white' | 'red' | 'green' | 'blue' | 'yellow'
+              | 'cyan' | 'magenta' | 'gray' | 'orange' | 'purple' | 'transparent' ;
+
+string        = '"' { text | escape | interpolation } '"' ;      (* one line only *)
+text          = ? any character except '"', '\', '{', CR, LF ? ; (* a lone '}' is plain text *)
+escape        = '\' ( 'n' | 't' | '"' | '\' | '{' | '}' ) ;      (* `\{` `\}` are literal braces *)
+interpolation = '{' { interp-char | string | interpolation } '}' ;
+interp-char   = ? any character except '{', '}', '"', CR, LF ? ;
+                (* the text between the braces is parsed as exactly ONE expression, on
+                   its own; tokens keep their file offsets. `{}`, `{ a b }` and `{a:.2}`
+                   (format specifiers) are errors *)
+
+(* Reserved words. `test` and `assert` are new in 186db30: `fn test()` is no
+   longer legal (they remain usable as a member name: `x.test`). *)
+keyword       = 'let' | 'fn' | 'type' | 'concept' | 'law' | 'distinct'
+              | 'if' | 'else' | 'match' | 'for' | 'in' | 'fold'
+              | 'use' | 'mount' | 'as' | 'extern' | 'when' | 'is' | 'static-assert'
+              | 'true' | 'false' | 'None'
+              | 'test' | 'assert' | 'benchmark'
+              | 'requires' | 'ensures' | 'static-requires' | 'static-ensures' | 'implies'
+              | 'cmd' | 'co' | 'uses' | 'given' ;
+
+(* `set` is a keyword only where a set rule can start (the name `set` followed by
+   another name); anywhere else it is an ordinary name: `fn set(...)`, `set(1)`. *)
+
+wildcard      = '_' ;
+
+(* Punctuation / operators, longest match. *)
+operator      = '|>' | '<|' | '||' | '&&' | '??' | '==' | '!=' | '<=' | '>=' | '<' | '>'
+              | '!' | '+' | '-' | '*' | '/' | '%' | '&' | '=>' | '=' | '...' | '..' | '..='
+              | '.' | '?.' | ',' | ':' | '?' | '#' | '|' | '(' | ')' | '{' | '}' | '[' | ']'
+              | '+=' | '-=' | '*=' | '/=' | '%=' | '???' ;
+
+(* '-' is BIN_MINUS when whitespace is on BOTH sides (`a - b`), otherwise unary MINUS.
+   '>>' and '<<' are TWO tokens each ('>' '>' / '<' '<', nothing between them) so that
+   `Seq<Seq<Px>>` closes both lists; where an operator is expected the parser glues
+   them back into the composition operators. *)
+
+
+(* ============================================================================
+   2. DECLARATIONS
+   ============================================================================ *)
+
+source        = { item } ;
+                (* `use` lines come first, then `mount` lines, then everything else: a `use` after a `mount`,
+                   or a `mount` after any other declaration, is an error *)
+
+item          = { directive } ( typeDecl | conceptDecl | cmdDecl | fnDecl | testDecl | benchmarkDecl
+                              | externDecl | useDecl | mountDecl | binding )
+              | ghostItemBlock
+              | setRule                                 (* no directives on set rules *)
+              | staticAssert ;                          (* ...or on static-assert *)
+
+ghostItemBlock= ghostMod '{' { { directive } ( fnDecl | typeDecl | binding ) | staticAssert | ghostItemBlock } '}' ;
+                (* Top-level verification block: all inner `fn`, `type`, and `let` items
+                   are implicitly marked `ghost` and registered in the module's ghost scope. *)
+
+binding       = [ ghostMod ] 'let' ( name | Name | recordPattern | tuplePattern ) [ ':' type ] '=' expression
+              | name '=' expression ;                   (* redefinition; illegal on runtime vars inside ghost context *)
+
+typeDecl      = [ ghostMod ] 'type' Name [ '<' Name { ',' Name } '>' ] '=' [ 'distinct' ] type [ 'when' expression ] ;
+
+conceptDecl   = 'concept' Name [ '<' Name { ',' Name } '>' ] (
+                  '=' type
+
+                | [ ':' intersectionType ] '{' { field [ ',' ] | lawDecl [ ',' ] } '}'
+                ) ;
+                (* `concept Eq<T> = (T, T) => Bool`        single-function shorthand (`eq`)
+                   `concept Hashable<T> = Eq<T> & Hash<T>`  intersection alias
+                   `concept Ord<T>: Eq<T> { ... }`          multi-method concept with bounds *)
+
+lawDecl       = 'law' name '(' [ params ] ')' '=>' expression ;
+                (* Verified automatically during `kurac test` against every witness of the concept. *)
+
+
+fnDecl        = [ ghostMod ] [ 'co' ] 'fn' name [ '<' Name { ',' Name } '>' ] '(' [ params ] ')' [ ':' type ]
+                { contractClause }
+                '=>' ( { setRule } expression | '???' ) ;
+
+contractClause= ( 'requires' | 'ensures' | 'static-requires' | 'static-ensures' ) expression
+              | usesClause ;
+                (* Inside `ensures` and `static-ensures`, `_` is bound to the return value. *)
+
+usesClause    = 'uses' typeMember { ',' typeMember } ;  (* uses CounterCmd, coro.Timer, State<Model> *)
+                (* Lists the commands the function may use. `uses _` is accepted and linted. Clauses
+                   can be written in any order and mixed with requires/ensures. *)
+
+cmdDecl       = 'cmd' Name [ '<' Name { ',' Name } '>' ] ( '=' type | '{' { cmdOp [ ',' ] } '}' ) ;
+cmdOp         = name ':' type ;                         (* a function type, `co` for a suspendable one *)
+                (* `cmd Timer { sleep: co (Float) => None, now: () => Float }`
+                   An operation's name is global to the program: it is called by its bare name inside
+                   any function that has the command in `uses`, so two commands can't share one. *)
+
+externDecl    = 'extern' 'cmd' Name [ '<' Name { ',' Name } '>' ] ( '=' type | '{' { cmdOp [ ',' ] } '}' )
+              | 'extern' [ string ] [ 'co' ] 'fn' [ '<' Name { ',' Name } '>' ] cName '(' [ externParams ] ')' ':' type
+                { contractClause }
+                [ '=>' expression ] ;
+
+params        = param { ',' param } [ ',' ] ;
+                (* Monotonic parameter order: positional -> defaulted -> ghosted -> variadic (`...`).
+                   Non-ghost parameters cannot follow ghost parameters. *)
+
+param         = [ ghostMod ] ( name | tuplePattern | recordPattern ) ':' [ ghostMod ] type [ '=' expression ] ;
+                (* `~x: Int`, `ghost x: Int`, and `x: ~Int` all declare a ghost parameter.
+                   Redundant `ghost` / `~` on both sides is an error. *)
+                (* a parameter can be taken apart where it is declared; the type is still
+                   required, and is of the whole parameter:
+                       fn dist((x1, y1): (Float, Float), { x: x2, y: y2 }: Vec2): Float => ...
+                       fn first((head, ...tail): (Int, Int, Int)): Int => head
+                   the record pattern has no type name here (`Point { x }: Point` is an error);
+                   the names the pattern makes are what the body sees. extern functions take
+                   the same params. A witness parameter may take a default:
+                       fn pick-first<T>(a: T, b: T, { compare }: Ord<T> = UserByAge): T => ... *)
+
+useDecl       = 'use' string [ 'as' ( name | Name ) ] ;
+                (* an interpolated string cannot be the header. A header ending in `.h` is a C header (see
+                   c-interop); one ending in `.kui` is a module: the file is found relative to this one, or in the
+                   standard library when the path starts with `std/` (the folder named by $KURA_STD). The name
+                   is the `as` name, or the file's base name. *)
+
+mountDecl     = 'mount' ( name | Name ) ;
+                (* `mount inv` puts the module a `use` named `inv` into this program: the member `inv.Message`
+                   of `Message`, the field `inv: inv.State` of `State`, `inv: inv.init()` in the record `init`
+                   returns, the arm `inv.Message => ...` first in the `match msg` of `update`, and
+                   `inv.view(state.inv)` where `#inv` is. It is an error where the code is not already that shape;
+                   see kura explain K0052 *)
+
+setRule       = 'set' name '(' [ uiArgs ] ')' ;         (* set button(fill: black) *)
+                (* `set view(...)` styles the View, which is made by Kura and can't be written as `#view`; it can be
+                   written at the top level of a file or before the body of `view`, and nowhere else. The rules in
+                   force where a helper is called cascade into the helper's elements. *)
+
+staticAssert  = 'static-assert' '(' expression [ ',' string ] [ ',' ] ')' ;
+
+externParams  = params [ ',' '...' ] [ ',' ]
+              | '...' ;
+cName         = name | Name | raw-name ;
+
+directive     = directive-tok [ '(' [ uiArgs ] ')' ] ;  (* directive args are never puns *)
+
+
+(* ============================================================================
+   3. UNIT TESTS                                   (new in 186db30)
+   ============================================================================ *)
+
+testDecl      = 'test' string testBody ;
+                (* the name is a plain string: an interpolated name is an error.
+                   A missing name is E0035 "test is missing name". *)
+
+testBody      = '{' { assertStmt | binding | setRule | staticAssert | givenExpr | expression | ghostBlock | deferBlock } '}' ;
+                (* same shape as `block`, plus `assert`. An expression, if present, is
+                   last. `set` rules currently still parse here: the "disallow set
+                   rules in a test" check in the parser is a TODO. *)
+
+assertStmt    = assertion '(' expression [ ',' [ string ] ] ')' ;
+                (* assert(cond)    assert(cond, "message")    assert(cond,)
+                   - the message is a string, plain or with interpolation; any other
+                     expression parses but reports E0036 "malformed 'assert'"
+                   - no trailing comma after the message (unlike static-assert)
+                   - default message: "assertion failed"
+                   - only allowed directly in a test body: E0037 "'assert' outside
+                     'test' block" anywhere else; see section 7 *)
+
+(* Directives on a test (checked by ExprBuilder, which rejects any other name with
+   "unknown test directive @name"):
+       @fail-fast    abort this test on its first failing assert
+       @should-fail  the test passes only if it fails or panics
+       @should-fail("text")
+                     ... and what it failed with contains the text
+       @should-panic the test passes only if it panics (a failed assert is not one);
+                     takes the same optional text; not together with @should-fail
+       @skip         reported as SKIPPED, body not run
+   Example:
+       test "size" {
+         assert(size(0) == 1)
+         assert(size(6) == 2, "expected size(6) to equal 2")
+       }
+
+       @should-fail("assertion failed")
+       test "failure" { assert(1 == 0) }
+
+   Tests are only built into the module when compiled for `kurac test`; in every
+   other mode they are parsed and dropped. `kurac test <file> [--filter s] [--fail-fast]`. *)
+
+
+(* ============================================================================
+   4. TYPES
+   ============================================================================ *)
+
+type             = intersectionType { '|' intersectionType } ;
+intersectionType = typeMember { '&' typeMember } ;
+
+typeMember       = '&' typeMember                                (* second-class immutable borrow: &T *)
+                 | ( Name '(' type ')'                           (* variant with a payload *)
+                   | Name [ typeArgs ]                           (* named type, including Bind<T> *)
+
+                   | ( name | Name ) '.' cName [ typeArgs ]      (* from a `use`d header, or `c.int` *)
+                   | 'None'
+                   | '{' [ field { ',' field } [ ',' ] ] '}'     (* record type *)
+                   | parenType
+                   ) { '*' | '?' } ;
+                   (* `T*` is a raw C FFI pointer; `T*?` is a nullable pointer (`Optional<T*>`).
+                      `Bind<T>` is a two-way reactive lens into `State`.
+                      `&T` and `Bind<T>` are second-class: allowed in parameters and locals,
+                      but cannot be returned from functions or stored in records, tuples, or `Seq`s. *)
+
+parenType     = [ 'co' ] '(' [ type { ',' type } [ ',' ] ] ')' '=>' type   (* function type: (Int, Int) => Int, () => Int;
+                                                                              `co (Int) => Int` is a suspendable one *)
+              | '(' type ',' [ type { ',' type } [ ',' ] ] ')'       (* tuple type: (Int, String), (Int,) *)
+              | '(' type ')' ;                                       (* grouping: just that type *)
+                (* what follows the `)` decides: `=>` makes a function type; otherwise two or
+                   more types, or one with a trailing comma, make a tuple; a single type
+                   without a comma is only parenthesized. `()` on its own is an error (use
+                   `None`). Tuples nest: ((Int, Int), String). Union members can be tuples:
+                   Int | (Int, Int).
+                   In a function's RETURN type none of the above is a function type, anywhere
+                   outside another pair of parentheses (inside `<...>` and `{...}` too): the
+                   `=>` after the `)` is the function's own. To return a function type, wrap it:
+                       fn make(): ((Int) => Int) => (x) => x
+                       fn all(): Seq<((Int) => Int)> => []
+                   (this holds for extern return types as well) *)
+
+field            = [ ghostMod ] name [ '?' ] ':' [ ghostMod ] type ;
+                   (* `~inv: Int`, `ghost inv: Int`, and `inv: ~Int` declare a zero-size ghost field
+                      that is stripped from runtime struct layouts. *)
+typeArgs      = '<' type { ',' type } '>' ;
+
+
+(* ============================================================================
+   5. EXPRESSIONS  (updates)
+   ============================================================================ *)
+
+(* Updated Precedence, loosest to tightest:
+     0  |>  <|                   pipes          (|> left, <| right; can't be mixed unparenthesized)
+     1  >>  <<                   composition    left
+     2  a..b  a..=b  a..  ..b  ..=b   ranges    none
+     3  ??                                      right
+     4  implies                                 right
+     5  ||                                      left
+     6  &&                                      left
+     7  x is pattern                            left
+     8  ==  !=                                  left
+     9  <  <=  >  >=                            left
+    10  +  BIN_MINUS                            left
+    11  *  /  %  &                              left
+    12  prefix  -  !
+    13  postfix  .m  ?.m  (args)  ?.(args)  [i]  ?.[i]   left                     *)
+
+
+expression    = operation { pipe } ;                     (* pipes of ONE direction only *)
+pipe          = '|>' stage | '<|' operation ;
+stage         = operation ;
+operation     = compose ;
+compose       = range { ( '>>' | '<<' ) range } ;
+range         = coalesce [ ( '..' | '..=' ) [ coalesce ] ]
+              | ( '..' | '..=' ) [ coalesce ] ;
+                (* a range's end is omitted when what follows can't start an expression *)
+implies       = or [ 'implies' implies ] ;
+coalesce      = implies [ '??' coalesce ] ;
+or            = and { '||' and } ;
+and           = is { '&&' is } ;
+is            = equality { 'is' pattern } ;
+equality      = comparison { ( '==' | '!=' ) comparison } ;
+comparison    = additive { ( '<' | '<=' | '>' | '>=' ) additive } ;
+additive      = multiplicative { ( '+' | BIN_MINUS ) multiplicative } ;
+multiplicative= unary { ( '*' | '/' | '%' | '&' ) unary } ;
+(* Precedence level 12 (prefix unary): *)
+(*   12  prefix  -  !  &                                                    *)
+
+unary         = { '-' | '!' | '&' } postfix ;
+                (* `&expr` takes a scoped borrow `&T` of an addressable runtime lvalue
+                   (`name`, `a.b`, `xs[i]`); temporaries and ghost variables cannot be borrowed. *)
+
+primary       = number | string | 'true' | 'false' | 'None' | unit | color
+
+              | name | Name | '_'
+              | seq | comprehension
+              | record | recordUpdate | block | ghostBlock
+              | ghostExpr
+
+              | ifExpr | whenExpr | matchExpr | forExpr
+              | lambda
+              | '(' expression ')'
+              | tuple
+              | uiElement ;
+
+ghostExpr     = ghostMod '(' expression ')' ;
+                (* Evaluates `expression` inside a ghost context and marks the result as ghost.
+                   Required at call sites for every ghost parameter: `my-fn(10, 10, ~(true))`. *)
+postfix       = primary { '.' member | '?.' member | args | '?.' args | index | '?.' index } ;
+args          = '(' [ arg { ',' arg } [ ',' ] ] ')' ;
+arg           = '_' | expression ;                       (* whole-argument `_` = placeholder *)
+index         = '[' expression ']' ;                     (* the index may be a range: a slice *)
+member        = name | Name | raw-name | keyword | color ;
+
+(* Pipes and placeholders.
+   After `|>` the stage is an `operation` and means one of:
+     - it contains a `_`:  10 |> add(_, 10),  x |> _ + 1.  Every `_` is the piped value
+       (computed once); a `_` that is a whole argument of an INNER call counts too:
+       x |> f(g(_)).
+     - it has no `_` and is a call whose callee is a name, a Name, a `name.member`
+       chain, or a parenthesized expression: `x |> f(y)` is `f(x, y)`,
+       `payload |> Click()` is `Click(payload)`. Anything else (`x |> f`,
+       `x |> 1 + 2`) is an error.
+   Outside a pipe stage `_` is only legal as a whole argument of a call, where it
+   makes a partial application: `add(_, 10)`. `f <| x` is `f(x)`; `f <| g <| x` is
+   `f(g(x))`. Composition operands are stages: `add(10) >> mul(2)` is
+   `(x) => mul(add(x, 10), 2)`. *)
+
+
+tuple         = '(' tupleElem ',' [ tupleElem { ',' tupleElem } [ ',' ] ] ')' ;
+tupleElem     = expression
+              | '...' expression ;                       (* spread: (...a, 0) is a's elements, then 0 *)
+                (* two or more elements, or one followed by a comma: (1, 2), (1,).
+                   `(x)` is `x` in parentheses, not a tuple. `()` is an error (use `None`), and
+                   so is a spread with nothing else: (...a) -- write (...a,) for a tuple that is
+                   a's elements. Elements may be any expression, so tuples nest and can hold
+                   records, Seqs and lambdas. There is no `t.0`: take a tuple apart with a
+                   tuple pattern. *)
+
+lambda        = [ 'co' ] '(' [ lambdaParam { ',' lambdaParam } [ ',' ] ] ')' '=>' expression ;
+lambdaParam   = name | tuplePattern | recordPattern ;    (* ((a, b), c) => a + b + c *)
+                (* lambda parameters take no types. `co(x) => ...` is a suspendable lambda, used for the
+                   `co` operations of a command's implementation *)
+seq           = '[' [ expression { ',' expression } [ ',' ] ] ']' ;
+comprehension = '[' expression 'for' forHead ']' ;       (* no `fold` *)
+
+record        = '{' [ recordEntry { ',' recordEntry } [ ',' ] ] '}' ;
+recordEntry   = name ':' expression
+              | name ':'                                 (* pun: { width: } is { width: width } *)
+              | '...' expression ;                       (* spread *)
+
+recordUpdate  = '{' path '|' updateEntry { ',' updateEntry } [ ',' ] '}' ;
+path          = name { '.' member } ;
+updateEntry   = path ( ':' | '+=' | '-=' | '*=' | '/=' | '%=' ) expression ;
+                (* `x += v` is `x: <record>.x + v`; nested paths change the field in place;
+                   a field may be updated once per update; at least one entry *)
+
+block         = '{' { binding | setRule | staticAssert | givenExpr | expression | ghostBlock | deferBlock } '}' ;
+givenExpr     = 'given' expression [ record ] [ block ] ;
+                (* `given counter & coro.c-timer` installs implementations (values typed by a `cmd`,
+                   joined with `&`) for the code that follows. With no block, it covers the rest of
+                   the enclosing block; with one, only that block. The optional record is an inline
+                   implementation. *)
+ghostBlock    = ghostMod block ;
+deferBlock    = 'defer' block ;
+
+ifExpr        = 'if' condition block 'else' ( ifExpr | block ) ;    (* `else` required *)
+whenExpr      = 'when' condition block ;                 (* None when the condition is false *)
+matchExpr     = 'match' condition '{' arm { [ ',' ] arm } [ ',' ] '}' ;   (* >= 1 arm *)
+arm           = pattern [ 'if' expression ] '=>' expression ;
+forExpr       = 'for' forHead [ 'fold' name '=' expression ] '=>' expression ;
+forHead       = ( name | '_' ) [ ',' pattern ] 'in' expression [ 'if' expression ] ;
+condition     = expression ;                             (* see the `is` rule in section 7 *)
+
+(* Loop bindings follow Go:
+     for i in xs        single name = the INDEX
+     for i, x in xs     index and element
+     for _, x in xs     element only          for i, _ in xs   index only
+   The element may be any pattern: for _, { x, y } in points,  for _, (a, b) in pairs.
+   The index is a name or `_`, never a pattern. Three names is an error. *)
+
+(* `{` starts
+     - a RECORD        when followed by `}`, `...` or `name :`
+     - a RECORD UPDATE when followed by `name { '.' member } |`
+     - otherwise a BLOCK.
+   So `{ x }` is a block returning x, and `{ x: }` is a one-entry punned record. *)
+
+
+(* ============================================================================
+   6. PATTERNS, STRINGS, UI ELEMENTS
+   ============================================================================ *)
+
+pattern       = '_' | name | 'None'
+              | variantPattern | recordPattern | tuplePattern | typePattern | rangePattern | literal ;
+typePattern   = name '.' Name ;                          (* inv.Message: any variant of a type of the module `inv` *)
+                (* only as the pattern of a `match` arm, where it stands for an arm for each of the type's
+                   variants; in the arm the matched variable is the variant that matched, so that it can be
+                   handed to the module's own functions. Not in `is`, `let` or a parameter. *)
+variantPattern= Name [ '(' pattern ')' ] ;               (* the payload may be a tuple: Some((a, b)) *)
+recordPattern = [ Name ] '{' [ fieldPattern { ',' fieldPattern } [ ',' ] ] '}' ;
+fieldPattern  = name [ ':' pattern ]                     (* bare name binds its own name *)
+              | '...' [ name ] ;                         (* rest of the fields; last *)
+tuplePattern  = '(' [ tupleElemPat { ',' tupleElemPat } [ ',' ] ] ')' ;
+tupleElemPat  = pattern
+              | '...' [ name ] ;                         (* the elements that no other position takes *)
+                (* positional: (x, y) binds the first two elements; (0, y) matches a first
+                   element of 0.
+                   `...` stands for however many elements are left, wherever it is:
+                       (head, ...tail)     (...init, last)     (first, ..., last)
+                   `...name` binds them as a tuple, a bare `...` just skips them. At most one
+                   `...` per pattern: a second is an error. The rest's name is a plain name
+                   (`..._` is not accepted: use a bare `...`).
+                   Unlike in types and expressions, `(p)` is a tuple pattern of one element, not
+                   grouping, and `()` is the empty tuple pattern: neither is an error.
+                   Nested: ((a, b), c), { pos: (x, y), ...rest }. *)
+literal       = [ '-' ] ( number | unit | color ) | string | 'true' | 'false' ;
+                (* strings with an interpolation aren't patterns *)
+rangePattern  = rangeEnd ( '..' | '..=' ) [ rangeEnd ]
+              | ( '..' | '..=' ) rangeEnd ;
+rangeEnd      = [ '-' ] ( number | unit | color ) ;
+
+(* Strings. A string with no `{` is plain; otherwise it is a template: texts and
+   expressions in alternation. "x is {pos.x}" is "x is ", pos.x, "". Each
+   interpolation holds exactly one expression, which may itself contain strings. *)
+
+uiElement     = { directive } [ ghostMod ] '#' name [ '(' [ elementArgs ] ')' ]
+                { contractClause }
+                [ '{' { uiChild } '}' ] ;
+                (* `~#element(...)` / `ghost #element(...)` is type-checked in a ghost context
+                   and erased from the runtime render tree.
+                   Contract clauses (`requires`, `ensures`, `static-requires`, `static-ensures`)
+                   have all named/punned props in scope by name plus `has-prop(prop-name)`. *)
+
+uiChild       = [ ghostMod ] uiElement
+              | binding
+              | setRule
+              | ghostBlock
+              | string
+              | unit
+
+              | whenExpr | ifExpr | forExpr | matchExpr
+              | expression ;
+elementArgs   = uiId [ ',' uiArgs ] | uiArgs ;
+uiId          = ':' name ;                               (* #button(:my-button, fill: red); first arg *)
+uiArgs        = uiArg { ',' uiArg } [ ',' ] ;
+uiArg         = name ':' expression
+              | name ':'                                 (* a pun, when `,` or `)` follows: #button(width:) *)
+              | '...' expression                         (* record -> properties; later entry wins *)
+              | expression ;                             (* positional; must come last *)
+
+
+(* ============================================================================
+   7. CONTEXT RULES  (updates)
+   ============================================================================ *)
+(*
+• ghost / ~ isolation: Ghost items (~fn, ~let, ~type), ghost fields (~inv: Int / inv: ~Int), ghost parameters (~z: T / z: ~T), ghost blocks (~{ ... }), and ghost expressions (~(expr)) are erased before runtime code generation. Ghost contexts may read outer runtime variables, but cannot reassign runtime variables or leak ghost values into runtime bindings, fields, or non-ghost call arguments.
+• Ghost call arguments: Every ghost parameter (~z: T) requires an explicit ~(expr) or ghost (expr) argument at the call site; passing a non-ghost expression or passing ~(...) to a non-ghost parameter is an error.
+• Parameter ordering: Parameters must appear in monotonic order: positional → defaulted → ghosted → variadic (...).
+• Second-class &T and Bind<T>: &T and Bind<T> are valid in function parameters and local bindings, and auto-dereference on .member access, but cannot appear in function return types, record fields, tuple elements, variant payloads, or Seq<T>.
+• UI element contracts: Inside requires / static-requires on #element, every resolved prop on the element (including active set rule defaults) is in scope by name, and has-prop(name) tests statically whether name was supplied. Inside ensures / static-ensures, _ refers to the constructed element
+   `_` scope       `_` is valid as: (1) whole call argument (partial application),
+                   (2) pipe stage value (`x |> _ + 1`), (3) return value inside `ensures` /
+                   `static-ensures`, and (4) subject value inside a `typeDecl` `when` refinement.
+   lambda          `(...)` followed by `=>` is a lambda, EXCEPT in a guard (`pattern if guard =>`,
+                   `for ... if guard =>`), a `contractClause`, or a `typeDecl` `when` predicate,
+                   where that `=>` belongs to the enclosing arm, loop, or function.
+   block contents  Let bindings, redefinitions, set rules, static-asserts, and expressions in any
+                   order; the last expression is the block's result (plus `assert` inside `testBody`).
+   concepts        `concept` witnesses (`let Name: Concept<T> = ...`) exist only at compile time:
+                   they are elided from runtime parameters during specialization and cannot be
+                   stored in runtime records, tuples, or `Seq`s.
+   commands        An operation of a `cmd` is called by its bare name inside a function that lists the
+                   command in `uses`; calling one that is not listed is an error, and listing one that is
+                   never used is a warning. A `co` operation can only be called from a `co fn` (or a `co`
+                   lambda) and not inside a `defer`. `view` can't use commands. Every operation of a
+                   command must be provided in an implementation, matching the declaration in parameter
+                   count and in whether it is `co`; two implementations of one command in a single `given`
+                   are an error. An operation resumes its caller with its value; `cancel()` inside it
+                   abandons the work instead.
+   x-1             lexer ends a name before a hyphen followed only by digits, so it is a
+                   subtraction; the diagnostic suggests `x - 1`.
+   `[` / `..`      at the START of a line begin something new (postfix `[`, infix `..`).
+   `is`            in the condition of `if`, `when` and `match`, `Name {` ends the pattern:
+                   `if x is Point { 1 } else { 2 }` tests `x is Point`. Parenthesize to use
+                   a record pattern there: `if (x is Point { x, y }) { ... }`.
+   `_`             outside a pipe stage must be a whole argument of a call.
+   pipes           `|>` and `<|` cannot be mixed without parentheses.
+   `(` after an    ALWAYS starts the arguments of a call, even as the first token of a line (unlike
+   operand         `[` and `..`, which begin something new there). A line that starts with a
+                   parenthesis therefore continues the expression above it:
+                       let t = f
+                       (1, 2)                is   let t = f(1, 2)
+                   This is what to watch with tuples: a match arm whose pattern starts with `(`
+                   needs a `,` after the arm before it, whatever that arm's body is (a name, a
+                   string, a block); without it the parser reads the pattern as the body's
+                   arguments and stops at the `=>`:
+                       match p {
+                         (0, y) => y,           <- the comma is required
+                         (x, ...rest) => x,
+                         _ => 0
+                       }
+                   Arms that start with `{` or a name or a literal don't need it.
+   parentheses     `(x)` is grouping (in types and in expressions); `(x,)` and `(x, y)` are tuples
+                   (in types and in expressions); `()` is an error in both, but in a pattern `()`
+                   and `(p)` are the empty and the one-element tuple pattern. The `(...)`
+                   starts a lambda only when the matching `)` is followed by `=>`, so
+                   `(a, b) => a` is a lambda and `(a, b)` is a tuple.
+   spread          `...` in a tuple expression is only allowed with a comma somewhere: (...a, b) and
+                   (...a,) are tuples, (...a) is an error. A tuple pattern may have one `...`.
+   return type     in a function's result type `(...)` is never a function type (see parenType).
+   element args    positional arguments come last: #text(fill: red, "hi").
+   record update   lists at least one field.
+   assert          legal only directly in a `test` body. The parser reports E0037 for any
+                   block parsed without allow_assert (as of 186db30 that is every block
+                   except a test's own body, so an `assert` nested in an if/for/match
+                   body inside a test appears to be rejected too); the ExprBuilder also
+                   errors if an assert is built outside a test.
+   test            `test` / `assert` are reserved words; a test name cannot be interpolated.
+*)

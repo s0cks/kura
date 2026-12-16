@@ -1,8 +1,8 @@
-#include "function.h"
+#include "runtime/function.h"
 
 #include <sstream>
 
-#include "frontend/expr.h"
+#include "compiler/frontend/expr/expr.h"
 
 namespace kura {
 auto Function::HasDirective(const std::string_view rhs) -> bool {

@@ -33,8 +33,8 @@
 #include <vector>
 
 #include "compiler/frontend/span.h"
-#include "compiler/frontend/syntax/ast.h"
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/cst.h"
+#include "compiler/frontend/cst/parser.h"
 #include "djot.h"
 
 #define DJEME_VERSION "0.0.0"
@@ -161,7 +161,7 @@ struct Value {
     return {(static_cast<RawValue>(rhs) << 32) | kTagSymbol};
   }
 
-  static inline constexpr auto FromNode(const kura::syntax::Node* p) -> Value {
+  static inline constexpr auto FromNode(const kura::cst::Node* p) -> Value {
     if (p == nullptr)
       return False();
     return {reinterpret_cast<uint64_t>(p) | kTagNode};
@@ -465,7 +465,7 @@ class SchemeState {
   Arena persistent_arena_{};
   Arena scratch_arena_{};
   Arena* active_arena_ = &persistent_arena_;
-  const kura::syntax::SourceFile* current_source_ = nullptr;
+  const kura::cst::SourceFile* current_source_ = nullptr;
 
   std::unordered_map<std::string_view, Symbol> sym_to_id_{};
   std::vector<std::string_view> id_to_sym_{};
@@ -514,7 +514,7 @@ class SchemeState {
   SchemeState();
   ~SchemeState();
 
-  void SetCurrentSource(const kura::syntax::SourceFile* rhs) {
+  void SetCurrentSource(const kura::cst::SourceFile* rhs) {
     current_source_ = rhs;
   }
 
@@ -566,7 +566,7 @@ class SchemeState {
   auto ExpandQuasiquote(Value form, Env* env, int depth) -> Value;
   auto Eval(Value expr, Env* env) -> Value;
   void RegisterPrelude(const std::string_view rhs);
-  void RegisterDiagnosticBuiltins(kura::syntax::DiagnosticList& diagnostics);
+  void RegisterDiagnosticBuiltins(kura::cst::DiagnosticList& diagnostics);
 };
 
 struct DocTest {

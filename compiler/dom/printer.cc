@@ -1,7 +1,7 @@
-#include "dom/printer.h"
+#include "compiler/dom/printer.h"
 
-#include "frontend/expr_printer.h"
-#include "object.h"
+#include "compiler/frontend/expr/expr_printer.h"
+#include "runtime/object.h"
 
 namespace kura::dom {
 auto Printer::VisitNode(Node* node) -> bool {

@@ -1,7 +1,7 @@
 #include <iostream>
 #include <print>
 
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 #include "reflector.h"
 #include "scheme.h"
 
@@ -300,7 +300,7 @@ void SchemeState::RegisterBuiltins() {
     if (args.empty() || !args[0].IsNode())
       return scm::Value::False();
     const auto* node =
-        static_cast<const kura::syntax::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
+        static_cast<const kura::cst::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
     return scm::Value::FromSymbol(s.Intern(node->GetKindName()));
   });
 
@@ -308,7 +308,7 @@ void SchemeState::RegisterBuiltins() {
     if (args.size() < 2 || !args[0].IsNode() || !args[1].IsSymbol())
       return scm::Value::False();
     const auto* node =
-        static_cast<const kura::syntax::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
+        static_cast<const kura::cst::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
     return s.reflector_->GetField(node, args[1].AsSymbol());
   });
 
@@ -316,21 +316,21 @@ void SchemeState::RegisterBuiltins() {
     if (args.size() < 2 || !args[0].IsNode() || !args[1].IsSymbol())
       return scm::Value::False();
     const auto* node =
-        static_cast<const kura::syntax::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
+        static_cast<const kura::cst::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
     return s.reflector_->GetNameSpan(node, args[1].AsSymbol());
   });
   DefineBuiltin("node-missing?", [](scm::SchemeState& s, std::span<const scm::Value> args) -> scm::Value {
     if (args.size() < 2 || !args[0].IsNode() || !args[1].IsSymbol())
       return scm::Value::True();
     const auto* node =
-        static_cast<const kura::syntax::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
+        static_cast<const kura::cst::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
     return s.reflector_->IsNameMissing(node, args[1].AsSymbol());
   });
   DefineBuiltin("node-span", [](SchemeState& s, std::span<const Value> args) -> Value {
     if (args.empty() || !args[0].IsNode())
       return Value::False();
     const auto* node =
-        static_cast<const kura::syntax::Node*>(reinterpret_cast<const void*>(args[0].raw & ~Value::kTagMask));
+        static_cast<const kura::cst::Node*>(reinterpret_cast<const void*>(args[0].raw & ~Value::kTagMask));
     return s.MakeSpan(node->span);
   });
   DefineBuiltin("parse", [](SchemeState& s, std::span<const Value> args) -> Value {
@@ -340,11 +340,11 @@ void SchemeState::RegisterBuiltins() {
     const std::string_view src_text = ExtractString(args[0]);
     const std::string_view name = (args.size() >= 2) ? ExtractString(args[1]) : "<eval>";
 
-    auto parsed = kura::syntax::ParseText(std::string(name), std::string(src_text));
+    auto parsed = kura::cst::ParseText(std::string(name), std::string(src_text));
     if (!parsed)
       return Value::False();
 
-    auto* tree = s.GetActiveArena()->New<std::unique_ptr<kura::syntax::SyntaxTree>>(std::move(parsed));
+    auto* tree = s.GetActiveArena()->New<std::unique_ptr<kura::cst::SyntaxTree>>(std::move(parsed));
     s.SetCurrentSource(&(*tree)->GetSource());
     return Value::FromNode((*tree)->GetRoot());
   });

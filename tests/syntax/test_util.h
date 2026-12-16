@@ -11,7 +11,7 @@
 #include "frontend/syntax/lexer.h"
 #include "frontend/syntax/parser.h"
 
-namespace kura::syntax::test {
+namespace kura::cst::test {
 inline auto Tree(const std::string& text) -> std::unique_ptr<SyntaxTree> {
   return ParseText("test.kui", text);
 }
@@ -213,6 +213,6 @@ inline void CollectNodes(const Node* node, std::vector<const Node*>& out) {
   out.push_back(node);
   node->ForEachChild([&](const Node* child) { CollectNodes(child, out); });
 }
-}  // namespace kura::syntax::test
+}  // namespace kura::cst::test
 
 #endif  // KURA_TESTS_SYNTAX_TEST_UTIL_H

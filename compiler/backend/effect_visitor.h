@@ -1,7 +1,7 @@
 #ifndef KURA_BACKEND_EFFECT_VISITOR_H
 #define KURA_BACKEND_EFFECT_VISITOR_H
 
-#include "backend/flow_graph_builder.h"
+#include "compiler/backend/flow_graph_builder.h"
 
 namespace kura {
 class ValueVisitor;

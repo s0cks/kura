@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-#include "backend/flow_graph.h"
+#include "compiler/backend/flow_graph.h"
 
 namespace kura {
 class Module;

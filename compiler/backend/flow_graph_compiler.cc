@@ -1,11 +1,11 @@
-#include "flow_graph_compiler.h"
+#include "compiler/backend/flow_graph_compiler.h"
 
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/Support/InitLLVM.h>
 #include <llvm/Support/TargetSelect.h>
 
-#include "backend/cow.h"
+#include "compiler/backend/cow.h"
 #include "compiler/backend/dce.h"
 #include "compiler/backend/escape_analysis.h"
 #include "compiler/backend/flow_graph.h"

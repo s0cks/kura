@@ -7,7 +7,7 @@
 #include <string>
 #include <thread>
 
-#include "backend/runtime_abi.h"
+
 #include "renderer/headless/renderer.h"
 
 namespace {

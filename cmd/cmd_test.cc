@@ -15,35 +15,22 @@
 #include <llvm/TargetParser/Host.h>
 #include <print>
 
-#include "backend/c_compile.h"
-#include "backend/c_header.h"
-#include "backend/escape_analysis.h"
-#include "backend/flow_graph.h"
-#include "backend/flow_graph_builder.h"
-#include "backend/flow_graph_compiler.h"
-#include "backend/ir_printer.h"
-#include "backend/jit.h"
-#include "backend/llvm_codegen.h"
-#include "backend/program.h"
-#include "backend/purity_analysis.h"
-#include "backend/runtime_abi.h"
-#include "backend/type_analysis.h"
-#include "c_import.h"
 #include "cli/format.h"
 #include "cmd/cmd.h"
-#include "common.h"
+#include "compiler/diagnostic/diagnostic.h"
+#include "compiler/frontend/cst/parser.h"
 #include "compiler/frontend/doc/doctest_builder.h"
+#include "compiler/frontend/expr/expr_builder.h"
 #include "compiler/frontend/module/module.h"
+#include "compiler/frontend/source.h"
 #include "formatter/formatter.h"
-#include "frontend/expr_builder.h"
-#include "frontend/syntax/diagnostic.h"
-#include "frontend/syntax/parser.h"
-#include "frontend/syntax/source.h"
 #include "heap/heap.h"
 #include "info/build_info.h"
 #include "kura.h"
 #include "linter/linter.h"
-#include "module.h"
+#include "runtime/c_import.h"
+#include "runtime/common.h"
+#include "runtime/module.h"
 #include "util/editorconfig_wrapper.h"
 
 namespace kura::cmd {
@@ -89,11 +76,11 @@ COMMAND_FN(test) {
     return EXIT_FAILURE;
 
   if (opts.run_doctests) {
-    const auto host_tree = syntax::ParseText(opts.filename, *contents);
+    const auto host_tree = cst::ParseText(opts.filename, *contents);
     if (!host_tree || !host_tree->IsValid()) {
       std::cerr << "parse error in `" << opts.filename << "`\n";
       if (host_tree)
-        syntax::Render(std::cerr, host_tree->GetSource(), host_tree->GetDiagnostics());
+        cst::Render(std::cerr, host_tree->GetSource(), host_tree->GetDiagnostics());
       return EXIT_FAILURE;
     }
 
@@ -127,14 +114,14 @@ COMMAND_FN(test) {
 
     const auto& tree = root_mod->GetTree();
 
-    syntax::DiagnosticList diagnostics{};
+    cst::DiagnosticList diagnostics{};
     if (!tree.GetDiagnostics().empty())
       diagnostics.Append(tree.GetDiagnostics());
 
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    syntax::Render(std::cerr, tree.GetSource(), diagnostics);
+    cst::Render(std::cerr, tree.GetSource(), diagnostics);
     return EXIT_FAILURE;
   }
 

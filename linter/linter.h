@@ -4,7 +4,7 @@
 #include <iostream>
 
 #include "cli/format.h"
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 #include "scheme.h"
 
 namespace kura::lint {
@@ -33,7 +33,7 @@ class Linter {
   std::vector<std::vector<const RegisteredRule*>> by_kind_{};
   std::vector<bool> resolved_{};
 
-  auto RulesFor(const kura::syntax::Node& node) -> const std::vector<const RegisteredRule*>&;
+  auto RulesFor(const kura::cst::Node& node) -> const std::vector<const RegisteredRule*>&;
 
  public:
   explicit Linter(cli::Format format);
@@ -43,7 +43,7 @@ class Linter {
     return format_;
   }
 
-  void Lint(kura::syntax::SyntaxTree& rhs) noexcept;
+  void Lint(kura::cst::SyntaxTree& rhs) noexcept;
 };
 }  // namespace kura::lint
 

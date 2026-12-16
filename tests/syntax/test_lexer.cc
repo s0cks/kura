@@ -3,7 +3,7 @@
 #include "frontend/syntax/lexer.h"
 #include "test_util.h"
 
-namespace kura::syntax::test {
+namespace kura::cst::test {
 using K = Token;
 using Kinds_t = std::vector<Token::Kind>;
 
@@ -216,4 +216,4 @@ TEST(LexerTest, LexRangeKeepsOffsetsInTheWholeFile) {
   EXPECT_EQ(result.tokens[2].span, Span(9, 10));
   EXPECT_EQ(result.tokens.back().kind, K::kEof);
 }
-}  // namespace kura::syntax::test
+}  // namespace kura::cst::test

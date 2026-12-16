@@ -1,6 +1,5 @@
 #include "compiler/backend/coro.h"
 
-#include "backend/pass.h"
 #include "compiler/backend/arc.h"
 #include "compiler/backend/flow_graph.h"
 

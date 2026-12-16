@@ -27,23 +27,23 @@
 namespace kura::module {
 struct MountPlan {
   // The `mount` this is about.
-  syntax::MountDecl* decl = nullptr;
+  cst::MountDecl* decl = nullptr;
   std::string alias{};
   Module* target = nullptr;
 
   // Every part was found and has the shape the expansion needs.
   bool ok = false;
 
-  syntax::TypeDecl* state = nullptr;
-  syntax::RecordType* state_record = nullptr;
-  syntax::TypeDecl* message = nullptr;
-  syntax::RecordLit* init_record = nullptr;
-  syntax::MatchExpr* update_match = nullptr;
+  cst::TypeDecl* state = nullptr;
+  cst::RecordType* state_record = nullptr;
+  cst::TypeDecl* message = nullptr;
+  cst::RecordLit* init_record = nullptr;
+  cst::MatchExpr* update_match = nullptr;
   std::string update_msg{};
   std::string update_state{};
 
   struct ViewSite {
-    syntax::UiElement* element = nullptr;
+    cst::UiElement* element = nullptr;
     // The parameter of the enclosing function that is the State.
     std::string state_param{};
   };

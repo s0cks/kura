@@ -3,7 +3,7 @@
 #include "frontend/syntax/ast_printer.h"
 #include "test_util.h"
 
-namespace kura::syntax::test {
+namespace kura::cst::test {
 // ---- expressions ------------------------------------------------------------
 
 TEST(ParserExprTest, ArithmeticPrecedenceAndAssociativity) {
@@ -419,4 +419,4 @@ TEST(ParserSpanTest, FindNodeAtFindsTheInnermostNode) {
   EXPECT_EQ(FindNodeAt(tree->GetRoot(), end_offset)->As<VarRef>()->name.text, "count");
   EXPECT_EQ(FindNodeAt(tree->GetRoot(), 9999), nullptr);
 }
-}  // namespace kura::syntax::test
+}  // namespace kura::cst::test

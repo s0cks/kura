@@ -10,12 +10,12 @@
 
 namespace kura::lsp {
 namespace {
-auto ForFunction(const Document& doc, const syntax::FnDecl& fn, const int index) -> SignatureHelp {
+auto ForFunction(const Document& doc, const cst::FnDecl& fn, const int index) -> SignatureHelp {
   SignatureHelp help{};
   help.label = SignatureOf(fn).substr(3);  // without `fn `
   help.documentation = LeadingComment(doc.GetContents(), fn.span.begin);
   for (const auto* p : fn.params) {
-    if (const auto* param = p->As<syntax::Param>())
+    if (const auto* param = p->As<cst::Param>())
       help.parameters.push_back(std::format("{}: {}", param->name.text, TypeToString(param->type)));
   }
   help.active_parameter = index < static_cast<int>(help.parameters.size()) ? index : -1;
@@ -59,12 +59,12 @@ auto GetSignatureHelp(Document& doc, const Position& pos, ModuleResolver* module
   // `hp.percent(`: a function of another file.
   if (site->callee.size() == 2 && modules) {
     if (const auto* alias = bindings->Lookup(site->callee[0], Ns::kValue, offset); alias && alias->kind == DeclKind::kAlias) {
-      const auto* use = alias->node->As<syntax::UseDecl>();
+      const auto* use = alias->node->As<cst::UseDecl>();
       auto* module = use ? modules->LoadUse(doc, *use) : nullptr;
       if (module) {
         for (const auto* decl : GetTopLevelDecls(*module, Ns::kValue)) {
           if (decl->name == site->callee[1] && decl->kind == DeclKind::kFn)
-            return ForFunction(*module, *decl->node->As<syntax::FnDecl>(), site->active_index);
+            return ForFunction(*module, *decl->node->As<cst::FnDecl>(), site->active_index);
         }
       }
     }
@@ -76,13 +76,13 @@ auto GetSignatureHelp(Document& doc, const Position& pos, ModuleResolver* module
 
   const auto& name = site->callee.front();
   if (const auto* decl = bindings->Lookup(name, Ns::kValue, offset)) {
-    if (const auto* fn = decl->node ? decl->node->As<syntax::FnDecl>() : nullptr)
+    if (const auto* fn = decl->node ? decl->node->As<cst::FnDecl>() : nullptr)
       return ForFunction(doc, *fn, site->active_index);
-    if (const auto* ext = decl->node ? decl->node->As<syntax::ExternDecl>() : nullptr) {
+    if (const auto* ext = decl->node ? decl->node->As<cst::ExternDecl>() : nullptr) {
       SignatureHelp help{};
       help.label = SignatureOf(*ext).substr(SignatureOf(*ext).find(" fn ") + 4);
       for (const auto* p : ext->params) {
-        if (const auto* param = p->As<syntax::Param>())
+        if (const auto* param = p->As<cst::Param>())
           help.parameters.push_back(std::format("{}: {}", param->name.text, TypeToString(param->type)));
       }
       help.active_parameter = site->active_index < static_cast<int>(help.parameters.size()) ? site->active_index : -1;
@@ -91,7 +91,7 @@ auto GetSignatureHelp(Document& doc, const Position& pos, ModuleResolver* module
   }
 
   if (const auto* decl = bindings->Lookup(name, Ns::kType, offset); decl && decl->kind == DeclKind::kVariant) {
-    const auto* v = decl->node ? decl->node->As<syntax::VariantType>() : nullptr;
+    const auto* v = decl->node ? decl->node->As<cst::VariantType>() : nullptr;
     if (!v || !v->payload)
       return std::nullopt;
     SignatureHelp help{};

@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "compiler/frontend/syntax/ast.h"
+#include "compiler/frontend/cst/cst.h"
 #include "scheme.h"
 
 namespace scm {
@@ -43,7 +43,7 @@ class AstReflector {
   // Indexed by static_cast<size_t>(Node::Kind)
   std::vector<std::unordered_map<Symbol, FieldDesc>> table_;
 
-  void Register(kura::syntax::Node::Kind kind, std::string_view field_name, size_t offset, FieldKind fkind) {
+  void Register(kura::cst::Node::Kind kind, std::string_view field_name, size_t offset, FieldKind fkind) {
     table_[static_cast<size_t>(kind)].emplace(vm_->Intern(field_name), FieldDesc{offset, fkind});
   }
 
@@ -58,7 +58,7 @@ class AstReflector {
     vm_(vm),
     table_(kNumNodeKinds) {
 #define FIELD(Struct, Member, Kind) \
-  Register(kura::syntax::Struct::kKind, #Member, offsetof(kura::syntax::Struct, Member), FieldKind::Kind)
+  Register(kura::cst::Struct::kKind, #Member, offsetof(kura::cst::Struct, Member), FieldKind::Kind)
 
     // TODO(@s0cks): remove this diagnostics push/pop
 #pragma clang diagnostic push
@@ -300,7 +300,7 @@ class AstReflector {
 #pragma clang diagnostic pop
   }
 
-  auto Find(const kura::syntax::Node* node, Symbol field) const -> const FieldDesc* {
+  auto Find(const kura::cst::Node* node, Symbol field) const -> const FieldDesc* {
     if (node == nullptr)
       return nullptr;
 
@@ -313,7 +313,7 @@ class AstReflector {
   }
 
   // (node-field node 'field)
-  auto GetField(const kura::syntax::Node* node, Symbol field) -> Value {
+  auto GetField(const kura::cst::Node* node, Symbol field) -> Value {
     const FieldDesc* desc = Find(node, field);
     if (desc == nullptr)
       return Value::False();
@@ -322,10 +322,10 @@ class AstReflector {
 
     switch (desc->kind) {
       case FieldKind::kNodePtr:
-        return Value::FromNode(*reinterpret_cast<kura::syntax::Node* const*>(base));
+        return Value::FromNode(*reinterpret_cast<kura::cst::Node* const*>(base));
 
       case FieldKind::kNodeVec: {
-        const auto& vec = *reinterpret_cast<const std::vector<kura::syntax::Node*>*>(base);
+        const auto& vec = *reinterpret_cast<const std::vector<kura::cst::Node*>*>(base);
         Value list = Value::Nil();
         for (size_t i = vec.size(); i > 0; --i) {
           list = vm_->Cons(Value::FromNode(vec[i - 1]), list);
@@ -335,12 +335,12 @@ class AstReflector {
       }
 
       case FieldKind::kName: {
-        const auto& n = *reinterpret_cast<const kura::syntax::Name*>(base);
+        const auto& n = *reinterpret_cast<const kura::cst::Name*>(base);
         return n.missing ? Value::False() : vm_->MakeString(n.GetValue());
       }
 
       case FieldKind::kNameVec: {
-        const auto& vec = *reinterpret_cast<const std::vector<kura::syntax::Name>*>(base);
+        const auto& vec = *reinterpret_cast<const std::vector<kura::cst::Name>*>(base);
         Value list = Value::Nil();
         for (size_t i = vec.size(); i > 0; --i) {
           Value item = vec[i - 1].missing ? Value::False() : vm_->MakeString(vec[i - 1].GetValue());
@@ -372,15 +372,15 @@ class AstReflector {
         return Value::FromInt(*reinterpret_cast<const int64_t*>(base));
 
       case FieldKind::kArgForm: {
-        auto f = *reinterpret_cast<const kura::syntax::Arg::Form*>(base);
+        auto f = *reinterpret_cast<const kura::cst::Arg::Form*>(base);
         switch (f) {
-          case kura::syntax::Arg::kNamed:
+          case kura::cst::Arg::kNamed:
             return Value::FromSymbol(vm_->Intern("kNamed"));
-          case kura::syntax::Arg::kSpread:
+          case kura::cst::Arg::kSpread:
             return Value::FromSymbol(vm_->Intern("kSpread"));
-          case kura::syntax::Arg::kPositional:
+          case kura::cst::Arg::kPositional:
             return Value::FromSymbol(vm_->Intern("kPositional"));
-          case kura::syntax::Arg::kPun:
+          case kura::cst::Arg::kPun:
             return Value::FromSymbol(vm_->Intern("kPun"));
         }
 
@@ -394,20 +394,20 @@ class AstReflector {
   }
 
   // (node-name-span node 'field) -> returns Name::span
-  auto GetNameSpan(const kura::syntax::Node* node, Symbol field) -> Value {
+  auto GetNameSpan(const kura::cst::Node* node, Symbol field) -> Value {
     const FieldDesc* desc = Find(node, field);
     if (desc == nullptr || desc->kind != FieldKind::kName)
       return Value::False();
-    const auto& n = *reinterpret_cast<const kura::syntax::Name*>(reinterpret_cast<uintptr_t>(node) + desc->offset);
+    const auto& n = *reinterpret_cast<const kura::cst::Name*>(reinterpret_cast<uintptr_t>(node) + desc->offset);
     return vm_->MakeSpan(n.span);
   }
 
   // (node-missing? node 'field) -> returns Name::missing
-  auto IsNameMissing(const kura::syntax::Node* node, Symbol field) -> Value {
+  auto IsNameMissing(const kura::cst::Node* node, Symbol field) -> Value {
     const FieldDesc* desc = Find(node, field);
     if (desc == nullptr || desc->kind != FieldKind::kName)
       return Value::True();
-    const auto& n = *reinterpret_cast<const kura::syntax::Name*>(reinterpret_cast<uintptr_t>(node) + desc->offset);
+    const auto& n = *reinterpret_cast<const kura::cst::Name*>(reinterpret_cast<uintptr_t>(node) + desc->offset);
     return Value::Bool(n.missing);
   }
 };

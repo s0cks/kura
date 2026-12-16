@@ -36,7 +36,7 @@ COMMAND_ARGS(lint) {
 
 COMMAND_FN(lint) {
   const auto contents = Slurp(opts.filename);
-  const auto tree = kura::syntax::ParseText(opts.filename, *contents);
+  const auto tree = kura::cst::ParseText(opts.filename, *contents);
   if (!tree) {
     std::cerr << "failed to parse syntax tree" << std::endl;
     return EXIT_FAILURE;

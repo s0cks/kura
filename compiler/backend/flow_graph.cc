@@ -4,7 +4,6 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backend/flow_graph_optimizer.h"
 #include "color.h"
 #include "compiler/backend/arc.h"
 #include "compiler/backend/constant_folding.h"
@@ -17,6 +16,7 @@
 #include "compiler/backend/dedupe_lsb.h"
 #include "compiler/backend/dpe.h"
 #include "compiler/backend/ele.h"
+#include "compiler/backend/flow_graph_optimizer.h"
 #include "compiler/backend/flow_graph_simplifier.h"
 #include "compiler/backend/flow_graph_verifier.h"
 #include "compiler/backend/gir.h"

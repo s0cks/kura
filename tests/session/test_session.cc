@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "backend/program.h"
-#include "backend/session.h"
+
+
 #include "renderer/headless/renderer.h"
 
 namespace {

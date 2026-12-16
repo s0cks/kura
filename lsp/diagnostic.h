@@ -59,15 +59,15 @@ struct Diagnostic {
 
 // The LSP severity for a syntax one. Notes and style findings are hints: they
 // are suggestions, not problems, and editors draw them accordingly.
-auto ToLspSeverity(syntax::Severity severity) -> Diagnostic::Severity;
+auto ToLspSeverity(cst::Severity severity) -> Diagnostic::Severity;
 
 // A diagnostic of the parser or of the module layer as the editor takes it.
 // Positions come from `source`, which must be the text the diagnostic was made for.
-auto ConvertDiagnostic(const syntax::Diagnostic& d, const syntax::SourceFile& source, const std::string& uri) -> Diagnostic;
+auto ConvertDiagnostic(const cst::Diagnostic& d, const cst::SourceFile& source, const std::string& uri) -> Diagnostic;
 
 // What the editor shows for `d`: the message, then `help:` and `note:` lines
 // the way the terminal renderer prints them, then the `kura explain` hint.
-auto ToLspMessage(const syntax::Diagnostic& d) -> std::string;
+auto ToLspMessage(const cst::Diagnostic& d) -> std::string;
 }  // namespace kura::lsp
 
 #endif  // KURA_LSP_DIAGNOSTIC_H

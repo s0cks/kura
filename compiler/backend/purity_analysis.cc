@@ -1,15 +1,13 @@
-#include "backend/purity_analysis.h"
+#include "compiler/backend/purity_analysis.h"
 
 #include <map>
 #include <optional>
 #include <set>
 
-#include "backend/compile_type.h"
-#include "backend/ir.h"
-#include "c_type.h"
-#include "frontend/type_expr.h"
-#include "function.h"
-#include "module.h"
+#include "compiler/frontend/expr/type_expr.h"
+#include "runtime/c_type.h"
+#include "runtime/function.h"
+#include "runtime/module.h"
 
 namespace kura {
 namespace {

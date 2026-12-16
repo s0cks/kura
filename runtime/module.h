@@ -4,8 +4,8 @@
 #include <functional>
 #include <string>
 
-#include "frontend/c_decl.h"
-#include "frontend/expr.h"
+#include "compiler/frontend/expr/c_decl.h"
+#include "compiler/frontend/expr/expr.h"
 #include "runtime/benchmark.h"
 #include "runtime/function.h"
 #include "runtime/test_suite.h"

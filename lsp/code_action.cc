@@ -38,21 +38,21 @@ auto Overlaps(const Span& span, const Span& selection) -> bool {
   return span.Touches(selection.begin) || span.Touches(selection.end) || selection.Touches(span.begin);
 }
 
-static inline void AddElse(const Document& doc, const syntax::Diagnostic& diag, const Span& selection,
+static inline void AddElse(const Document& doc, const cst::Diagnostic& diag, const Span& selection,
                            std::vector<CodeAction>& actions) {
   const auto* root = doc.GetRoot();
   if (!root)
     return;
 
-  const syntax::IfExpr* expr = nullptr;
-  root->ForEachChild([&](const syntax::Node* item) {
-    const auto* if_expr = item->As<syntax::IfExpr>();
+  const cst::IfExpr* expr = nullptr;
+  root->ForEachChild([&](const cst::Node* item) {
+    const auto* if_expr = item->As<cst::IfExpr>();
     log::info(std::format("node: {}", item->GetKindName()));
     log::info(std::format("diag span: {}, {}", diag.span.begin, diag.span.end));
     if (if_expr) {
       log::info(std::format("expr span: {}, {}", if_expr->span.begin, if_expr->span.end));
       if (if_expr->span.Touches(diag.span.begin - 1))
-        expr = item->As<syntax::IfExpr>();
+        expr = item->As<cst::IfExpr>();
     }
   });
 
@@ -83,16 +83,16 @@ static inline void AddElse(const Document& doc, const syntax::Diagnostic& diag, 
 }
 
 // `fn name => ...` -> `fn name() => ...`
-void AddEmptyParameterList(const Document& doc, const syntax::Diagnostic& diag, const Span& selection,
+void AddEmptyParameterList(const Document& doc, const cst::Diagnostic& diag, const Span& selection,
                            std::vector<CodeAction>& actions) {
   const auto* root = doc.GetRoot();
   if (!root)
     return;
 
   // the declaration the parser was in the middle of when it reported this
-  const syntax::FnDecl* fn = nullptr;
-  root->ForEachChild([&](const syntax::Node* item) {
-    const auto* decl = item->As<syntax::FnDecl>();
+  const cst::FnDecl* fn = nullptr;
+  root->ForEachChild([&](const cst::Node* item) {
+    const auto* decl = item->As<cst::FnDecl>();
     if (decl && decl->span.Touches(diag.span.begin))
       fn = decl;
   });
@@ -118,7 +118,7 @@ void AddEmptyParameterList(const Document& doc, const syntax::Diagnostic& diag, 
   });
 }
 
-void AddSuggestions(const Document& doc, const syntax::Diagnostic& diag, const Span& selection,
+void AddSuggestions(const Document& doc, const cst::Diagnostic& diag, const Span& selection,
                     std::vector<CodeAction>& actions) {
   if (diag.suggestions.empty() || !Overlaps(diag.span, selection))
     return;
@@ -127,10 +127,10 @@ void AddSuggestions(const Document& doc, const syntax::Diagnostic& diag, const S
   std::string fix_title{};
 
   for (const auto& edit : diag.suggestions) {
-    if (edit.kind == syntax::TextEdit::Kind::kSuppress) {
+    if (edit.kind == cst::TextEdit::Kind::kSuppress) {
       actions.push_back(CodeAction{
           .title = edit.title.empty()
-                     ? std::format("Suppress {} with `kura-ignore-next-line`", syntax::ToString(diag.code))
+                     ? std::format("Suppress {} with `kura-ignore-next-line`", cst::ToString(diag.code))
                      : edit.title,
           .kind = "quickfix",
           .isPreferred = false,
@@ -154,7 +154,7 @@ void AddSuggestions(const Document& doc, const syntax::Diagnostic& diag, const S
 
   if (!fix_edits.empty()) {
     if (fix_title.empty()) {
-      if (diag.code == syntax::DiagnosticCodes::kButtonMissingOnClick)
+      if (diag.code == cst::DiagnosticCodes::kButtonMissingOnClick)
         fix_title = "Add an `on-click` property";
       else if (!diag.help.empty() && diag.help.size() <= 72)
         fix_title = diag.help;
@@ -180,9 +180,9 @@ auto GetCodeActions(const Document& doc, const Range& range) -> std::vector<Code
 
   const auto selection = Span(doc.ToOffset(range.start), doc.ToOffset(range.end));
   for (const auto& diag : doc.GetTree()->GetDiagnostics()) {
-    if (diag.code == syntax::DiagnosticCodes::kFnWithoutParens)
+    if (diag.code == cst::DiagnosticCodes::kFnWithoutParens)
       AddEmptyParameterList(doc, diag, selection, actions);
-    else if (diag.code == syntax::DiagnosticCodes::kIfWithoutElse)
+    else if (diag.code == cst::DiagnosticCodes::kIfWithoutElse)
       AddElse(doc, diag, selection, actions);
 
     AddSuggestions(doc, diag, selection, actions);

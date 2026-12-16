@@ -8,7 +8,7 @@ target_include_directories(kura-scheme
          ${LLVM_INCLUDE_DIRS}
          ${CLANG_INCLUDE_DIRS})
 target_link_libraries(kura-scheme
-  PUBLIC kura-syntax
+  PUBLIC kura-cst
          LLVM
          clang-cpp
          re2::re2

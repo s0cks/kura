@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "compiler/frontend/syntax/ast.h"
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/cst.h"
+#include "compiler/frontend/cst/parser.h"
 #include "gtest/gtest.h"
 #include "scheme.h"
 
@@ -134,7 +134,7 @@ TEST_F(SchemeTest, Test_ScopedScratchArenaIsolation) {
 }
 
 TEST_F(SchemeTest, Test_GetNodeKind) {
-  kura::syntax::Node* node = new kura::syntax::Arg();
+  kura::cst::Node* node = new kura::cst::Arg();
 
   state_.GlobalEnv()->Define(state_.Intern("node"), Value::FromNode(node));
 
@@ -304,7 +304,7 @@ TEST_F(SchemeTest, Test_TodoRule) {
     return Value::Void();
   });
 
-  kura::syntax::DiagnosticList diagnostics{};
+  kura::cst::DiagnosticList diagnostics{};
   state_.RegisterDiagnosticBuiltins(diagnostics);
 
   // 3. Load the TodoRule script
@@ -411,7 +411,7 @@ TEST_F(SchemeTest, Test_TodoRule) {
     }
   )";
 
-  auto tree = kura::syntax::ParseText("todo_test.kui", std::string(kKuraCode));
+  auto tree = kura::cst::ParseText("todo_test.kui", std::string(kKuraCode));
   ASSERT_NE(tree, nullptr);
   ASSERT_NE(tree->GetRoot(), nullptr);
 
@@ -427,7 +427,7 @@ TEST_F(SchemeTest, Test_TodoRule) {
   // 6. Verify exactly one warning was emitted (for `caller`, not `shadowed-caller`)
   ASSERT_EQ(diagnostics.size(), 1u);
   const auto& d = diagnostics.at(0);
-  EXPECT_EQ(d.code, kura::syntax::DiagnosticCodes::kCalledTodoFn);
+  EXPECT_EQ(d.code, kura::cst::DiagnosticCodes::kCalledTodoFn);
   EXPECT_EQ(d.message, "call to unimplemented function `helper`");
   ASSERT_FALSE(d.labels.empty());
 }

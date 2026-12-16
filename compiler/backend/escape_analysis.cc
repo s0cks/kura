@@ -1,12 +1,10 @@
-#include "backend/escape_analysis.h"
+#include "compiler/backend/escape_analysis.h"
 
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
-#include "backend/compile_type.h"
-#include "backend/gir.h"
-#include "backend/ir.h"
+#include "compiler/backend/gir.h"
 
 namespace kura {
 namespace {

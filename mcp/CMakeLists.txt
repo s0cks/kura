@@ -20,7 +20,7 @@ target_link_libraries(kura-mcp-server
          $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
          kura-jsonrpc
          kura-explain
-         kura-syntax
+         kura-cst
          djot
          RPP::rpp)
 target_compile_features(kura-mcp-server

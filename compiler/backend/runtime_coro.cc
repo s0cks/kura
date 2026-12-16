@@ -3,7 +3,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/runtime_abi.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/runtime_input.h"
+#include "compiler/backend/session.h"
+#include "runtime/view.h"
 
 namespace {
 struct ActiveSessionHooks {

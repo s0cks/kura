@@ -3,7 +3,7 @@
 #include "frontend/syntax/ast_printer.h"
 #include "test_util.h"
 
-namespace kura::syntax::test {
+namespace kura::cst::test {
 namespace {
 auto Codes(const SyntaxTree& tree) -> std::vector<uint64_t> {
   std::vector<uint64_t> codes{};
@@ -238,4 +238,4 @@ TEST(DiagnosticRenderTest, CodesHaveSummaries) {
   EXPECT_EQ(ToString(DiagnosticCodes::kTooMuchNesting), "K0023");
   EXPECT_FALSE(GetSummary(DiagnosticCodes::kIfWithoutElse).empty());
 }
-}  // namespace kura::syntax::test
+}  // namespace kura::cst::test

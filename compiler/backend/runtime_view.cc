@@ -1,6 +1,6 @@
 // What compiled `init`, `update` and `view` do with the view they are given (see kura::View): they run inside it.
-#include "backend/runtime_abi.h"
-#include "view.h"
+
+#include "runtime/view.h"
 
 extern "C" {
 void kura_rt_view_enter(void* view) {

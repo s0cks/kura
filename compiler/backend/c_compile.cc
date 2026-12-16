@@ -1,4 +1,4 @@
-#include "backend/c_compile.h"
+#include "compiler/backend/c_compile.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -11,7 +11,7 @@
 #include <llvm/Support/SourceMgr.h>
 #include <sstream>
 
-#include "c_import.h"
+#include "runtime/c_import.h"
 
 namespace kura {
 namespace {

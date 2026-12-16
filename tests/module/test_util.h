@@ -20,7 +20,7 @@ class MemoryFileSystem final : public FileSystem {
   }
 };
 
-inline auto HasCode(const Module& module, const syntax::DiagnosticCode code) -> bool {
+inline auto HasCode(const Module& module, const cst::DiagnosticCode code) -> bool {
   for (const auto& d : module.GetDiagnostics()) {
     if (d.code == code)
       return true;
@@ -28,7 +28,7 @@ inline auto HasCode(const Module& module, const syntax::DiagnosticCode code) -> 
   return false;
 }
 
-inline auto Find(const Module& module, const syntax::DiagnosticCode code) -> const syntax::Diagnostic* {
+inline auto Find(const Module& module, const cst::DiagnosticCode code) -> const cst::Diagnostic* {
   for (const auto& d : module.GetDiagnostics()) {
     if (d.code == code)
       return &d;

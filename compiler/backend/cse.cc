@@ -1,6 +1,5 @@
 #include "compiler/backend/cse.h"
 
-#include "backend/pass.h"
 #include "compiler/backend/flow_graph.h"
 #include "compiler/backend/gir.h"
 #include "compiler/backend/ir.h"

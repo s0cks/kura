@@ -35,6 +35,6 @@ target_link_libraries(kurart
          PkgConfig::XXHASH
          glm::glm
          kura-heap
-         kura-syntax
+         kura-cst
          kura-layout
 )

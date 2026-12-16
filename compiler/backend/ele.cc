@@ -1,6 +1,5 @@
 #include "compiler/backend/ele.h"
 
-#include "backend/pass.h"
 #include "compiler/backend/flow_graph.h"
 
 namespace kura {

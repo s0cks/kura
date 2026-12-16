@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
-#include "backend/program.h"
-#include "backend/session.h"
+
+
 #include "object.h"
 #include "renderer/headless/renderer.h"
 

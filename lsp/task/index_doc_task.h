@@ -17,7 +17,7 @@ struct IndexDocumentTask {
   std::string name{};
   std::string text{};
   uint64_t version = 0;
-  std::unique_ptr<syntax::SyntaxTree> tree;
+  std::unique_ptr<cst::SyntaxTree> tree;
   std::vector<Diagnostic> diagnostics{};
 
   explicit IndexDocumentTask(Server* s, Document* d) :

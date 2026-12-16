@@ -2,8 +2,8 @@
 #include <string>
 #include <string_view>
 
-#include "compiler/frontend/syntax/diagnostic.h"
-#include "compiler/frontend/syntax/diagnostic_codes.h"
+#include "compiler/diagnostic/diagnostic.h"
+#include "compiler/diagnostic/diagnostic_codes.h"
 #include "reflector.h"
 #include "scheme.h"
 
@@ -194,10 +194,10 @@ auto SchemeState::ExpandQuasiquote(Value form, Env* env, int depth) -> Value {
 }
 
 namespace {
-auto ParseDiagnosticCode(std::string_view code_name) -> kura::syntax::DiagnosticCode {
+auto ParseDiagnosticCode(std::string_view code_name) -> kura::cst::DiagnosticCode {
 #define MATCH_CODE(Name, Code, Desc) \
   if (code_name == #Name)            \
-    return kura::syntax::DiagnosticCodes::k##Name;
+    return kura::cst::DiagnosticCodes::k##Name;
 
   FOR_EACH_SYNTAX_DIAGNOSTIC(MATCH_CODE)
 #undef MATCH_CODE
@@ -205,7 +205,7 @@ auto ParseDiagnosticCode(std::string_view code_name) -> kura::syntax::Diagnostic
 }
 }  // namespace
 
-void SchemeState::RegisterDiagnosticBuiltins(kura::syntax::DiagnosticList& diagnostics) {
+void SchemeState::RegisterDiagnosticBuiltins(kura::cst::DiagnosticList& diagnostics) {
   // (fmt "template {} {}" arg1 arg2 ...)
   DefineBuiltin("fmt", [](SchemeState& s, std::span<const Value> args) -> Value {
     if (args.empty())
@@ -243,9 +243,9 @@ void SchemeState::RegisterDiagnosticBuiltins(kura::syntax::DiagnosticList& diagn
     if (args.empty() || !args[0].IsNode())
       return scm::Value::Nil();
     const auto* node =
-        static_cast<const kura::syntax::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
-    std::vector<const kura::syntax::Node*> kids;
-    node->ForEachChild([&kids](const kura::syntax::Node* child) {
+        static_cast<const kura::cst::Node*>(reinterpret_cast<const void*>(args[0].raw & ~scm::Value::kTagMask));
+    std::vector<const kura::cst::Node*> kids;
+    node->ForEachChild([&kids](const kura::cst::Node* child) {
       kids.push_back(child);
     });
     Value list = Value::Nil();
@@ -297,8 +297,8 @@ void SchemeState::RegisterDiagnosticBuiltins(kura::syntax::DiagnosticList& diagn
           for (Value ed = edits; ed.IsPair(); ed = Cdr(ed)) {
             Value pair = Car(ed);
             if (pair.IsPair() && Cdr(pair).IsPair()) {
-              builder.WithSuggestion(kura::syntax::TextEdit{
-                  kura::syntax::TextEdit::Kind::kFix,
+              builder.WithSuggestion(kura::cst::TextEdit{
+                  kura::cst::TextEdit::Kind::kFix,
                   ExtractSpan(Car(pair)),
                   std::string(ExtractString(Car(Cdr(pair)))),
               });

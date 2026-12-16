@@ -58,7 +58,7 @@ class ModuleResolver {
   auto Load(const std::filesystem::path& path) -> Document*;
 
   // The module the declaration `use_decl` in `from` imports.
-  auto LoadUse(const Document& from, const syntax::UseDecl& use_decl) -> Document*;
+  auto LoadUse(const Document& from, const cst::UseDecl& use_decl) -> Document*;
 
   // Every `.kui` file under the workspace folders, up to a limit.
   auto FindSourceFiles(size_t limit = 2000) const -> std::vector<std::filesystem::path>;

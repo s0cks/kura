@@ -1,6 +1,6 @@
 #include "formatter/formatter.h"
 
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/parser.h"
 #include "formatter/config.h"
 #include "formatter/document.h"
 #include "formatter/document_builder.h"
@@ -143,7 +143,7 @@ void Formatter::Render(NodePtr root) const {
   stream() << std::endl;
 }
 
-void Formatter::Format(std::ostream& stream, const syntax::SyntaxTree& rhs, const Config config) {
+void Formatter::Format(std::ostream& stream, const cst::SyntaxTree& rhs, const Config config) {
   if (!rhs.GetRoot())
     return;
 

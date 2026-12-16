@@ -1,4 +1,4 @@
-#include "backend/runtime_abi.h"
+#include "compiler/backend/runtime_abi.h"
 
 #include <algorithm>
 #include <bit>
@@ -12,9 +12,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/compile_type.h"
 #include "binary_op.h"
 #include "common.h"
+#include "compiler/backend/compile_type.h"
 #include "heap/color_storage.h"
 #include "heap/header.h"
 #include "heap/heap.h"

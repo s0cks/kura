@@ -1,0 +1,13 @@
+---
+id: UnusedParam
+code: K0062
+title: Unused Parameter
+severity: WARNING
+since: 0.1.0
+category: style
+deprecated: False
+tags: []
+description: "an unused parameter"
+---
+
+An unused parameter

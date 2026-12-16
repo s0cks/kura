@@ -6,7 +6,7 @@
 #include "frontend/syntax/ast_printer.h"
 #include "test_util.h"
 
-namespace kura::syntax::test {
+namespace kura::cst::test {
 namespace {
 using C = uint64_t;
 
@@ -477,4 +477,4 @@ TEST(V1Syntax, AnUnspacedSubtractionOfADigitSuggestsTheSpaces) {
   // a kebab-case name with digits in it is still a name
   EXPECT_TRUE(Tree("let pos-2d-to-3d = 1\nlet a = pos-2d-to-3d")->IsValid());
 }
-}  // namespace kura::syntax::test
+}  // namespace kura::cst::test

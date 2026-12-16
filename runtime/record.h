@@ -1,8 +1,8 @@
 #ifndef KURA_RECORD_H
 #define KURA_RECORD_H
 
-#include "object.h"
-#include "property.h"
+#include "runtime/object.h"
+#include "runtime/property.h"
 
 namespace kura {
 class Record : public TemplateObject<kRecordType> {

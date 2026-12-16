@@ -4,16 +4,16 @@
 #include <functional>
 #include <string>
 
-#include "binary_op.h"
-#include "color.h"
-#include "dom/kind.h"
-#include "frontend/expr.h"
-#include "frontend/math_op.h"
-#include "object.h"
-#include "property.h"
-#include "record.h"
-#include "type_id.h"
-#include "unary_op.h"
+#include "compiler/dom/kind.h"
+#include "compiler/frontend/expr/expr.h"
+#include "compiler/frontend/expr/math_op.h"
+#include "runtime/binary_op.h"
+#include "runtime/color.h"
+#include "runtime/object.h"
+#include "runtime/property.h"
+#include "runtime/record.h"
+#include "runtime/type_id.h"
+#include "runtime/unary_op.h"
 
 namespace kura {
 

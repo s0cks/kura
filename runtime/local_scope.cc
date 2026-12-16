@@ -1,8 +1,8 @@
-#include "local_scope.h"
+#include "runtime/local_scope.h"
 
 #include <sstream>
 
-#include "object.h"
+#include "runtime/object.h"
 
 namespace kura {
 auto LocalVariable::ToString() const -> std::string {
@@ -23,14 +23,23 @@ auto LocalScope::GetLocal(const std::string name) const -> LocalVariable* {
   return pos != std::end(locals_) ? pos->second : nullptr;
 }
 
+auto LocalScope::GetLocal(const String* rhs) -> LocalVariable* {
+  if (!rhs)
+    return nullptr;
+
+  return GetLocal(rhs->GetData().data());
+}
+
 auto LocalScope::GetLocalRecursive(const std::string name) const -> LocalVariable* {
   LocalVariable* result = nullptr;
   auto scope = this;
   while (scope) {
     if ((result = scope->GetLocal(name)))
       goto finished;
+
     scope = scope->GetParent();
   }
+
 finished:
   return result;
 }
@@ -39,6 +48,7 @@ auto LocalScope::CreateLocal(String* name) -> LocalVariable* {
   const auto local = LocalVariable::New(name);
   if (!Insert(local))
     return nullptr;  // TODO(@s0cks): free local
+
   local->SetOwner(this);
   return local;
 }

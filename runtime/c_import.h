@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "c_type.h"
+#include "runtime/c_type.h"
 
 namespace kura {
 // What `use "x.h"` can see: the header is parsed by clang, as a C compiler

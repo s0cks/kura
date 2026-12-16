@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "backend/runtime_abi.h"
+#include "compiler/backend/runtime_abi.h"
 
 namespace kura {
 class Jit {

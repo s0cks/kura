@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/runtime_abi.h"
-
 #if defined(KURA_TRACING_ENABLED) && defined(TRACY_ENABLE)
 #include <tracy/TracyC.h>
 #define KURA_HAS_TRACY_C 1

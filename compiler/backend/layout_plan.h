@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "dom/node.h"
+#include "compiler/dom/node.h"
 #include "layout/layout.h"
 
 namespace kura {
@@ -46,7 +46,6 @@ class LayoutPlan {
   static auto OptionsOf(dom::Node* node, std::vector<std::string>* options, std::string* error) -> bool;
 
  private:
-
  public:
   static constexpr double kDefaultFontSize = 16.0;
   // What an input is when it isn't told: 200px wide, with 4px around its text.

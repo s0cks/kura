@@ -6,22 +6,22 @@
 #include <type_traits>
 
 #include "cmd/cmd.h"
-#include "common.h"
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/cst/cst.h"
+#include "compiler/frontend/cst/parser.h"
 #include "djot.h"
-#include "frontend/syntax/ast.h"
+#include "runtime/common.h"
 #include "runtime/module.h"
 #include "util/pretty_stream.h"
 
-using kura::syntax::BenchmarkDecl;
-using kura::syntax::Binding;
-using kura::syntax::DocComment;
-using kura::syntax::FnDecl;
-using kura::syntax::Module;
-using kura::syntax::MountDecl;
-using kura::syntax::SourceFile;
-using kura::syntax::TestDecl;
-using kura::syntax::TypeDecl;
+using kura::cst::BenchmarkDecl;
+using kura::cst::Binding;
+using kura::cst::DocComment;
+using kura::cst::FnDecl;
+using kura::cst::Module;
+using kura::cst::MountDecl;
+using kura::cst::SourceFile;
+using kura::cst::TestDecl;
+using kura::cst::TypeDecl;
 
 namespace {
 static inline auto Slurp(const std::string& filename) -> std::optional<std::string> {
@@ -32,15 +32,15 @@ static inline auto Slurp(const std::string& filename) -> std::optional<std::stri
   return {std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())};
 }
 
-static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::unique_ptr<kura::syntax::SyntaxTree> {
+static inline auto ParseSyntaxTreeFromFile(const std::string& filename) -> std::unique_ptr<kura::cst::SyntaxTree> {
   const auto contents = Slurp(filename);
   if (!contents)
     return nullptr;
-  return kura::syntax::ParseText(filename, *contents);
+  return kura::cst::ParseText(filename, *contents);
 }
 
 template <typename T>
-concept NameLike = std::convertible_to<T, const kura::syntax::Name> || std::convertible_to<T, std::string_view>;
+concept NameLike = std::convertible_to<T, const kura::cst::Name> || std::convertible_to<T, std::string_view>;
 
 template <typename T>
 concept HasDocComment = requires(const T value) {
@@ -54,7 +54,7 @@ concept HasName = requires(const T value) {
 
 template <typename T>
 concept HasAlias = requires(const T value) {
-  { value.alias } -> std::convertible_to<const kura::syntax::Name&>;
+  { value.alias } -> std::convertible_to<const kura::cst::Name&>;
 };
 
 template <NameLike N>

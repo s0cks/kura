@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "compiler/frontend/syntax/ast.h"
+#include "compiler/frontend/cst/cst.h"
 
 #define NOESIS_VERSION "0.1.0"
 
@@ -43,7 +43,7 @@ struct Hasher64 {
 }  // namespace fnv1a
 
 namespace noesis {
-using namespace kura::syntax;
+using namespace kura::cst;
 
 class Codec {
  public:

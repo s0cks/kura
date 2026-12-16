@@ -9,17 +9,17 @@
 
 namespace kura::lsp {
 // A type as it is written: `Seq<Int>`, `{ x: Float, y: Float }`, `(Int) => Int`.
-auto TypeToString(const syntax::Node* type) -> std::string;
+auto TypeToString(const cst::Node* type) -> std::string;
 
 // `(a: Int, b: String): Node`
-auto ParamsToString(const std::vector<syntax::Node*>& params, bool variadic = false) -> std::string;
+auto ParamsToString(const std::vector<cst::Node*>& params, bool variadic = false) -> std::string;
 
 // `fn name(a: Int): Node`
-auto SignatureOf(const syntax::FnDecl& fn) -> std::string;
-auto SignatureOf(const syntax::ExternDecl& ext) -> std::string;
+auto SignatureOf(const cst::FnDecl& fn) -> std::string;
+auto SignatureOf(const cst::ExternDecl& ext) -> std::string;
 
 // `type State = { ... }` over several lines when it doesn't fit on one.
-auto DeclarationOf(const syntax::TypeDecl& type) -> std::string;
+auto DeclarationOf(const cst::TypeDecl& type) -> std::string;
 
 // The `//` comment lines directly above the line `offset` is on, with the
 // slashes taken off. Empty when there is none.

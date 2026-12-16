@@ -1,4 +1,4 @@
-#include "frontend/module/module.h"
+#include "compiler/frontend/module/module.h"
 
 #include <cstdlib>
 #include <format>
@@ -7,14 +7,14 @@
 #include <set>
 #include <sstream>
 
-#include "frontend/syntax/diagnostic.h"
+#include "compiler/diagnostic/diagnostic.h"
 
 namespace kura::module {
 namespace fs = std::filesystem;
-using syntax::Diagnostic;
-using syntax::DiagnosticCode;
-using syntax::DiagnosticCodes;
-using syntax::Severity;
+using cst::Diagnostic;
+using cst::DiagnosticCode;
+using cst::DiagnosticCodes;
+using cst::Severity;
 
 auto DiskFileSystem::Read(const fs::path& path) const -> std::optional<std::string> {
   std::error_code ec{};
@@ -75,7 +75,7 @@ auto ResolveHeader(const fs::path& importer, const std::string_view header, cons
   return {ResolvedHeader::kFile, Canonicalize(target)};
 }
 
-auto GetImportAlias(const syntax::UseDecl& use) -> std::string {
+auto GetImportAlias(const cst::UseDecl& use) -> std::string {
   if (use.has_alias)
     return use.alias.GetValue();
   return fs::path(use.header).stem().string();
@@ -111,11 +111,11 @@ void Graph::Link(Module& module, std::vector<const Module*>& visiting) {
   module.diagnostics_.clear();
 
   const auto std_root = GetStdRoot();
-  std::vector<std::pair<std::string, const syntax::UseDecl*>> seen{};
+  std::vector<std::pair<std::string, const cst::UseDecl*>> seen{};
   const auto& items = module.tree_->GetRoot()->items;
 
   for (const auto* item : items) {
-    const auto* use = item->As<syntax::UseDecl>();
+    const auto* use = item->As<cst::UseDecl>();
     if (!use || !use->has_header)
       continue;
 
@@ -305,7 +305,7 @@ auto Graph::Build(const fs::path& path, std::string text, std::vector<const Modu
 
   const auto hash = std::hash<std::string>{}(text);
   if (!module.tree_ || module.text_hash_ != hash) {
-    module.tree_ = syntax::ParseText(key, std::move(text));
+    module.tree_ = cst::ParseText(key, std::move(text));
     module.text_hash_ = hash;
   }
 

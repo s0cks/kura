@@ -1,4 +1,4 @@
-#include "gir.h"
+#include "compiler/backend/gir.h"
 
 namespace kura {
 // TODO(@s0cks): duplicate of ir.cc

@@ -16,7 +16,7 @@ struct Position {
   int character;
 
   Position() = default;
-  Position(const syntax::Position pos) :
+  Position(const cst::Position pos) :
     line(pos.line),
     character(pos.column) {}
   Position(const int l, const int c) :
@@ -27,8 +27,8 @@ struct Position {
   auto operator<<(const json_t* rhs) -> Position&;
   void operator>>(json_t* rhs) const;
 
-  operator syntax::Position() const {
-    return syntax::Position{
+  operator cst::Position() const {
+    return cst::Position{
         .line = static_cast<uint32_t>(line),
         .column = static_cast<uint32_t>(character),
     };

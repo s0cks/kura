@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "backend/compile_type.h"
+
 #include "color.h"
 #include "dom/kind.h"
 #include "dom/property.h"

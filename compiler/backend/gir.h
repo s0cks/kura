@@ -5,8 +5,8 @@
 #include <string>
 #include <utility>
 
-#include "backend/layout_plan.h"
-#include "ir.h"
+#include "compiler/backend/ir.h"
+#include "compiler/backend/layout_plan.h"
 
 namespace kura {
 // Where a Tracy zone is, and what it is called. The compiler emits one of these per zone as a constant, so a

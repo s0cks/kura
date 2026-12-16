@@ -8,9 +8,9 @@
 #include <utility>
 #include <vector>
 
-#include "backend/program.h"
-#include "backend/runtime_abi.h"
-#include "backend/runtime_input.h"
+#include "compiler/backend/program.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/runtime_input.h"
 
 namespace kura {
 // A running UI: a Program, the state its `init` and `update` produce, and the way Messages get in and out.

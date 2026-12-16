@@ -3,9 +3,10 @@
 
 #include <ostream>
 
-#include "backend/flow_graph.h"
-#include "backend/ir.h"
-#include "common.h"
+#include "compiler/backend/flow_graph.h"
+#include "compiler/backend/gir.h"
+#include "compiler/backend/ir.h"
+#include "runtime/common.h"
 
 namespace kura {
 class IRPrinter {

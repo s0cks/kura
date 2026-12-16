@@ -1,15 +1,15 @@
-#include "ir.h"
+#include "compiler/backend/ir.h"
 
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
 
-#include "backend/flow_graph.h"
-#include "color.h"
-#include "function.h"
-#include "gir.h"
+#include "compiler/backend/flow_graph.h"
+#include "compiler/backend/gir.h"
 #include "heap/color_model.h"
-#include "local_scope.h"
+#include "runtime/color.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
 
 namespace kura {
 #define DEFINE_ACCEPT(Name)                                   \

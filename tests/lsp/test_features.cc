@@ -102,10 +102,10 @@ auto Apply(const Document& doc, std::vector<TextEdit> edits) -> std::string {
 // ---- diagnostics ------------------------------------------------------------
 
 TEST(DiagnosticTest, SeverityIsMappedByName) {
-  EXPECT_EQ(ToLspSeverity(syntax::Severity::kError), Diagnostic::kError);
-  EXPECT_EQ(ToLspSeverity(syntax::Severity::kWarning), Diagnostic::kWarning);
-  EXPECT_EQ(ToLspSeverity(syntax::Severity::kStyle), Diagnostic::kHint);
-  EXPECT_EQ(ToLspSeverity(syntax::Severity::kNote), Diagnostic::kHint);
+  EXPECT_EQ(ToLspSeverity(cst::Severity::kError), Diagnostic::kError);
+  EXPECT_EQ(ToLspSeverity(cst::Severity::kWarning), Diagnostic::kWarning);
+  EXPECT_EQ(ToLspSeverity(cst::Severity::kStyle), Diagnostic::kHint);
+  EXPECT_EQ(ToLspSeverity(cst::Severity::kNote), Diagnostic::kHint);
 }
 
 TEST(DiagnosticTest, SerializesWithAPlainStringMessageAndKuraSource) {
@@ -461,7 +461,7 @@ TEST(MountLspTest, TheFieldItAddsIsDeclaredAtTheMount) {
   ASSERT_NE(use, nullptr);
   const auto& decl = bindings->GetDecl(use->decl);
   EXPECT_EQ(decl.kind, DeclKind::kField);
-  EXPECT_NE(decl.node->As<syntax::MountDecl>(), nullptr);
+  EXPECT_NE(decl.node->As<cst::MountDecl>(), nullptr);
 
   const auto target = GetDefinition(*doc, At(kMounted, "state.inv", 0, 7));
   ASSERT_TRUE(target);

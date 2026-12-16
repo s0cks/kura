@@ -7,10 +7,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/ir.h"
-#include "backend/layout_plan.h"
-#include "dom/node.h"
-#include "flow_graph_builder.h"
+#include "compiler/backend/flow_graph_builder.h"
+#include "compiler/backend/ir.h"
+#include "compiler/backend/layout_plan.h"
+#include "compiler/dom/node.h"
 
 namespace kura {
 class NodeVisitor;

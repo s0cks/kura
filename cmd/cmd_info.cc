@@ -7,8 +7,8 @@
 
 #include "cli/format.h"
 #include "cmd/cmd.h"
-#include "common.h"
 #include "info/build_info.h"
+#include "runtime/common.h"
 
 namespace kura::cmd {
 struct JsonDeleter {

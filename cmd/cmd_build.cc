@@ -5,7 +5,10 @@
 #include <unistd.h>
 
 #include "cmd/cmd.h"
-#include "frontend/expr_builder.h"
+#include "compiler/backend/c_compile.h"
+#include "compiler/backend/c_header.h"
+#include "compiler/backend/llvm_codegen.h"
+#include "compiler/frontend/expr/expr_builder.h"
 #include "util/depfile_generator.h"
 
 namespace kura::cmd {
@@ -159,14 +162,14 @@ COMMAND_FN(build) {
 
     const auto& tree = root_mod->GetTree();
 
-    syntax::DiagnosticList diagnostics{};
+    cst::DiagnosticList diagnostics{};
     if (!tree.GetDiagnostics().empty())
       diagnostics.Append(tree.GetDiagnostics());
 
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    syntax::Render(std::cerr, tree.GetSource(), diagnostics);
+    cst::Render(std::cerr, tree.GetSource(), diagnostics);
     return EXIT_FAILURE;
   }
 

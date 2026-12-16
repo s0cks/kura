@@ -3,7 +3,7 @@
 
 #include <ostream>
 
-#include "dom/node.h"
+#include "compiler/dom/node.h"
 
 namespace kura::dom {
 class Printer : public Visitor {

@@ -3,20 +3,20 @@
 #include <iostream>
 #include <rang.hpp>
 
-#include "compiler/frontend/syntax/ast.h"
+#include "compiler/frontend/cst/cst.h"
 #include "formatter/config.h"
 #include "formatter/document.h"
 
 namespace kura::fmt {
-using Name = syntax::Name;
+using Name = cst::Name;
 
 static inline auto FormatName(const Name& rhs) -> NodePtr {
   return NewText(!rhs.missing ? rhs.text : "");
 }
 
-static inline bool IsBracedBlock(const syntax::Node* node) {
-  return node && (node->Is<syntax::Block>() || node->Is<syntax::RecordType>() || node->Is<syntax::RecordLit>() ||
-                  node->Is<syntax::RecordUpdate>() || node->Is<syntax::MatchExpr>());
+static inline bool IsBracedBlock(const cst::Node* node) {
+  return node && (node->Is<cst::Block>() || node->Is<cst::RecordType>() || node->Is<cst::RecordLit>() ||
+                  node->Is<cst::RecordUpdate>() || node->Is<cst::MatchExpr>());
 }
 
 struct Parts {
@@ -108,7 +108,7 @@ static inline auto FormatTypeParams(const T& rhs) -> NodePtr {
   return FormatTypeParams(rhs.type_params);
 }
 
-#define LOWER_FN(N) auto DocumentBuilder::Lower##N(const syntax::N& rhs)->NodePtr
+#define LOWER_FN(N) auto DocumentBuilder::Lower##N(const cst::N& rhs)->NodePtr
 
 LOWER_FN(PtrType) {
   Parts parts{};
@@ -150,10 +150,10 @@ LOWER_FN(ConceptDecl) {
   } else {
     parts.push_back(" {");
 
-    std::vector<syntax::Node*> fields{};
-    std::vector<syntax::Node*> laws{};
+    std::vector<cst::Node*> fields{};
+    std::vector<cst::Node*> laws{};
     for (const auto& member : rhs.members) {
-      if (auto* fn = member->As<syntax::Field>())
+      if (auto* fn = member->As<cst::Field>())
         fields.push_back(fn);
       else
         laws.push_back(member);
@@ -569,7 +569,7 @@ LOWER_FN(Defer) {
   Parts parts{};
   parts.push_back("defer ");
 
-  if (const auto* block = rhs.body ? rhs.body->As<syntax::Block>() : nullptr;
+  if (const auto* block = rhs.body ? rhs.body->As<cst::Block>() : nullptr;
       block && block->statements.empty() && block->result && !IsBracedBlock(block->result)) {
     parts.push_back(Lower(*block->result));
     return parts;
@@ -631,8 +631,8 @@ LOWER_FN(Module) {
 
   // use expressions first, then the mounts that follow them
   std::vector<NodePtr> use{};
-  LowerAllOfType<syntax::UseDecl>(use, rhs.items);
-  LowerAllOfType<syntax::MountDecl>(use, rhs.items);
+  LowerAllOfType<cst::UseDecl>(use, rhs.items);
+  LowerAllOfType<cst::MountDecl>(use, rhs.items);
   const auto use_node = use.empty() ? NewEmpty()
                                     : NewConcat({
                                           Punctuate(NewLine(true, true), use),
@@ -644,23 +644,23 @@ LOWER_FN(Module) {
   std::vector<NodePtr> items{};
   if (config_.types_first) {
     for (const auto* item : rhs.items) {
-      if (item->Is<syntax::UseDecl>() || item->Is<syntax::MountDecl>())
+      if (item->Is<cst::UseDecl>() || item->Is<cst::MountDecl>())
         continue;
-      else if (const auto* type_node = item->As<syntax::TypeDecl>())
+      else if (const auto* type_node = item->As<cst::TypeDecl>())
         items.push_back(Lower(*item));
     }
 
     for (const auto* item : rhs.items) {
-      if (item->Is<syntax::UseDecl>() || item->Is<syntax::MountDecl>())
+      if (item->Is<cst::UseDecl>() || item->Is<cst::MountDecl>())
         continue;
-      else if (const auto* type_node = item->As<syntax::TypeDecl>())
+      else if (const auto* type_node = item->As<cst::TypeDecl>())
         continue;
 
       items.push_back(Lower(*item));
     }
   } else {
     for (const auto* item : rhs.items) {
-      if (item->Is<syntax::UseDecl>() || item->Is<syntax::MountDecl>())
+      if (item->Is<cst::UseDecl>() || item->Is<cst::MountDecl>())
         continue;
 
       items.push_back(Lower(*item));
@@ -743,13 +743,13 @@ LOWER_FN(Unary) {
   Parts parts{};
 
   switch (rhs.op) {
-    case syntax::Unary::kNeg:
+    case cst::Unary::kNeg:
       parts.push_back("-");
       break;
-    case kura::syntax::Unary::kNot:
+    case kura::cst::Unary::kNot:
       parts.push_back("!");
       break;
-    case kura::syntax::Unary::kAddrOf:
+    case kura::cst::Unary::kAddrOf:
       parts.push_back("&");
       break;
   }
@@ -761,58 +761,58 @@ LOWER_FN(Unary) {
 LOWER_FN(Binary) {
   std::string op_str;
   switch (rhs.op) {
-    case kura::syntax::Binary::kAdd:
+    case kura::cst::Binary::kAdd:
       op_str = "+";
       break;
-    case kura::syntax::Binary::kSub:
+    case kura::cst::Binary::kSub:
       op_str = "-";
       break;
-    case kura::syntax::Binary::kMul:
+    case kura::cst::Binary::kMul:
       op_str = "*";
       break;
-    case kura::syntax::Binary::kDiv:
+    case kura::cst::Binary::kDiv:
       op_str = "/";
       break;
-    case kura::syntax::Binary::kEq:
+    case kura::cst::Binary::kEq:
       op_str = "==";
       break;
-    case kura::syntax::Binary::kNeq:
+    case kura::cst::Binary::kNeq:
       op_str = "!=";
       break;
-    case kura::syntax::Binary::kAnd:
+    case kura::cst::Binary::kAnd:
       op_str = "&&";
       break;
-    case kura::syntax::Binary::kOr:
+    case kura::cst::Binary::kOr:
       op_str = "||";
       break;
-    case kura::syntax::Binary::kMod:
+    case kura::cst::Binary::kMod:
       op_str = "%";
       break;
-    case kura::syntax::Binary::kCoalesce:
+    case kura::cst::Binary::kCoalesce:
       op_str = "??";
       break;
-    case kura::syntax::Binary::kCompose:
+    case kura::cst::Binary::kCompose:
       op_str = ">>";
       break;
-    case kura::syntax::Binary::kComposeBack:
+    case kura::cst::Binary::kComposeBack:
       op_str = "<<";
       break;
-    case kura::syntax::Binary::kLt:
+    case kura::cst::Binary::kLt:
       op_str = "<";
       break;
-    case kura::syntax::Binary::kLe:
+    case kura::cst::Binary::kLe:
       op_str = "=<";
       break;
-    case kura::syntax::Binary::kGt:
+    case kura::cst::Binary::kGt:
       op_str = ">";
       break;
-    case kura::syntax::Binary::kGe:
+    case kura::cst::Binary::kGe:
       op_str = ">=";
       break;
-    case kura::syntax::Binary::kImplies:
+    case kura::cst::Binary::kImplies:
       op_str = "implies";
       break;
-    case kura::syntax::Binary::kIntersect:
+    case kura::cst::Binary::kIntersect:
       op_str = "&";
       break;
     default:
@@ -820,7 +820,7 @@ LOWER_FN(Binary) {
       break;
   }
 
-  if (rhs.op == kura::syntax::Binary::kImplies) {
+  if (rhs.op == kura::cst::Binary::kImplies) {
     return NewGroup(NewConcat({
         Lower(*rhs.lhs),
         NewText(" implies"),
@@ -859,7 +859,7 @@ LOWER_FN(GivenExpr) {
     parts.push_back(Lower(*rhs.body));
   } else {
     parts.push_back(NewHardLine());
-    if (const auto* block = rhs.body->As<syntax::Block>()) {
+    if (const auto* block = rhs.body->As<cst::Block>()) {
       for (const auto& expr : block->statements)
         parts.push_back(Lower(*expr));
       if (block->result)
@@ -938,22 +938,22 @@ LOWER_FN(Arg) {
   Parts parts{};
 
   switch (rhs.form) {
-    case kura::syntax::Arg::kSpread:
+    case kura::cst::Arg::kSpread:
       parts.push_back("...");
       break;
-    case kura::syntax::Arg::kNamed:
+    case kura::cst::Arg::kNamed:
       parts.push_back(rhs.name);
       if (rhs.value) {
         parts.push_back(": ");
         parts.push_back(Lower(*rhs.value));
       }
       break;
-    case kura::syntax::Arg::kPun:
+    case kura::cst::Arg::kPun:
       // `width:`, the name and nothing after: the value is the one the parser made up
       parts.push_back(rhs.name);
       parts.push_back(":");
       break;
-    case kura::syntax::Arg::kPositional:
+    case kura::cst::Arg::kPositional:
       parts.push_back(Lower(*rhs.value));
       break;
   }
@@ -1295,7 +1295,7 @@ LOWER_FN(Block) {
 
   uint64_t num_sets = 0;
   for (const auto& stmt : rhs.statements) {
-    if (const auto* set = stmt->As<syntax::SetRule>()) {
+    if (const auto* set = stmt->As<cst::SetRule>()) {
       parts.push_back(Lower(*stmt));
       num_sets++;
     }
@@ -1307,7 +1307,7 @@ LOWER_FN(Block) {
     parts.push_back(NewEmpty());
 
   for (const auto& stmt : rhs.statements) {
-    if (const auto* set = stmt->As<syntax::SetRule>())
+    if (const auto* set = stmt->As<cst::SetRule>())
       continue;
 
     parts.push_back(Lower(*stmt));
@@ -1525,7 +1525,7 @@ LOWER_FN(IfExpr) {
       parts.push_back("else");
     }
 
-    if (rhs.else_branch->Is<syntax::IfExpr>()) {
+    if (rhs.else_branch->Is<cst::IfExpr>()) {
       parts.push_back(" ");
       parts.push_back(Lower(*rhs.else_branch));
     } else if (IsBracedBlock(rhs.else_branch)) {
@@ -1618,22 +1618,22 @@ LOWER_FN(UpdateEntry) {
   }
 
   switch (rhs.op) {
-    case syntax::UpdateEntry::Op::kAdd:
+    case cst::UpdateEntry::Op::kAdd:
       parts.push_back(" +=");
       break;
-    case syntax::UpdateEntry::Op::kDiv:
+    case cst::UpdateEntry::Op::kDiv:
       parts.push_back(" /=");
       break;
-    case syntax::UpdateEntry::Op::kMod:
+    case cst::UpdateEntry::Op::kMod:
       parts.push_back(" %=");
       break;
-    case syntax::UpdateEntry::Op::kMul:
+    case cst::UpdateEntry::Op::kMul:
       parts.push_back(" *=");
       break;
-    case syntax::UpdateEntry::Op::kSub:
+    case cst::UpdateEntry::Op::kSub:
       parts.push_back(" -=");
       break;
-    case syntax::UpdateEntry::Op::kSet:
+    case cst::UpdateEntry::Op::kSet:
       parts.push_back(":");
       break;
   }
@@ -1646,11 +1646,11 @@ LOWER_FN(UpdateEntry) {
   return parts;
 }
 
-auto DocumentBuilder::Lower(const syntax::Node& node) -> NodePtr {
+auto DocumentBuilder::Lower(const cst::Node& node) -> NodePtr {
   switch (node.GetKind()) {
 #define LOWER(Name)           \
-  case syntax::Node::k##Name: \
-    return Lower##Name(*node.As<syntax::Name>());
+  case cst::Node::k##Name: \
+    return Lower##Name(*node.As<cst::Name>());
 
     FOR_EACH_NODE(LOWER)
 

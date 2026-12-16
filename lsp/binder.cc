@@ -5,7 +5,7 @@
 #include <unordered_set>
 
 namespace kura::lsp {
-using syntax::Node;
+using cst::Node;
 
 auto GetNamespace(const DeclKind kind) -> Ns {
   switch (kind) {
@@ -109,7 +109,7 @@ class Binder {
     stack_.pop_back();
   }
 
-  static auto IsUsable(const syntax::Name& name) -> bool {
+  static auto IsUsable(const cst::Name& name) -> bool {
     return !name.missing && !name.text.empty() && name.text != "_";
   }
 
@@ -117,7 +117,7 @@ class Binder {
     out_.occurrences_.push_back(occurrence);
   }
 
-  auto Declare(const DeclKind kind, const syntax::Name& name, const Span span, const Node* node, const int32_t parent,
+  auto Declare(const DeclKind kind, const cst::Name& name, const Span span, const Node* node, const int32_t parent,
                const uint32_t visible_from, const Pun pun = Pun::kNone) -> int32_t {
     if (!IsUsable(name))
       return -1;
@@ -146,7 +146,7 @@ class Binder {
   }
 
   // Looks `name` up from the innermost scope outward and records the use.
-  auto Resolve(const syntax::Name& name, const Ns ns, const Pun pun = Pun::kNone, const uint32_t pun_end = 0)
+  auto Resolve(const cst::Name& name, const Ns ns, const Pun pun = Pun::kNone, const uint32_t pun_end = 0)
       -> int32_t {
     if (!IsUsable(name))
       return -1;
@@ -169,7 +169,7 @@ class Binder {
     return -1;
   }
 
-  void GuessField(const syntax::Name& name) {
+  void GuessField(const cst::Name& name) {
     if (IsUsable(name))
       pending_fields_.push_back(PendingField{.span = name.span, .name = name.GetValue()});
   }
@@ -185,13 +185,13 @@ class Binder {
   auto TypeInfoOf(const Node* type) const -> TypeInfo {
     if (!type)
       return {};
-    if (const auto* named = type->As<syntax::NamedType>()) {
+    if (const auto* named = type->As<cst::NamedType>()) {
       const auto it = type_decl_ids_.find(named->name.GetValue());
       if (it != type_decl_ids_.end())
         return {TypeKnowledge::kUser, it->second};
       return {TypeKnowledge::kExternal, 0};
     }
-    if (type->Is<syntax::QualifiedType>())
+    if (type->Is<cst::QualifiedType>())
       return {TypeKnowledge::kExternal, 0};
     return {};
   }
@@ -205,16 +205,16 @@ class Binder {
 
     switch (expr->GetKind()) {
       case Node::kParen:
-        return TypeNodeOf(expr->As<syntax::Paren>()->inner);
+        return TypeNodeOf(expr->As<cst::Paren>()->inner);
       case Node::kVarRef: {
-        const auto it = resolved_by_begin_.find(expr->As<syntax::VarRef>()->name.span.begin);
+        const auto it = resolved_by_begin_.find(expr->As<cst::VarRef>()->name.span.begin);
         if (it == resolved_by_begin_.end())
           return nullptr;
         const auto type = decl_type_.find(it->second);
         return type == decl_type_.end() ? nullptr : type->second;
       }
       case Node::kMember: {
-        const auto* member = expr->As<syntax::Member>();
+        const auto* member = expr->As<cst::Member>();
         const auto info = TypeInfoOf(TypeNodeOf(member->object));
         if (info.knowledge != TypeKnowledge::kUser)
           return nullptr;
@@ -222,22 +222,22 @@ class Binder {
         if (field < 0)
           return nullptr;
         // A field that `mount` added has the type of another file: not this file's to look into.
-        if (out_.decls_[field].node && out_.decls_[field].node->Is<syntax::MountDecl>())
+        if (out_.decls_[field].node && out_.decls_[field].node->Is<cst::MountDecl>())
           return ExternalType();
-        const auto* f = out_.decls_[field].node->As<syntax::Field>();
+        const auto* f = out_.decls_[field].node->As<cst::Field>();
         return f ? f->type : nullptr;
       }
       case Node::kRecordUpdate:
-        return TypeNodeOf(expr->As<syntax::RecordUpdate>()->base);
+        return TypeNodeOf(expr->As<cst::RecordUpdate>()->base);
       case Node::kCall: {
-        const auto* callee = expr->As<syntax::Call>()->callee;
-        const auto* ref = callee ? callee->As<syntax::VarRef>() : nullptr;
+        const auto* callee = expr->As<cst::Call>()->callee;
+        const auto* ref = callee ? callee->As<cst::VarRef>() : nullptr;
         if (!ref)
           return nullptr;
         const auto it = resolved_by_begin_.find(ref->name.span.begin);
         if (it == resolved_by_begin_.end())
           return nullptr;
-        const auto* fn = out_.decls_[it->second].node->As<syntax::FnDecl>();
+        const auto* fn = out_.decls_[it->second].node->As<cst::FnDecl>();
         return fn ? fn->result : nullptr;
       }
       default:
@@ -247,7 +247,7 @@ class Binder {
 
   // Stands for a type from another module, which is known to exist and not known more of.
   static auto ExternalType() -> const Node* {
-    static const Node* type = syntax::QualifiedType::New(Span(0, 0));
+    static const Node* type = cst::QualifiedType::New(Span(0, 0));
     return type;
   }
 
@@ -264,7 +264,7 @@ class Binder {
 
   // `name` is a field of the record whose type is `type`; when the type is
   // known the use is tied to that field for certain, when it isn't, by name.
-  void ResolveField(const syntax::Name& name, const Node* type, const Pun pun = Pun::kNone,
+  void ResolveField(const cst::Name& name, const Node* type, const Pun pun = Pun::kNone,
                     const uint32_t pun_end = 0) {
     if (!IsUsable(name))
       return;
@@ -292,31 +292,31 @@ class Binder {
     if (!type)
       return;
 
-    if (const auto* record = type->As<syntax::RecordType>()) {
+    if (const auto* record = type->As<cst::RecordType>()) {
       for (const auto* f : record->fields) {
-        const auto* field = f->As<syntax::Field>();
+        const auto* field = f->As<cst::Field>();
         if (!field)
           continue;
         Declare(DeclKind::kField, field->name, field->span, field, owner, 0);
         DeclareFields(field->type, owner);
       }
-    } else if (const auto* variant = type->As<syntax::VariantType>()) {
+    } else if (const auto* variant = type->As<cst::VariantType>()) {
       DeclareFields(variant->payload, owner);
-    } else if (const auto* un = type->As<syntax::UnionType>()) {
+    } else if (const auto* un = type->As<cst::UnionType>()) {
       for (const auto* member : un->members)
         DeclareFields(member, owner);
-    } else if (const auto* named = type->As<syntax::NamedType>()) {
+    } else if (const auto* named = type->As<cst::NamedType>()) {
       for (const auto* arg : named->args)
         DeclareFields(arg, owner);
     }
   }
 
-  void DeclareVariants(const syntax::TypeDecl* decl, const int32_t owner) {
+  void DeclareVariants(const cst::TypeDecl* decl, const int32_t owner) {
     const auto declare = [&](const Node* member) {
-      if (const auto* variant = member->As<syntax::VariantType>()) {
+      if (const auto* variant = member->As<cst::VariantType>()) {
         variant_nodes_.insert(variant);
         Declare(DeclKind::kVariant, variant->name, variant->span, variant, owner, 0);
-      } else if (const auto* named = member->As<syntax::NamedType>()) {
+      } else if (const auto* named = member->As<cst::NamedType>()) {
         // `Reset` in `Increment | Reset` names a variant, unless there is a
         // type called that: then it is the type.
         if (named->args.empty() && !named->name.missing && !IsBuiltinType(named->name.text) &&
@@ -327,23 +327,23 @@ class Binder {
       }
     };
 
-    if (const auto* un = decl->type ? decl->type->As<syntax::UnionType>() : nullptr) {
+    if (const auto* un = decl->type ? decl->type->As<cst::UnionType>() : nullptr) {
       for (const auto* member : un->members)
         declare(member);
-    } else if (decl->type && decl->type->Is<syntax::VariantType>()) {
+    } else if (decl->type && decl->type->Is<cst::VariantType>()) {
       declare(decl->type);
     }
   }
 
   // `mount inv` adds a field `inv` to `State`, written nowhere in the file. It is
   // declared at the `mount` so that `state.inv` has a definition to go to.
-  void HoistMounts(const syntax::Module* root) {
+  void HoistMounts(const cst::Module* root) {
     const auto state = type_decl_ids_.find("State");
     if (state == type_decl_ids_.end())
       return;
 
     for (const auto* item : root->items) {
-      const auto* mount = item->As<syntax::MountDecl>();
+      const auto* mount = item->As<cst::MountDecl>();
       if (!mount || !IsUsable(mount->alias))
         continue;
 
@@ -355,31 +355,31 @@ class Binder {
     }
   }
 
-  void Hoist(const syntax::Module* root) {
+  void Hoist(const cst::Module* root) {
     for (const auto* item : root->items) {
-      if (const auto* type = item->As<syntax::TypeDecl>(); type && !type->name.missing)
+      if (const auto* type = item->As<cst::TypeDecl>(); type && !type->name.missing)
         declared_types_.insert(type->name.GetValue());
     }
 
     for (const auto* item : root->items) {
-      if (const auto* fn = item->As<syntax::FnDecl>()) {
+      if (const auto* fn = item->As<cst::FnDecl>()) {
         const auto id = Declare(DeclKind::kFn, fn->name, fn->span, fn, -1, 0);
         if (id >= 0)
           hoisted_[fn] = static_cast<uint32_t>(id);
-      } else if (const auto* ext = item->As<syntax::ExternDecl>()) {
+      } else if (const auto* ext = item->As<cst::ExternDecl>()) {
         Declare(DeclKind::kExtern, ext->c_name, ext->span, ext, -1, 0);
-      } else if (const auto* type = item->As<syntax::TypeDecl>()) {
+      } else if (const auto* type = item->As<cst::TypeDecl>()) {
         const auto id = Declare(DeclKind::kType, type->name, type->span, type, -1, 0);
         if (id >= 0)
           type_decl_ids_[type->name.GetValue()] = static_cast<uint32_t>(id);
         DeclareVariants(type, id);
         DeclareFields(type->type, id);
-      } else if (const auto* use = item->As<syntax::UseDecl>()) {
+      } else if (const auto* use = item->As<cst::UseDecl>()) {
         if (use->has_alias) {
           Declare(DeclKind::kAlias, use->alias, use->span, use, -1, 0);
         } else if (use->has_header) {
           // `use "math.h"` is called `math` unless it says otherwise.
-          syntax::Name alias{};
+          cst::Name alias{};
           alias.span = use->header_span;
           alias.text = std::filesystem::path(use->header).stem().string();
           alias.missing = false;
@@ -390,7 +390,7 @@ class Binder {
             out_.occurrences_.pop_back();
           }
         }
-      } else if (const auto* binding = item->As<syntax::Binding>(); binding && !binding->pattern) {
+      } else if (const auto* binding = item->As<cst::Binding>(); binding && !binding->pattern) {
         const auto id = Declare(DeclKind::kLet, binding->name, binding->span, binding, -1, 0);
         if (id >= 0)
           hoisted_[binding] = static_cast<uint32_t>(id);
@@ -408,20 +408,20 @@ class Binder {
 
     switch (pattern->GetKind()) {
       case Node::kBindingPattern: {
-        const auto* p = pattern->As<syntax::BindingPattern>();
+        const auto* p = pattern->As<cst::BindingPattern>();
         const auto id = Declare(kind, p->name, p->span, p, -1, visible_from);
         if (id >= 0 && type_hint)
           decl_type_[static_cast<uint32_t>(id)] = type_hint;
         break;
       }
       case Node::kVariantPattern: {
-        const auto* p = pattern->As<syntax::VariantPattern>();
+        const auto* p = pattern->As<cst::VariantPattern>();
         const auto variant = Resolve(p->name, Ns::kType);
         // `Resized(size)` binds what `Resized(Size)` carries.
         const Node* payload_type = nullptr;
         if (variant >= 0) {
           if (const auto* v =
-                  out_.decls_[variant].node ? out_.decls_[variant].node->As<syntax::VariantType>() : nullptr)
+                  out_.decls_[variant].node ? out_.decls_[variant].node->As<cst::VariantType>() : nullptr)
             payload_type = v->payload;
         }
         VisitPattern(p->payload, kind, visible_from, payload_type);
@@ -429,7 +429,7 @@ class Binder {
       }
       case Node::kTypePattern: {
         // `inv.Message`: a type of the file `inv` is.
-        const auto* p = pattern->As<syntax::TypePattern>();
+        const auto* p = pattern->As<cst::TypePattern>();
         const auto alias = Resolve(p->qualifier, Ns::kValue);
         if (alias >= 0 && IsUsable(p->member)) {
           out_.qualified_.push_back(QualifiedRef{.span = p->member.span,
@@ -440,12 +440,12 @@ class Binder {
         break;
       }
       case Node::kRecordPattern: {
-        const auto* p = pattern->As<syntax::RecordPattern>();
+        const auto* p = pattern->As<cst::RecordPattern>();
         int32_t record = -1;
         if (p->has_type)
           record = Resolve(p->type_name, Ns::kType);
         for (const auto* f : p->fields) {
-          const auto* field = f->As<syntax::FieldPattern>();
+          const auto* field = f->As<cst::FieldPattern>();
           if (!field)
             continue;
 
@@ -460,7 +460,7 @@ class Binder {
 
           const Node* field_type = nullptr;
           if (field_decl >= 0) {
-            if (const auto* fd = out_.decls_[field_decl].node->As<syntax::Field>())
+            if (const auto* fd = out_.decls_[field_decl].node->As<cst::Field>())
               field_type = fd->type;
           }
 
@@ -494,7 +494,7 @@ class Binder {
 
     switch (type->GetKind()) {
       case Node::kNamedType: {
-        const auto* t = type->As<syntax::NamedType>();
+        const auto* t = type->As<cst::NamedType>();
         if (!variant_nodes_.contains(t))
           Resolve(t->name, Ns::kType);
         for (const auto* arg : t->args)
@@ -502,7 +502,7 @@ class Binder {
         break;
       }
       case Node::kQualifiedType: {
-        const auto* t = type->As<syntax::QualifiedType>();
+        const auto* t = type->As<cst::QualifiedType>();
         const auto alias = Resolve(t->qualifier, Ns::kValue);
         if (alias >= 0 && IsUsable(t->member)) {
           out_.qualified_.push_back(QualifiedRef{.span = t->member.span,
@@ -515,7 +515,7 @@ class Binder {
         break;
       }
       case Node::kVariantType: {
-        const auto* t = type->As<syntax::VariantType>();
+        const auto* t = type->As<cst::VariantType>();
         if (!variant_nodes_.contains(t))
           Resolve(t->name, Ns::kType);
         VisitType(t->payload);
@@ -536,14 +536,14 @@ class Binder {
       Visit(node);
   }
 
-  void VisitAll(const std::vector<syntax::Directive*>& nodes) {
+  void VisitAll(const std::vector<cst::Directive*>& nodes) {
     for (const auto* node : nodes)
       Visit(node);
   }
 
   void VisitParams(const std::vector<Node*>& params, const DeclKind kind, const int32_t parent) {
     for (const auto* p : params) {
-      const auto* param = p->As<syntax::Param>();
+      const auto* param = p->As<cst::Param>();
       if (!param)
         continue;
       const auto id = Declare(kind, param->name, param->span, param, parent, out_.scopes_[Current()].span.begin);
@@ -553,7 +553,7 @@ class Binder {
     }
   }
 
-  void VisitBinding(const syntax::Binding* b) {
+  void VisitBinding(const cst::Binding* b) {
     VisitAll(b->directives);
     VisitType(b->annotation);
     expected_ = b->annotation;
@@ -603,7 +603,7 @@ class Binder {
 
     switch (node->GetKind()) {
       case Node::kFnDecl: {
-        const auto* fn = node->As<syntax::FnDecl>();
+        const auto* fn = node->As<cst::FnDecl>();
         VisitAll(fn->directives);
         PushScope(fn->span);
         const auto it = hoisted_.find(fn);
@@ -617,7 +617,7 @@ class Binder {
         break;
       }
       case Node::kExternDecl: {
-        const auto* ext = node->As<syntax::ExternDecl>();
+        const auto* ext = node->As<cst::ExternDecl>();
         VisitAll(ext->directives);
         PushScope(ext->span);
         VisitParams(ext->params, DeclKind::kParam, -1);
@@ -627,7 +627,7 @@ class Binder {
         break;
       }
       case Node::kTypeDecl: {
-        const auto* type = node->As<syntax::TypeDecl>();
+        const auto* type = node->As<cst::TypeDecl>();
         VisitAll(type->directives);
         PushScope(type->span);
         for (const auto& param : type->type_params)
@@ -637,37 +637,37 @@ class Binder {
         break;
       }
       case Node::kBinding:
-        VisitBinding(node->As<syntax::Binding>());
+        VisitBinding(node->As<cst::Binding>());
         break;
       case Node::kArg: {
-        const auto* arg = node->As<syntax::Arg>();
-        if (arg->form == syntax::Arg::kPun)
+        const auto* arg = node->As<cst::Arg>();
+        if (arg->form == cst::Arg::kPun)
           Resolve(arg->name, Ns::kValue, Pun::kArg, arg->span.end);
         else
           Visit(arg->value);
         break;
       }
       case Node::kRecordLit: {
-        const auto* record = node->As<syntax::RecordLit>();
+        const auto* record = node->As<cst::RecordLit>();
         for (const auto* e : record->entries) {
-          const auto* entry = e->As<syntax::Arg>();
+          const auto* entry = e->As<cst::Arg>();
           if (!entry) {
             Visit(e);
             continue;
           }
-          if (entry->form == syntax::Arg::kNamed)
+          if (entry->form == cst::Arg::kNamed)
             ResolveField(entry->name, expected);
-          else if (entry->form == syntax::Arg::kPun)
+          else if (entry->form == cst::Arg::kPun)
             ResolveField(entry->name, expected, Pun::kArg, entry->span.end);
           Visit(entry);
         }
         break;
       }
       case Node::kRecordUpdate: {
-        const auto* update = node->As<syntax::RecordUpdate>();
+        const auto* update = node->As<cst::RecordUpdate>();
         Visit(update->base);
         for (const auto* e : update->entries) {
-          const auto* entry = e->As<syntax::UpdateEntry>();
+          const auto* entry = e->As<cst::UpdateEntry>();
           if (!entry)
             continue;
           // Only the first name of `pos.x` is a field of the record being
@@ -679,16 +679,16 @@ class Binder {
         break;
       }
       case Node::kVarRef:
-        Resolve(node->As<syntax::VarRef>()->name, Ns::kValue);
+        Resolve(node->As<cst::VarRef>()->name, Ns::kValue);
         break;
       case Node::kVariantRef:
-        Resolve(node->As<syntax::VariantRef>()->name, Ns::kType);
+        Resolve(node->As<cst::VariantRef>()->name, Ns::kType);
         break;
       case Node::kMember: {
-        const auto* member = node->As<syntax::Member>();
+        const auto* member = node->As<cst::Member>();
         Visit(member->object);
         // `alias.name` reaches into a header, which is not in this file.
-        const auto* object = member->object ? member->object->As<syntax::VarRef>() : nullptr;
+        const auto* object = member->object ? member->object->As<cst::VarRef>() : nullptr;
         bool qualified = false;
         if (object && !out_.occurrences_.empty()) {
           const auto& last = out_.occurrences_.back();
@@ -703,7 +703,7 @@ class Binder {
         break;
       }
       case Node::kBlock: {
-        const auto* block = node->As<syntax::Block>();
+        const auto* block = node->As<cst::Block>();
         PushScope(block->span);
         VisitAll(block->statements);
         expected_ = expected;
@@ -712,7 +712,7 @@ class Binder {
         break;
       }
       case Node::kIfExpr: {
-        const auto* expr = node->As<syntax::IfExpr>();
+        const auto* expr = node->As<cst::IfExpr>();
         const auto end = expr->then_branch ? expr->then_branch->span.end : expr->span.end;
         expected_in_branch_ = expected;
         VisitCondition(expr->condition, expr->then_branch, Span(expr->span.begin, end));
@@ -721,18 +721,18 @@ class Binder {
         break;
       }
       case Node::kWhenExpr: {
-        const auto* expr = node->As<syntax::WhenExpr>();
+        const auto* expr = node->As<cst::WhenExpr>();
         VisitCondition(expr->condition, expr->body, expr->span);
         break;
       }
       case Node::kIsExpr: {
-        const auto* expr = node->As<syntax::IsExpr>();
+        const auto* expr = node->As<cst::IsExpr>();
         Visit(expr->value);
         VisitPattern(expr->pattern, DeclKind::kPatternBinding, expr->pattern ? expr->pattern->span.end : 0);
         break;
       }
       case Node::kMatchExpr: {
-        const auto* match = node->As<syntax::MatchExpr>();
+        const auto* match = node->As<cst::MatchExpr>();
         Visit(match->scrutinee);
         for (const auto* arm : match->arms) {
           expected_ = expected;
@@ -742,10 +742,10 @@ class Binder {
       }
       case Node::kParen:
         expected_ = expected;
-        Visit(node->As<syntax::Paren>()->inner);
+        Visit(node->As<cst::Paren>()->inner);
         break;
       case Node::kMatchArm: {
-        const auto* arm = node->As<syntax::MatchArm>();
+        const auto* arm = node->As<cst::MatchArm>();
         PushScope(arm->span);
         VisitPattern(arm->pattern, DeclKind::kPatternBinding, arm->span.begin);
         Visit(arm->guard);
@@ -755,12 +755,12 @@ class Binder {
         break;
       }
       case Node::kForExpr: {
-        const auto* expr = node->As<syntax::ForExpr>();
+        const auto* expr = node->As<cst::ForExpr>();
         Visit(expr->iterable);
         Visit(expr->initial);
         PushScope(expr->span);
         Declare(DeclKind::kForIndex, expr->first, expr->span, expr, -1, expr->span.begin);
-        if (expr->second && expr->second->Is<syntax::BindingPattern>())
+        if (expr->second && expr->second->Is<cst::BindingPattern>())
           VisitPattern(expr->second, DeclKind::kForElement, expr->span.begin);
         else
           VisitPattern(expr->second, DeclKind::kPatternBinding, expr->span.begin);
@@ -772,7 +772,7 @@ class Binder {
         break;
       }
       case Node::kLambda: {
-        const auto* lambda = node->As<syntax::Lambda>();
+        const auto* lambda = node->As<cst::Lambda>();
         PushScope(lambda->span);
         for (const auto& param : lambda->params)
           Declare(DeclKind::kLambdaParam, param, param.span, lambda, -1, lambda->span.begin);
@@ -781,7 +781,7 @@ class Binder {
         break;
       }
       case Node::kUiElement: {
-        const auto* element = node->As<syntax::UiElement>();
+        const auto* element = node->As<cst::UiElement>();
         VisitAll(element->directives);
         VisitProps(element->props);
         PushScope(element->span);
@@ -790,10 +790,10 @@ class Binder {
         break;
       }
       case Node::kSetRule:
-        VisitProps(node->As<syntax::SetRule>()->props);
+        VisitProps(node->As<cst::SetRule>()->props);
         break;
       case Node::kTestDecl: {
-        const auto* test = node->As<syntax::TestDecl>();
+        const auto* test = node->As<cst::TestDecl>();
         VisitAll(test->directives);
         PushScope(test->span);
         Visit(test->body);
@@ -804,7 +804,7 @@ class Binder {
         break;
       case Node::kMountDecl:
         // `mount inv` is a use of the name `inv` that `use ... as inv` made.
-        Resolve(node->As<syntax::MountDecl>()->alias, Ns::kValue);
+        Resolve(node->As<cst::MountDecl>()->alias, Ns::kValue);
         break;
       default:
         node->ForEachChild([&](const Node* child) {
@@ -818,7 +818,7 @@ class Binder {
   explicit Binder(Bindings& out) :
     out_(out) {}
 
-  void Run(const syntax::Module* root) {
+  void Run(const cst::Module* root) {
     PushScope(Span(0, UINT32_MAX));
     Hoist(root);
     for (const auto* item : root->items)
@@ -844,7 +844,7 @@ class Binder {
   }
 };
 
-auto Bindings::Build(const syntax::Module* root) -> std::unique_ptr<Bindings> {
+auto Bindings::Build(const cst::Module* root) -> std::unique_ptr<Bindings> {
   auto bindings = std::make_unique<Bindings>();
   if (!root)
     return bindings;

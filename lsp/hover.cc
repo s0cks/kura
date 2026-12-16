@@ -61,16 +61,16 @@ auto MakeHover(Document& doc, const Span span, std::string markdown) -> Hover {
 
 // The element or `set` rule's tag and properties, which are not declared in
 // the file but known to the compiler.
-auto HoverElement(Document& doc, const syntax::Node* node, const uint32_t offset) -> std::optional<Hover> {
-  const syntax::Name* tag = nullptr;
-  const std::vector<syntax::Node*>* props = nullptr;
+auto HoverElement(Document& doc, const cst::Node* node, const uint32_t offset) -> std::optional<Hover> {
+  const cst::Name* tag = nullptr;
+  const std::vector<cst::Node*>* props = nullptr;
   Span head{};
 
-  if (const auto* element = node->As<syntax::UiElement>()) {
+  if (const auto* element = node->As<cst::UiElement>()) {
     tag = &element->tag;
     props = &element->props;
     head = Span(element->span.begin, element->tag.span.end);
-  } else if (const auto* set = node->As<syntax::SetRule>()) {
+  } else if (const auto* set = node->As<cst::SetRule>()) {
     tag = &set->tag;
     props = &set->props;
     head = Span(set->span.begin, set->tag.span.end);
@@ -86,7 +86,7 @@ auto HoverElement(Document& doc, const syntax::Node* node, const uint32_t offset
     return MakeHover(doc, tag->span, DescribeElement(*kind, tag->text));
 
   for (const auto* p : *props) {
-    const auto* arg = p->As<syntax::Arg>();
+    const auto* arg = p->As<cst::Arg>();
     if (!arg || arg->name.missing || !arg->name.span.Touches(offset))
       continue;
     if (const auto* def = dom::FindProperty(*kind, arg->name.text))
@@ -116,12 +116,12 @@ auto GetHover(Document& doc, const Position& pos, ModuleResolver* modules) -> st
     }
   }
 
-  const auto path = syntax::FindPathAt(doc.GetTree()->GetRoot(), offset);
+  const auto path = cst::FindPathAt(doc.GetTree()->GetRoot(), offset);
   if (path.empty())
     return std::nullopt;
 
   // A built-in type is not declared anywhere.
-  if (const auto* named = path.back()->As<syntax::NamedType>(); named && named->name.span.Touches(offset)) {
+  if (const auto* named = path.back()->As<cst::NamedType>(); named && named->name.span.Touches(offset)) {
     const auto text = DescribeBuiltinType(named->name.text);
     if (!text.empty()) {
       return MakeHover(doc, named->name.span,
@@ -131,7 +131,7 @@ auto GetHover(Document& doc, const Position& pos, ModuleResolver* modules) -> st
 
   // The closest element around the cursor decides what its properties are.
   for (auto it = path.rbegin(); it != path.rend(); ++it) {
-    if ((*it)->Is<syntax::UiElement>() || (*it)->Is<syntax::SetRule>()) {
+    if ((*it)->Is<cst::UiElement>() || (*it)->Is<cst::SetRule>()) {
       if (auto hover = HoverElement(doc, *it, offset))
         return hover;
       break;

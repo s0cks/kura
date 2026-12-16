@@ -4,14 +4,15 @@
 #include <ostream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
-#include "backend/flow_graph.h"
-#include "backend/ir.h"
-#include "backend/layout_plan.h"
-#include "common.h"
-#include "dom/node.h"
-#include "frontend/expr.h"
+#include "compiler/backend/flow_graph.h"
+#include "compiler/backend/gir.h"
+#include "compiler/backend/ir.h"
+#include "compiler/dom/node.h"
+#include "compiler/frontend/expr/expr.h"
+#include "runtime/common.h"
 
 namespace kura {
 class Module;

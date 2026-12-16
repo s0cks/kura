@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-#include "backend/compile_type.h"
-#include "dom/kind.h"
+#include "compiler/backend/compile_type.h"
+#include "compiler/dom/kind.h"
 
 namespace kura {
 class Object;

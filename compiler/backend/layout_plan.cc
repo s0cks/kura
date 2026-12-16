@@ -1,10 +1,10 @@
-#include "backend/layout_plan.h"
+#include "compiler/backend/layout_plan.h"
 
 #include <atomic>
 #include <cstring>
 
-#include "frontend/expr.h"
-#include "object.h"
+#include "compiler/frontend/expr/expr.h"
+#include "runtime/object.h"
 
 namespace kura {
 namespace {
@@ -231,7 +231,9 @@ auto LayoutPlan::ApplyLine(dom::Node* node, layout::Style* style, std::string* e
   auto vertical = false;
   if (const auto property = node->FindProperty("direction")) {
     if (!property->IsConstant() || property->constant->GetType() != kStringType) {
-      *error = "#line 'direction' has to be a constant for now: it is \"horizontal\" or \"vertical\", and decides how the line is laid out";
+      *error =
+          "#line 'direction' has to be a constant for now: it is \"horizontal\" or \"vertical\", and decides how the "
+          "line is laid out";
       return false;
     }
     vertical = StringOf(property->constant) == "vertical";
@@ -273,16 +275,18 @@ auto LayoutPlan::OptionsOf(dom::Node* node, std::vector<std::string>* options, s
 
   const auto seq = property->expr->AsSeq();
   if (!seq) {
-    *error = "#select 'options' has to be written out, as in [\"Easy\", \"Hard\"], for now: its menu is laid out before "
-             "the view runs";
+    *error =
+        "#select 'options' has to be written out, as in [\"Easy\", \"Hard\"], for now: its menu is laid out before "
+        "the view runs";
     return false;
   }
 
   for (const auto child : seq->GetChildren()) {
     const auto literal = child ? child->AsLiteral() : nullptr;
     if (!literal || !literal->GetValue() || literal->GetValue()->GetType() != kStringType) {
-      *error = "#select 'options' has to be strings that are written out for now: its menu is laid out before the view "
-               "runs";
+      *error =
+          "#select 'options' has to be strings that are written out for now: its menu is laid out before the view "
+          "runs";
       return false;
     }
     options->push_back(StringOf(literal->GetValue()));
@@ -427,8 +431,8 @@ auto LayoutPlan::Add(dom::Node* node, dom::Node* root, const layout::NodeId pare
         NumberOf(property->constant, &size);
     }
     std::string family{};
-    if (const auto property = node->FindProperty("font-family"); property && property->IsConstant() &&
-                                                                 property->constant->GetType() == kStringType)
+    if (const auto property = node->FindProperty("font-family");
+        property && property->IsConstant() && property->constant->GetType() == kStringType)
       family = StringOf(property->constant);
     for (size_t i = 0; i < options.size() + 3; i++) {
       font_sizes_[id + 1 + i] = size;

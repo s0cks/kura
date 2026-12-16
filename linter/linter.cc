@@ -10,14 +10,14 @@
 #include <memory>
 #include <print>
 
+#include "compiler/diagnostic/diagnostic.h"
+#include "compiler/frontend/source.h"
 #include "compiler/frontend/span.h"
-#include "compiler/frontend/syntax/diagnostic.h"
-#include "compiler/frontend/syntax/source.h"
 #include "heap/heap.h"
 #include "scheme.h"
 
 namespace kura::lint {
-using namespace kura::syntax;
+using namespace kura::cst;
 
 static inline auto ToJson(const SourceFile& source, const std::vector<Label>& labels) -> json_t* {
   if (labels.empty())
@@ -50,7 +50,7 @@ static inline auto ToJson(const std::vector<std::string>& notes) -> json_t* {
 
 [[nodiscard]] static inline auto ToJson(const SourceFile& source, const Diagnostic& diag) -> json_t* {
   json_t* d = json_object();
-  json_object_set(d, "severity", json_string(kura::syntax::ToString(diag.severity).data()));
+  json_object_set(d, "severity", json_string(kura::cst::ToString(diag.severity).data()));
   json_object_set(d, "code", CodeToJson(diag.code));
   json_object_set(d, "message", json_string(diag.message.c_str()));
   if (!diag.help.empty())
@@ -278,10 +278,10 @@ void Linter::Lint(SyntaxTree& tree) noexcept {
   auto& diagnostics = tree.GetDiagnostics();
   state_.RegisterDiagnosticBuiltins(diagnostics);
 
-  std::vector<const syntax::Node*> stack{tree.GetRoot()};
-  std::vector<const syntax::Node*> children;
+  std::vector<const cst::Node*> stack{tree.GetRoot()};
+  std::vector<const cst::Node*> children;
   while (!stack.empty()) {
-    const syntax::Node* node = stack.back();
+    const cst::Node* node = stack.back();
     stack.pop_back();
 
     const scm::Value args[] = {scm::Value::FromNode(node)};
@@ -293,7 +293,7 @@ void Linter::Lint(SyntaxTree& tree) noexcept {
     }
 
     children.clear();
-    node->ForEachChild([&children](const syntax::Node* child) {
+    node->ForEachChild([&children](const cst::Node* child) {
       children.push_back(child);
     });
 
@@ -311,13 +311,13 @@ void Linter::Lint(SyntaxTree& tree) noexcept {
 
   switch (GetFormat()) {
     case cli::Format::kPlain:
-      syntax::Render(std::cout, source, diagnostics, {.color = false, .tab_width = 2});
+      cst::Render(std::cout, source, diagnostics, {.color = false, .tab_width = 2});
       break;
     case cli::Format::kColored:
-      syntax::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
+      cst::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
       break;
     case cli::Format::kPretty:
-      syntax::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
+      cst::Render(std::cout, source, diagnostics, {.color = true, .tab_width = 2});
       break;
     case cli::Format::kJson:
       PrintJson(std::cout, source, diagnostics);
@@ -328,7 +328,7 @@ void Linter::Lint(SyntaxTree& tree) noexcept {
   }
 }
 
-auto Linter::RulesFor(const syntax::Node& node) -> const std::vector<const RegisteredRule*>& {
+auto Linter::RulesFor(const cst::Node& node) -> const std::vector<const RegisteredRule*>& {
   const auto kind = static_cast<size_t>(node.GetKind());
   if (kind >= by_kind_.size()) {
     by_kind_.resize(kind + 1);

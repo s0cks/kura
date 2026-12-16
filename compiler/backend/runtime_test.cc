@@ -12,12 +12,12 @@
 
 #include "cli/charts.h"
 #include "cli/cli.h"
-#include "frontend/syntax/source.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/test_suite_state.h"
+#include "compiler/frontend/source.h"
 #include "heap/objects.h"
 #include "runtime/binary_op.h"
-#include "runtime_abi.h"
-#include "test_suite.h"
-#include "test_suite_state.h"
+#include "runtime/test_suite.h"
 #include "tracing/tracing.h"
 #include "util/pretty_stream.h"
 
@@ -76,7 +76,7 @@ auto Digits(uint32_t value) -> size_t {
   return digits;
 }
 
-static const kura::syntax::SourceFile* source_ = nullptr;
+static const kura::cst::SourceFile* source_ = nullptr;
 
 class TestResultRenderer {
  public:
@@ -309,7 +309,7 @@ auto RecordFailure(const uint64_t line, const uint64_t col, const uint64_t lengt
 
   kura::Span span{0, 0};
   if (source_ != nullptr && line > 0) {
-    kura::syntax::Position pos{
+    kura::cst::Position pos{
         .line = static_cast<uint32_t>(line - 1),
         .column = col > 0 ? static_cast<uint32_t>(col - 1) : 0,
     };
@@ -357,7 +357,7 @@ static inline void RecordSkippedTest(const uint64_t duration_ms) {
 }  // namespace
 
 extern "C" {
-void kura_rt_set_source(const kura::syntax::SourceFile* source) {
+void kura_rt_set_source(const kura::cst::SourceFile* source) {
   source_ = source;
 }
 

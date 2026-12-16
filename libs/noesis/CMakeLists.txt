@@ -8,7 +8,7 @@ target_include_directories(noesis-core
 target_link_libraries(noesis-core
   PUBLIC jansson::jansson
          djot
-         kura-syntax)
+         kura-cst)
 target_compile_features(noesis-core
   PRIVATE cxx_std_26)
 

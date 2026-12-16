@@ -1,0 +1,13 @@
+---
+id: UnusedFunction
+code: K0062
+title: Unused Function
+severity: WARNING
+since: 0.1.0
+category: style
+deprecated: False
+tags: []
+description: "An unused function"
+---
+
+An unused function

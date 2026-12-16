@@ -148,7 +148,7 @@ auto FindRenameable(Document& doc, const Position& pos) -> std::expected<Renamea
         std::format("`{}` is the name Kura gives the header; write `as <name>` after the `use` to choose one", decl.name));
   }
 
-  if (decl.kind == DeclKind::kField && decl.node && decl.node->Is<syntax::MountDecl>()) {
+  if (decl.kind == DeclKind::kField && decl.node && decl.node->Is<cst::MountDecl>()) {
     return std::unexpected(std::format(
         "`{}` is a field that `mount {}` adds; rename the name the `use` gives the module instead, and the field follows",
         decl.name, decl.name));
@@ -238,7 +238,7 @@ auto Rename(Document& doc, const Position& pos, const std::string& new_name)
   std::vector<const Occurrence*> occurrences = bindings.GetOccurrences(decl.id, false);
   if (decl.kind == DeclKind::kAlias) {
     for (const auto& other : bindings.GetDecls()) {
-      if (other.kind != DeclKind::kField || !other.node || !other.node->Is<syntax::MountDecl>() || other.name != decl.name)
+      if (other.kind != DeclKind::kField || !other.node || !other.node->Is<cst::MountDecl>() || other.name != decl.name)
         continue;
       for (const auto* sibling : bindings.GetChildren(static_cast<uint32_t>(other.parent))) {
         if (sibling->kind == DeclKind::kField && sibling->name == bare && sibling->id != other.id)

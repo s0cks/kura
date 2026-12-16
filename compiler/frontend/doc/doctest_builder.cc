@@ -70,7 +70,7 @@ void EmitCodeBlockAsTest(SynthesizedDocTests& out, std::string_view symbol_name,
   EmitLine(out, "", fence_line);
 }
 
-void ExtractDocCommentTests(const syntax::SourceFile& source, const syntax::DocComment& doc,
+void ExtractDocCommentTests(const cst::SourceFile& source, const cst::DocComment& doc,
                             std::string_view symbol_name, SynthesizedDocTests& out) {
   if (doc.IsEmpty())
     return;
@@ -101,7 +101,7 @@ void ExtractDocCommentTests(const syntax::SourceFile& source, const syntax::DocC
 }
 }  // namespace
 
-auto BuildSynthesizedDocTests(const syntax::SyntaxTree& tree, std::string_view filter) -> SynthesizedDocTests {
+auto BuildSynthesizedDocTests(const cst::SyntaxTree& tree, std::string_view filter) -> SynthesizedDocTests {
   const auto& source = tree.GetSource();
   const auto* root = tree.GetRoot();
 
@@ -118,15 +118,15 @@ auto BuildSynthesizedDocTests(const syntax::SyntaxTree& tree, std::string_view f
     ExtractDocCommentTests(source, root->doc, "<module>", out);
 
   for (const auto* item : root->items) {
-    if (!item || item->Is<syntax::Error>())
+    if (!item || item->Is<cst::Error>())
       continue;
-    if (const auto* fn = item->As<syntax::FnDecl>(); fn && matches(fn->name.text)) {
+    if (const auto* fn = item->As<cst::FnDecl>(); fn && matches(fn->name.text)) {
       ExtractDocCommentTests(source, fn->doc, fn->name.text, out);
-    } else if (const auto* ty = item->As<syntax::TypeDecl>(); ty && matches(ty->name.text)) {
+    } else if (const auto* ty = item->As<cst::TypeDecl>(); ty && matches(ty->name.text)) {
       ExtractDocCommentTests(source, ty->doc, ty->name.text, out);
-    } else if (const auto* ext = item->As<syntax::ExternDecl>(); ext && matches(ext->c_name.text)) {
+    } else if (const auto* ext = item->As<cst::ExternDecl>(); ext && matches(ext->c_name.text)) {
       ExtractDocCommentTests(source, ext->doc, ext->c_name.text, out);
-    } else if (const auto* bind = item->As<syntax::Binding>();
+    } else if (const auto* bind = item->As<cst::Binding>();
                bind && !bind->name.missing && matches(bind->name.text)) {
       ExtractDocCommentTests(source, bind->doc, bind->name.text, out);
     }

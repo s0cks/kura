@@ -1,4 +1,4 @@
-#include "dom/node.h"
+#include "compiler/dom/node.h"
 
 #include <algorithm>
 

@@ -1,22 +1,18 @@
-#include "backend/flow_graph_builder.h"
+#include "compiler/backend/flow_graph_builder.h"
 
 #include <iostream>
 #include <sstream>
 #include <unordered_set>
 
-#include "backend/effect_visitor.h"
-#include "backend/flow_graph.h"
-#include "backend/ir.h"
-#include "backend/value_visitor.h"
-#include "common.h"
-#include "dom/builder.h"
-#include "dom/printer.h"
-#include "frontend/expr.h"
-#include "function.h"
-#include "gir.h"
-#include "local_scope.h"
-#include "module.h"
-#include "node_visitor.h"
+#include "compiler/backend/gir.h"
+#include "compiler/backend/node_visitor.h"
+#include "compiler/dom/builder.h"
+#include "compiler/dom/printer.h"
+#include "compiler/frontend/expr/expr.h"
+#include "runtime/common.h"
+#include "runtime/function.h"
+#include "runtime/local_scope.h"
+#include "runtime/module.h"
 
 namespace kura {
 FlowGraphBuilder::FlowGraphBuilder(Context* ctx, const std::string& name, Function* function) :

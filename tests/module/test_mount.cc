@@ -6,8 +6,8 @@
 
 namespace kura::module {
 namespace {
-using syntax::DiagnosticCode;
-using syntax::DiagnosticCodes;
+using cst::DiagnosticCode;
+using cst::DiagnosticCodes;
 using test::HasCode;
 using test::MemoryFileSystem;
 
@@ -24,7 +24,7 @@ struct Fixture {
   }
 
   auto Dump() -> std::string {
-    return syntax::PrintTreeToString(parent->GetTree());
+    return cst::PrintTreeToString(parent->GetTree());
   }
 };
 
@@ -107,7 +107,7 @@ fn view(state: State): Node => #block {
 )";
   Fixture mounted(test::kParent);
   ASSERT_TRUE(ExpandMounts(*mounted.parent));
-  auto written = syntax::ParseText("by-hand.kui", by_hand);
+  auto written = cst::ParseText("by-hand.kui", by_hand);
   EXPECT_TRUE(written->GetDiagnostics().empty());
 
   // Compare without the `expansion` of `#inv`, which the hand written file spells out in place.
@@ -115,7 +115,7 @@ fn view(state: State): Node => #block {
     return dump;
   };
   const auto a = strip(mounted.Dump());
-  const auto b = strip(syntax::PrintTreeToString(*written));
+  const auto b = strip(cst::PrintTreeToString(*written));
   for (const char* part : {"QualifiedType inv.State", "TypePattern inv.Message", "Arg named inv"}) {
     EXPECT_TRUE(Contains(a, part));
     EXPECT_TRUE(Contains(b, part));
@@ -267,7 +267,7 @@ TEST(MountWarningTest, MountedButNeverShown) {
   EXPECT_TRUE(ExpandMounts(*f.parent));
   const auto* d = test::Find(*f.parent, DiagnosticCodes::kMountNeverShown);
   ASSERT_NE(d, nullptr);
-  EXPECT_EQ(d->severity, syntax::Severity::kWarning);
+  EXPECT_EQ(d->severity, cst::Severity::kWarning);
 }
 
 // ---- the standard library ---------------------------------------------------------

@@ -1,5 +1,5 @@
 #include "cmd/cmd.h"
-#include "frontend/expr_builder.h"
+#include "compiler/frontend/expr/expr_builder.h"
 
 namespace kura::cmd {
 COMMAND_ARGS(bench) {
@@ -37,14 +37,14 @@ COMMAND_FN(bench) {
   if (root_mod->HasErrors()) {
     const auto& tree = root_mod->GetTree();
 
-    syntax::DiagnosticList diagnostics{};
+    cst::DiagnosticList diagnostics{};
     if (!tree.GetDiagnostics().empty())
       diagnostics.Append(tree.GetDiagnostics());
 
     if (!root_mod->GetDiagnostics().empty())
       diagnostics.Append(root_mod->GetDiagnostics());
 
-    syntax::Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
+    cst::Render(std::cerr, tree.GetSource(), tree.GetDiagnostics());
     return EXIT_FAILURE;
   }
 

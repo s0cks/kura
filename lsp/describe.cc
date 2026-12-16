@@ -4,7 +4,7 @@
 #include <sstream>
 
 namespace kura::lsp {
-using syntax::Node;
+using cst::Node;
 
 auto TypeToString(const Node* type) -> std::string {
   if (!type)
@@ -19,25 +19,25 @@ auto TypeToString(const Node* type) -> std::string {
 
   switch (type->GetKind()) {
     case Node::kNamedType: {
-      const auto* t = type->As<syntax::NamedType>();
+      const auto* t = type->As<cst::NamedType>();
       return t->args.empty() ? t->name.text : std::format("{}<{}>", t->name.text, list(t->args));
     }
     case Node::kQualifiedType: {
-      const auto* t = type->As<syntax::QualifiedType>();
+      const auto* t = type->As<cst::QualifiedType>();
       const auto base = std::format("{}.{}", t->qualifier.text, t->member.text);
       return t->args.empty() ? base : std::format("{}<{}>", base, list(t->args));
     }
     case Node::kVariantType: {
-      const auto* t = type->As<syntax::VariantType>();
+      const auto* t = type->As<cst::VariantType>();
       return t->payload ? std::format("{}({})", t->name.text, TypeToString(t->payload)) : t->name.text;
     }
     case Node::kNoneType:
       return "None";
     case Node::kRecordType: {
-      const auto* t = type->As<syntax::RecordType>();
+      const auto* t = type->As<cst::RecordType>();
       std::string out = "{ ";
       for (size_t i = 0; i < t->fields.size(); i++) {
-        const auto* f = t->fields[i]->As<syntax::Field>();
+        const auto* f = t->fields[i]->As<cst::Field>();
         if (!f)
           continue;
         out += std::format("{}{}{}: {}", i ? ", " : "", f->name.text, f->optional ? "?" : "", TypeToString(f->type));
@@ -45,11 +45,11 @@ auto TypeToString(const Node* type) -> std::string {
       return out + " }";
     }
     case Node::kFunctionType: {
-      const auto* t = type->As<syntax::FunctionType>();
+      const auto* t = type->As<cst::FunctionType>();
       return std::format("({}) => {}", list(t->params), TypeToString(t->result));
     }
     case Node::kUnionType: {
-      const auto* t = type->As<syntax::UnionType>();
+      const auto* t = type->As<cst::UnionType>();
       std::string out{};
       for (size_t i = 0; i < t->members.size(); i++)
         out += (i ? " | " : "") + TypeToString(t->members[i]);
@@ -63,7 +63,7 @@ auto TypeToString(const Node* type) -> std::string {
 auto ParamsToString(const std::vector<Node*>& params, const bool variadic) -> std::string {
   std::string out = "(";
   for (size_t i = 0; i < params.size(); i++) {
-    const auto* p = params[i]->As<syntax::Param>();
+    const auto* p = params[i]->As<cst::Param>();
     if (!p)
       continue;
     out += std::format("{}{}: {}", i ? ", " : "", p->name.text, TypeToString(p->type));
@@ -73,21 +73,21 @@ auto ParamsToString(const std::vector<Node*>& params, const bool variadic) -> st
   return out + ")";
 }
 
-auto SignatureOf(const syntax::FnDecl& fn) -> std::string {
+auto SignatureOf(const cst::FnDecl& fn) -> std::string {
   auto out = std::format("fn {}{}", fn.name.text, ParamsToString(fn.params));
   if (fn.result)
     out += ": " + TypeToString(fn.result);
   return out;
 }
 
-auto SignatureOf(const syntax::ExternDecl& ext) -> std::string {
+auto SignatureOf(const cst::ExternDecl& ext) -> std::string {
   auto out = std::format("extern \"{}\" fn {}{}", ext.symbol, ext.c_name.text, ParamsToString(ext.params, ext.variadic));
   if (ext.result)
     out += ": " + TypeToString(ext.result);
   return out;
 }
 
-auto DeclarationOf(const syntax::TypeDecl& type) -> std::string {
+auto DeclarationOf(const cst::TypeDecl& type) -> std::string {
   std::string params{};
   if (!type.type_params.empty()) {
     params = "<";
@@ -97,10 +97,10 @@ auto DeclarationOf(const syntax::TypeDecl& type) -> std::string {
   }
   const auto head = std::format("type {}{} = ", type.name.text, params);
 
-  if (const auto* record = type.type ? type.type->As<syntax::RecordType>() : nullptr) {
+  if (const auto* record = type.type ? type.type->As<cst::RecordType>() : nullptr) {
     std::string out = head + "{\n";
     for (const auto* f : record->fields) {
-      const auto* field = f->As<syntax::Field>();
+      const auto* field = f->As<cst::Field>();
       if (field)
         out += std::format("  {}{}: {},\n", field->name.text, field->optional ? "?" : "", TypeToString(field->type));
     }
@@ -108,11 +108,11 @@ auto DeclarationOf(const syntax::TypeDecl& type) -> std::string {
   }
 
   const auto body = TypeToString(type.type);
-  if (head.size() + body.size() <= 80 || !type.type || !type.type->Is<syntax::UnionType>())
+  if (head.size() + body.size() <= 80 || !type.type || !type.type->Is<cst::UnionType>())
     return head + body;
 
   std::string out = head.substr(0, head.size() - 1) + "\n";
-  for (const auto* member : type.type->As<syntax::UnionType>()->members)
+  for (const auto* member : type.type->As<cst::UnionType>()->members)
     out += "  | " + TypeToString(member) + "\n";
   out.pop_back();
   return out;
@@ -209,48 +209,48 @@ auto DescribeDecl(const Bindings& bindings, const Decl& decl, const std::string_
 
   switch (decl.kind) {
     case DeclKind::kFn:
-      code = SignatureOf(*node->As<syntax::FnDecl>());
+      code = SignatureOf(*node->As<cst::FnDecl>());
       break;
     case DeclKind::kExtern:
-      code = SignatureOf(*node->As<syntax::ExternDecl>());
+      code = SignatureOf(*node->As<cst::ExternDecl>());
       note = "Defined in C; called through the FFI.";
       break;
     case DeclKind::kType:
-      code = DeclarationOf(*node->As<syntax::TypeDecl>());
+      code = DeclarationOf(*node->As<cst::TypeDecl>());
       break;
     case DeclKind::kVariant: {
-      const auto* v = node->As<syntax::VariantType>();
+      const auto* v = node->As<cst::VariantType>();
       code = v ? TypeToString(v) : decl.name;
       note = std::format("A variant of `{}`.", parent_name());
       break;
     }
     case DeclKind::kField: {
-      if (node && node->Is<syntax::MountDecl>()) {
+      if (node && node->Is<cst::MountDecl>()) {
         // Written nowhere: `mount` adds it.
         code = std::format("{}: {}.State", decl.name, decl.name);
         note = std::format("A field of `{}`, added by `mount {}`.", parent_name(), decl.name);
         break;
       }
-      const auto* f = node->As<syntax::Field>();
+      const auto* f = node->As<cst::Field>();
       code = std::format("{}{}: {}", decl.name, f && f->optional ? "?" : "", f ? TypeToString(f->type) : "?");
       note = std::format("A field of `{}`.", parent_name());
       break;
     }
     case DeclKind::kParam: {
-      const auto* p = node->As<syntax::Param>();
+      const auto* p = node->As<cst::Param>();
       code = std::format("{}: {}", decl.name, p ? TypeToString(p->type) : "?");
       if (!parent_name().empty())
         note = std::format("A parameter of `{}`.", parent_name());
       break;
     }
     case DeclKind::kAlias: {
-      const auto* use = node->As<syntax::UseDecl>();
+      const auto* use = node->As<cst::UseDecl>();
       code = std::format("use \"{}\" as {}", use->header, decl.name);
       note = "A C header; its functions and types are reached as `" + decl.name + ".name`.";
       break;
     }
     case DeclKind::kLet: {
-      const auto* b = node->As<syntax::Binding>();
+      const auto* b = node->As<cst::Binding>();
       const auto* type = bindings.GetDeclType(decl.id);
       code = (b && b->is_let ? "let " : "") + decl.name + (type ? ": " + TypeToString(type) : "");
       break;

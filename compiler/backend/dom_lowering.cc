@@ -1,11 +1,10 @@
-#include "backend/dom_lowering.h"
+#include "compiler/backend/dom_lowering.h"
 
-#include "backend/gir.h"
-#include "backend/node_visitor.h"
-#include "backend/runtime_abi.h"
-#include "color.h"
-#include "object.h"
-#include "type_id.h"
+#include "compiler/backend/node_visitor.h"
+#include "compiler/backend/runtime_abi.h"
+#include "runtime/color.h"
+#include "runtime/object.h"
+#include "runtime/type_id.h"
 
 namespace kura {
 auto DomLowering::Fail(const std::string& message) -> bool {

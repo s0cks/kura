@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "function.h"
+#include "runtime/function.h"
 
 namespace kura {
 enum TestFlag : uint32_t {

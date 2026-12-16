@@ -6,7 +6,7 @@
 #include "lsp/describe.h"
 
 namespace kura::lsp {
-using syntax::Node;
+using cst::Node;
 
 namespace {
 auto MakeSymbol(Document& doc, const std::string& name, const std::string& detail, const Symbol::Kind kind,
@@ -23,20 +23,20 @@ auto MakeSymbol(Document& doc, const std::string& name, const std::string& detai
   };
 }
 
-void AddTypeChildren(Document& doc, const Bindings& bindings, const syntax::TypeDecl& type, Symbol& symbol) {
+void AddTypeChildren(Document& doc, const Bindings& bindings, const cst::TypeDecl& type, Symbol& symbol) {
   const auto* decl = bindings.FindDeclOf(&type);
   if (!decl)
     return;
 
   for (const auto* child : bindings.GetChildren(decl->id)) {
     if (child->kind == DeclKind::kVariant) {
-      const auto* v = child->node->As<syntax::VariantType>();
+      const auto* v = child->node->As<cst::VariantType>();
       symbol.children.push_back(MakeSymbol(doc, child->name, v && v->payload ? "(" + TypeToString(v->payload) + ")" : "",
                                            Symbol::kEnumMemberSymbol, child->span, child->name_span));
     } else if (child->kind == DeclKind::kField) {
       // Fields of record types nested inside a field belong to that field.
-      const auto* f = child->node->As<syntax::Field>();
-      const auto detail = child->node->Is<syntax::MountDecl>() ? child->name + ".State (mounted)"
+      const auto* f = child->node->As<cst::Field>();
+      const auto detail = child->node->Is<cst::MountDecl>() ? child->name + ".State (mounted)"
                           : f                                 ? TypeToString(f->type)
                                                               : std::string{};
       symbol.children.push_back(MakeSymbol(doc, child->name, detail, Symbol::kFieldSymbol, child->span, child->name_span));
@@ -54,22 +54,22 @@ auto GetOutline(Document& doc) -> std::vector<Symbol> {
   for (const auto* item : doc.GetRoot()->items) {
     switch (item->GetKind()) {
       case Node::kFnDecl: {
-        const auto* fn = item->As<syntax::FnDecl>();
+        const auto* fn = item->As<cst::FnDecl>();
         auto sig = SignatureOf(*fn);
         symbols.push_back(MakeSymbol(doc, fn->name.text, sig.substr(3 + fn->name.text.size() + (fn->name.text.empty() ? 0 : 1)),
                                      Symbol::kFunctionSymbol, fn->span, fn->name.span));
         break;
       }
       case Node::kExternDecl: {
-        const auto* ext = item->As<syntax::ExternDecl>();
+        const auto* ext = item->As<cst::ExternDecl>();
         symbols.push_back(MakeSymbol(doc, ext->c_name.text, "extern \"" + ext->symbol + "\"", Symbol::kFunctionSymbol,
                                      ext->span, ext->c_name.span));
         break;
       }
       case Node::kTypeDecl: {
-        const auto* type = item->As<syntax::TypeDecl>();
-        const auto kind = type->type && type->type->Is<syntax::RecordType>() ? Symbol::kStructSymbol
-                          : type->type && (type->type->Is<syntax::UnionType>() || type->type->Is<syntax::VariantType>())
+        const auto* type = item->As<cst::TypeDecl>();
+        const auto kind = type->type && type->type->Is<cst::RecordType>() ? Symbol::kStructSymbol
+                          : type->type && (type->type->Is<cst::UnionType>() || type->type->Is<cst::VariantType>())
                               ? Symbol::kEnumSymbol
                               : Symbol::kClassSymbol;
         auto symbol = MakeSymbol(doc, type->name.text, "", kind, type->span, type->name.span);
@@ -78,7 +78,7 @@ auto GetOutline(Document& doc) -> std::vector<Symbol> {
         break;
       }
       case Node::kBinding: {
-        const auto* b = item->As<syntax::Binding>();
+        const auto* b = item->As<cst::Binding>();
         if (!b->pattern) {
           const auto* decl = bindings->FindDeclOf(b);
           const auto* t = decl ? bindings->GetDeclType(decl->id) : nullptr;
@@ -88,14 +88,14 @@ auto GetOutline(Document& doc) -> std::vector<Symbol> {
         break;
       }
       case Node::kUseDecl: {
-        const auto* use = item->As<syntax::UseDecl>();
+        const auto* use = item->As<cst::UseDecl>();
         const auto name = use->has_alias ? use->alias.text : use->header;
         symbols.push_back(MakeSymbol(doc, name, "\"" + use->header + "\"", Symbol::kModuleSymbol, use->span,
                                      use->has_alias ? use->alias.span : use->header_span));
         break;
       }
       case Node::kTestDecl: {
-        const auto* test = item->As<syntax::TestDecl>();
+        const auto* test = item->As<cst::TestDecl>();
         symbols.push_back(MakeSymbol(doc, "test \"" + test->name + "\"", "", Symbol::kMethodSymbol, test->span,
                                      test->span));
         break;

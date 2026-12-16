@@ -19,34 +19,23 @@
 #include <string>
 #include <vector>
 
-#include "backend/c_compile.h"
-#include "backend/c_header.h"
-#include "backend/escape_analysis.h"
-#include "backend/flow_graph.h"
-#include "backend/flow_graph_builder.h"
-#include "backend/flow_graph_compiler.h"
-#include "backend/ir_printer.h"
-#include "backend/jit.h"
-#include "backend/llvm_codegen.h"
-#include "backend/program.h"
-#include "backend/purity_analysis.h"
-#include "backend/runtime_abi.h"
-#include "backend/type_analysis.h"
-#include "c_import.h"
 #include "cli/format.h"
-#include "common.h"
+#include "compiler/backend/c_compile.h"
 #include "compiler/backend/flow_graph_builder.h"
+#include "compiler/backend/flow_graph_compiler.h"
+#include "compiler/backend/jit.h"
 #include "compiler/backend/runtime_abi.h"
+#include "compiler/frontend/cst/parser.h"
 #include "compiler/frontend/doc/doctest_builder.h"
 #include "compiler/frontend/module/module.h"
-#include "compiler/frontend/syntax/parser.h"
+#include "compiler/frontend/source.h"
 #include "formatter/formatter.h"
-#include "frontend/syntax/parser.h"
-#include "frontend/syntax/source.h"
 #include "heap/heap.h"
 #include "info/build_info.h"
 #include "kura.h"
 #include "linter/linter.h"
+#include "runtime/c_import.h"
+#include "runtime/common.h"
 #include "util/editorconfig_wrapper.h"
 #include "util/pretty_stream.h"
 
@@ -295,12 +284,12 @@ static inline auto Slurp(const std::string& filename) -> std::optional<std::stri
   return {std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())};
 }
 
-static inline auto ParseTree(const std::string filename) -> std::unique_ptr<kura::syntax::SyntaxTree> {
+static inline auto ParseTree(const std::string filename) -> std::unique_ptr<kura::cst::SyntaxTree> {
   const auto contents = Slurp(filename);
   if (!contents)
     return nullptr;
 
-  return kura::syntax::ParseText(filename, *contents);
+  return kura::cst::ParseText(filename, *contents);
 }
 
 static inline auto FindLibrary(const cmd::CliOptions& options, const std::string& name) -> std::string {

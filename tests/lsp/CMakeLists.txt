@@ -10,7 +10,7 @@ add_executable(kura-lsp-tests
 target_link_libraries(kura-lsp-tests
   PRIVATE jansson::jansson
           kurart
-          kura-syntax
+          kura-cst
           kura-lsp-common
           GTest::gtest_main)
 gtest_discover_tests(kura-lsp-tests

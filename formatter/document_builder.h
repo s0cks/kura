@@ -9,11 +9,11 @@
 
 namespace kura::fmt {
 template <typename T>
-concept IsNodeList = std::convertible_to<T, const std::vector<syntax::Node*>&>;
+concept IsNodeList = std::convertible_to<T, const std::vector<cst::Node*>&>;
 
 template <typename T>
 concept HasDocComment = requires(T value) {
-  { value.doc } -> std::convertible_to<const syntax::DocComment&>;
+  { value.doc } -> std::convertible_to<const cst::DocComment&>;
 };
 
 template <typename T>
@@ -26,7 +26,7 @@ using NodeList = std::vector<NodePtr>;
 class DocumentBuilder {
  private:
   Config config_{};
-  const syntax::SourceFile& source_;
+  const cst::SourceFile& source_;
 
   inline auto ShouldOrderTypesFirst() const -> bool {
     return config_.types_first;
@@ -36,7 +36,7 @@ class DocumentBuilder {
     return config_.indent_size;
   }
 
-#define DECLARE_LOWER_FN(Name) auto Lower##Name(const syntax::Name& rhs) -> NodePtr;
+#define DECLARE_LOWER_FN(Name) auto Lower##Name(const cst::Name& rhs) -> NodePtr;
   FOR_EACH_NODE(DECLARE_LOWER_FN);
 #undef DECLARE_LOWER_FN
 
@@ -57,7 +57,7 @@ class DocumentBuilder {
     parts.push_back(NewHardLine());
   }
 
-  template <syntax::HasDirectives T>
+  template <cst::HasDirectives T>
   inline void LowerDirectivesIfExists(NodeList& parts, const T& rhs) {
     if (rhs.directives.empty())
       return;
@@ -68,7 +68,7 @@ class DocumentBuilder {
     }
   }
 
-  inline auto FormatMembers(const std::vector<syntax::Node*>& rhs, const bool enclose = true,
+  inline auto FormatMembers(const std::vector<cst::Node*>& rhs, const bool enclose = true,
                             const bool separate = false, const bool force_multiline = false) -> NodePtr {
     if (rhs.empty())
       return enclose ? NewText("{}") : NewEmpty();
@@ -129,12 +129,12 @@ class DocumentBuilder {
   }
 
  public:
-  explicit DocumentBuilder(const syntax::SourceFile& source, const Config config = {}) :
+  explicit DocumentBuilder(const cst::SourceFile& source, const Config config = {}) :
     source_(source),
     config_(std::move(config)) {}
   ~DocumentBuilder() = default;
 
-  auto Lower(const syntax::Node& node) -> NodePtr;
+  auto Lower(const cst::Node& node) -> NodePtr;
 };
 }  // namespace kura::fmt
 

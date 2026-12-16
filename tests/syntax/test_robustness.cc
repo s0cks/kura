@@ -18,7 +18,7 @@
 #error "KURA_GRAMMAR_TEST_DIR must point at tests/grammar"
 #endif
 
-namespace kura::syntax::test {
+namespace kura::cst::test {
 namespace {
 auto ListFiles(const std::string& dir) -> std::vector<std::string> {
   std::vector<std::string> files{};
@@ -295,4 +295,4 @@ TEST(HostileInputTest, ManyErrorsStayFast) {
   const auto tree = ParseChecked(text, "20k broken lines");
   EXPECT_GT(tree->GetDiagnostics().size(), 10000U);
 }
-}  // namespace kura::syntax::test
+}  // namespace kura::cst::test

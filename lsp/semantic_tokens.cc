@@ -55,16 +55,16 @@ auto TypeOf(const DeclKind kind) -> TokenType {
   }
 }
 
-void CollectElements(const syntax::Node* node, std::vector<Token>& tokens) {
+void CollectElements(const cst::Node* node, std::vector<Token>& tokens) {
   if (!node)
     return;
 
-  const syntax::Name* tag = nullptr;
-  const std::vector<syntax::Node*>* props = nullptr;
-  if (const auto* element = node->As<syntax::UiElement>()) {
+  const cst::Name* tag = nullptr;
+  const std::vector<cst::Node*>* props = nullptr;
+  if (const auto* element = node->As<cst::UiElement>()) {
     tag = &element->tag;
     props = &element->props;
-  } else if (const auto* set = node->As<syntax::SetRule>()) {
+  } else if (const auto* set = node->As<cst::SetRule>()) {
     tag = &set->tag;
     props = &set->props;
   }
@@ -73,17 +73,17 @@ void CollectElements(const syntax::Node* node, std::vector<Token>& tokens) {
     if (const auto kind = dom::FindKind(tag->text)) {
       tokens.push_back(Token{tag->span.begin, tag->span.end, kClass, 0});
       for (const auto* p : *props) {
-        const auto* arg = p->As<syntax::Arg>();
+        const auto* arg = p->As<cst::Arg>();
         if (arg && !arg->name.missing && dom::FindProperty(*kind, arg->name.text))
           tokens.push_back(Token{arg->name.span.begin, arg->name.span.end, kProperty, 0});
       }
     }
   }
 
-  if (const auto* directive = node->As<syntax::Directive>(); directive && !directive->name.missing)
+  if (const auto* directive = node->As<cst::Directive>(); directive && !directive->name.missing)
     tokens.push_back(Token{directive->name.span.begin, directive->name.span.end, kMacro, 0});
 
-  node->ForEachChild([&](const syntax::Node* child) { CollectElements(child, tokens); });
+  node->ForEachChild([&](const cst::Node* child) { CollectElements(child, tokens); });
 }
 }  // namespace
 

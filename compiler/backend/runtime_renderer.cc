@@ -12,8 +12,8 @@
 #include <string>
 #include <utility>
 
-#include "backend/runtime_abi.h"
-#include "backend/runtime_input.h"
+#include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/runtime_input.h"
 #include "renderer/renderer_abi.h"
 #include "tracing/tracing.h"
 

@@ -26,5 +26,5 @@ add_library(kura-linter STATIC
   linter.cc
   "${COMPILED_RULES_OBJECT}")
 target_link_libraries(kura-linter
-  PUBLIC kura-syntax
+  PUBLIC kura-cst
          kura-scheme)
