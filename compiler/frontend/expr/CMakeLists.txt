@@ -9,6 +9,8 @@ add_library(kura-expr
          expr_bbcode_expander.cc
          expr_builder.cc
          expr_builder_control.cc
+         expr_builder_pipe.cc
+         expr_builder_destructure.cc
          expr_builder_ui.cc
          expr_printer.cc
          ghost.cc

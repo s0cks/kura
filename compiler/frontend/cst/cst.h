@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "compiler/diagnostic/diagnostic.h"
-#include "compiler/frontend/source.h"
 #include "compiler/frontend/cst/token.h"
+#include "compiler/frontend/source.h"
 #include "runtime/assert_op.h"
 
 namespace kura::cst {
@@ -1212,6 +1212,8 @@ struct Call : Node {
     detail::Visit(fn, callee);
     detail::VisitAll(fn, args);
   }
+
+  auto HasPlaceholder() const -> bool;
 };
 
 // `lhs |> stage`. Two forms:

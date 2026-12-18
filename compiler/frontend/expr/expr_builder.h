@@ -45,6 +45,10 @@ class Module;
 }  // namespace kura::module
 
 namespace kura::expr {
+static inline auto IsCastTargetName(std::string_view name) -> bool {
+  return name == "String" || name == "Int" || name == "Float" || name == "Bool";
+}
+
 // Raised when the syntax tree is well formed but cannot be turned into an Expr
 // tree: either the program is wrong (undefined name, ...) or it uses syntax the
 // Expr IR has no node for yet (see `Unsupported`).

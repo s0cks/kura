@@ -17,6 +17,15 @@ FOR_EACH_NODE(DEFINE_NEW)
 
 #endif  // KURA_ENABLE_HEAP
 
+auto Call::HasPlaceholder() const -> bool {
+  for (const auto* arg : args) {
+    if (arg->Is<cst::Placeholder>())
+      return true;
+  }
+
+  return false;
+}
+
 auto FindPathAt(const Node* root, const uint32_t offset) -> std::vector<const Node*> {
   std::vector<const Node*> path{};
   if (root == nullptr || !root->span.Touches(offset))
