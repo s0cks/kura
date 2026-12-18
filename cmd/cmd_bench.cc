@@ -51,7 +51,7 @@ COMMAND_FN(bench) {
   expr::ModuleBuildContext mbc{};
   Module* m = nullptr;
   try {
-    expr::ModuleBuilder builder(scope, true, false);
+    expr::ModuleBuilder builder(scope, false, true);
     m = builder.Build(*root_mod, &mbc);
   } catch (const expr::BuildError& exc) {
     throw CommandError(exc.what());

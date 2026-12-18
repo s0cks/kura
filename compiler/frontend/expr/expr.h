@@ -20,15 +20,6 @@
 namespace kura {
 class Function;
 class LocalVariable;  // TODO(@s0cks): remove
-
-struct Concept {
-  std::string name{};
-  bool is_sealed = false;
-  std::vector<std::string> type_params{};
-  std::vector<std::pair<std::string, const cst::Node*>> methods{};
-  std::vector<const cst::LawDecl*> laws{};
-  std::vector<const cst::Node*> predicates{};
-};
 }  // namespace kura
 
 namespace kura::expr {
@@ -1269,6 +1260,22 @@ class NodeExpr : public DynamicTemplateExpr {
   }
   FOR_EACH_ELEMENT_NODE(DEFINE_NEW)
 #undef DEFINE_NEW
+
+  static inline auto ParseKind(const std::string& rhs) -> std::optional<Kind> {
+    const auto kind = dom::FindKind(rhs);
+    if (!kind || !dom::IsElement(*kind))
+      return std::nullopt;
+
+    switch (*kind) {
+#define DEFINE_CASE(Name, Tag) \
+  case dom::Kind::k##Name:     \
+    return NodeExpr::Kind::k##Name;
+      FOR_EACH_ELEMENT_NODE(DEFINE_CASE)
+#undef DEFINE_CASE
+      default:
+        return std::nullopt;
+    }
+  }
 };
 
 class RecordExpr : public Expr {

@@ -14,10 +14,15 @@
 namespace kura {
 namespace expr {
 class ExprBuilder;
-}
+class CallSpecializer;
+class ComptimeWitnessEvaluator;
+}  // namespace expr
 
 struct Module {
   friend class expr::ExprBuilder;
+  friend class expr::CallSpecializer;
+  friend class expr::ComptimeWitnessEvaluator;
+
   std::string name{};
   std::vector<Function*> functions{};
   std::vector<expr::TypeDecl*> types{};
@@ -40,6 +45,8 @@ struct Module {
   inline auto HasView() const -> bool {
     return view != nullptr;
   }
+
+  auto FindTypeDecl(const std::string_view rhs) const -> expr::TypeDecl*;
 
   auto ToString() const -> std::string;
   auto VisitFunctions(const std::function<bool(Function*)> vis) -> bool;

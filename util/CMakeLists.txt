@@ -2,7 +2,8 @@ pkg_check_modules(EDITORCONFIG QUIET IMPORTED_TARGET editorconfig)
 
 add_library(kura-util STATIC
   pretty_stream.cc
-  depfile_generator.cc)
+  depfile_generator.cc
+  case.cc)
 target_link_libraries(kura-util
   PUBLIC rang::rang)
 

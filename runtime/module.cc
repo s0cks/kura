@@ -3,6 +3,15 @@
 #include <sstream>
 
 namespace kura {
+auto Module::FindTypeDecl(const std::string_view rhs) const -> expr::TypeDecl* {
+  for (auto* decl : types) {
+    if (decl->GetName() == rhs)
+      return decl;
+  }
+
+  return nullptr;
+}
+
 auto Module::VisitFunctions(const std::function<bool(Function*)> vis) -> bool {
   for (const auto func : functions) {
     if (!vis(func))

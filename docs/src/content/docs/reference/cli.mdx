@@ -10,7 +10,7 @@ Compiler, runner, and test harness for the Kura UI DSL
 ## Synopsis
 
 ```text
-kurac [--help] [--version] {bench,build,check,explain,fmt,info,lint,run,test,version}
+kurac [--help] [--version] {bench,build,check,complete,completion,doc,explain,format,info,lint,mcp,run,test,version}
 ```
 
 ### Global Options
@@ -27,10 +27,14 @@ kurac [--help] [--version] {bench,build,check,explain,fmt,info,lint,run,test,ver
 | [`bench`](#bench) | Compile and run all `bench` blocks in a file |
 | [`build`](#build) | Compile a Kura module to LLVM IR, object file, or C header |
 | [`check`](#check) | Parse, type-check, and analyze a Kura file without codegen |
+| [`complete`](#complete) | Complete a shell |
+| [`completion`](#completion) | generate a completion script for a shell |
+| [`doc`](#doc) |  |
 | [`explain`](#explain) | Explain an error |
-| [`fmt`](#fmt) | Format a file |
+| [`format`](#format) | Format a file |
 | [`info`](#info) | Print the runtime info |
 | [`lint`](#lint) | Lint a file |
+| [`mcp`](#mcp) | Run kura's builtin MCP server |
 | [`run`](#run) | JIT-compile and execute a Kura function |
 | [`test`](#test) | Compile and run all `test` blocks in a file |
 | [`version`](#version) | Print the version |
@@ -72,7 +76,7 @@ kurac bench [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--d
 Compile a Kura module to LLVM IR, object file, or C header
 
 ```text
-kurac build [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--emit-llvm] [--emit-obj VAR] [--emit-header VAR] file
+kurac build [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--tags VAR...]... [--emit-llvm] [--emit-obj VAR] [--depfile VAR] [--emit-main] [--emit-header VAR] file
 ```
 
 ### Arguments
@@ -93,8 +97,11 @@ kurac build [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--d
 | `--no-opt` | — | — | Disable LLVM O2 optimization passes |
 | `--dump-dom` | — | — | Dump lowered UI DOM tree |
 | `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `-t`, `--tags` | — | — | [nargs: 0 or more] *(repeatable)* |
 | `--emit-llvm` | — | — | Print generated LLVM IR to stdout |
 | `--emit-obj` | `<val>` *(0..1)* | `""` | Emit native object file (.o) |
+| `-MF`, `--depfile` | `<val>` *(0..1)* | `""` | Write Makefile-compatible dependency file (.d) |
+| `--emit-main` | — | — |  |
 | `--emit-header` | `<val>` *(0..1)* | `""` | Emit C FFI header (.h) |
 
 ---
@@ -129,6 +136,77 @@ kurac check [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--d
 
 ---
 
+## `complete`
+
+Complete a shell
+
+```text
+kurac complete [--help] [--version] shell cword [words]...
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `shell` | Target shell |
+| `cword` | Current word index |
+| `words` | Command line tokens [nargs: 0 or more] |
+
+---
+
+## `completion`
+
+generate a completion script for a shell
+
+```text
+kurac completion [--help] [--version] [--output VAR] shell
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `shell` | the shell to generate the completion script for |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-o`, `--output` | `<value>` | — |  |
+
+---
+
+## `doc`
+
+ 
+
+```text
+kurac doc [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--filter VAR] [--format VAR] file
+```
+
+### Arguments
+
+| Argument | Description |
+| :--- | :--- |
+| `file` | Kura source file (.kui) |
+
+### Options
+
+| Flag | Argument | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
+| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
+| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
+| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
+| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
+| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
+| `--dump-dom` | — | — | Dump lowered UI DOM tree |
+| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `-f`, `--filter` | `<val>` *(0..1)* | `""` | Filter |
+| `-f`, `--format` | `<val>` *(0..1)* | `"md"` |  |
+
+---
+
 ## `explain`
 
 Explain an error
@@ -157,32 +235,24 @@ kurac explain [--help] [--version] [[--editorconfig]|[--no-editorconfig]] [[--pa
 
 ---
 
-## `fmt`
+## `format`
 
 Format a file
 
 ```text
-kurac fmt [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [[--editorconfig]|[--no-editorconfig]] file
+kurac format [--help] [--version] [[--editorconfig]|[--no-editorconfig]] file
 ```
 
 ### Arguments
 
 | Argument | Description |
 | :--- | :--- |
-| `file` | Kura source file (.kui) |
+| `file` | the kura source file (.kui) |
 
 ### Options
 
 | Flag | Argument | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--c-source` | `<value>` | — | Additional C source file to compile and link *(repeatable)* |
-| `-I`, `--include-dir` | `<value>` | — | Add directory to C header include search path *(repeatable)* |
-| `-D`, `--define` | `<value>` | — | Define preprocessor macro for C headers *(repeatable)* |
-| `-L`, `--library-dir` | `<value>` | — | Add directory to library search path *(repeatable)* |
-| `-l`, `--library` | `<value>` | — | Link against shared library *(repeatable)* |
-| `--no-opt` | — | — | Disable LLVM O2 optimization passes |
-| `--dump-dom` | — | — | Dump lowered UI DOM tree |
-| `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
 | `--editorconfig` | — | — | use .editorconfig (default) |
 | `--no-editorconfig` | — | — | disable editorconfig support |
 
@@ -236,6 +306,16 @@ kurac lint [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--de
 
 ---
 
+## `mcp`
+
+Run kura's builtin MCP server
+
+```text
+kurac mcp [--help] [--version]
+```
+
+---
+
 ## `run`
 
 JIT-compile and execute a Kura function
@@ -273,7 +353,7 @@ kurac run [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--def
 Compile and run all `test` blocks in a file
 
 ```text
-kurac test [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--filter VAR] [--fail-fast] file
+kurac test [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--define VAR]... [--library-dir VAR]... [--library VAR]... [--no-opt] [--dump-dom] [--trace] [--tags VAR...]... [--filter VAR] [--fail-fast] [[--doctests]|[--skip-doctests]] file
 ```
 
 ### Arguments
@@ -294,8 +374,11 @@ kurac test [--help] [--version] [--c-source VAR]... [--include-dir VAR]... [--de
 | `--no-opt` | — | — | Disable LLVM O2 optimization passes |
 | `--dump-dom` | — | — | Dump lowered UI DOM tree |
 | `--trace` | — | — | Compile Tracy zones into the program: one per function, and one for each frame of `view` |
+| `-t`, `--tags` | — | — | [nargs: 0 or more] *(repeatable)* |
 | `-f`, `--filter` | `<val>` *(0..1)* | `""` | Only run tests matching substring |
 | `--fail-fast` | — | — | Abort each test on its first failing assertion |
+| `--doctests` | — | — | run doctests (default) |
+| `--skip-doctests` | — | — | do not run doctests |
 
 ---
 

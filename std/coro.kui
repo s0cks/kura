@@ -1,21 +1,21 @@
 use "unistd.h"
 
-extern cmd Timer {
+pub extern cmd Timer {
   sleep: co (Float) => None,
   now: () => Float,
 }
 
-extern cmd Random {
+pub extern cmd Random {
   next-int: (Int, Int) => Int,
   next-float: () => Float,
 }
 
-extern cmd State<S> {
+pub extern cmd State<S> {
   get: () => S,
   set: (S) => None,
 }
 
-let c-timer: Timer = {
+pub let c-timer: Timer = {
   now: () => 0.0,
   sleep: co(time: Float) => {
     unistd.sleep(Int(time))

@@ -1,6 +1,8 @@
 #include "compiler/frontend/expr/test_builder.h"
 
+#include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/law_sample_gen.h"
 #include "runtime/test_suite.h"
 
 namespace kura::expr {
@@ -77,7 +79,10 @@ auto TestBuilder::Build(const PendingLawCheck& check, const cst::LawDecl& rhs) -
   for (const auto* param_node : rhs.params) {
     const auto* param = param_node->As<cst::Param>();
     TypeExpr* concrete_ty = GetOwner()->SubstituteTypeParams(GetOwner()->BuildType(param->type), check.type_sub);
-    param_samples.push_back(GetOwner()->GenerateLawSamples(concrete_ty));
+
+    ExprList samples;
+    LawSampleGenerator::Generate(GetOwner(), concrete_ty, samples);
+    param_samples.push_back(samples);
   }
 
   // 2. Build the test function `%test.law.<WitnessName>.<LawName>`
@@ -133,26 +138,24 @@ auto TestBuilder::Build(const TestDecl& rhs) -> Result {
   ExprBuilder::LocalsScope test_scope(GetOwner()->GetOwner(), GetOwner());
   const auto fn = Function::New(std::format("%test.{}", num_tests_++));
   fn->SetReturnType(new NamedTypeExpr("None"));
-  {
-    GetOwner()->PushEffectScope({
-        .is_co = true,
-    });
-    ExprBuilder::FlagScope in_test_scope(in_test_, true);
-    fn->SetBody(GetOwner()->BuildSeq(rhs.body));
-    if (!GetOwner()->effect_scopes_.back().observed_cmds.empty()) {
-      std::stringstream ss{};
-      const auto& observed = GetOwner()->effect_scopes_.back().observed_cmds;
-      uint64_t remaining = observed.size();
-      for (const auto& cmd : observed) {
-        ss << cmd;
-        if (--remaining > 0)
-          ss << ", ";
-      }
-
-      GetOwner()->Warn(rhs.span, std::format("commands `{}` not discharged by handlers", ss.str()));
+  ExprBuilder::FlagScope in_test_scope(in_test_, true);
+  GetOwner()->PushEffectScope({
+      .is_co = true,
+  });
+  fn->SetBody(GetOwner()->BuildSeq(rhs.body));
+  if (!GetOwner()->effect_scopes_.back().observed_cmds.empty()) {
+    std::stringstream ss{};
+    const auto& observed = GetOwner()->effect_scopes_.back().observed_cmds;
+    uint64_t remaining = observed.size();
+    for (const auto& cmd : observed) {
+      ss << cmd;
+      if (--remaining > 0)
+        ss << ", ";
     }
-    GetOwner()->PopEffectScope();
+
+    GetOwner()->Warn(rhs.span, std::format("commands `{}` not discharged by handlers", ss.str()));
   }
+  GetOwner()->PopEffectScope();
   fn->SetDirectives(GetOwner()->BuildDirectives(rhs.directives));
 
   active_test_flags_ = 0;

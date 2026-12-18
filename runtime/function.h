@@ -17,11 +17,17 @@ class Expr;
 class SeqExpr;
 class ExprBuilder;
 class TestBuilder;
+class BenchmarkBuilder;
+class CallSpecializer;
+class ComptimeWitnessEvaluator;
 }  // namespace expr
 
 class Function {
   friend class expr::ExprBuilder;
   friend class expr::TestBuilder;
+  friend class expr::BenchmarkBuilder;
+  friend class expr::CallSpecializer;
+  friend class expr::ComptimeWitnessEvaluator;
   DEFINE_NON_COPYABLE_TYPE(Function);
 
  public:

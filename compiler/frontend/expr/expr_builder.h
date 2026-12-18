@@ -14,13 +14,19 @@
 
 #include "compiler/frontend/cst/cst.h"
 #include "compiler/frontend/cst/parser.h"
+#include "compiler/frontend/expr/benchmark_builder.h"
 #include "compiler/frontend/expr/builtins.h"
 #include "compiler/frontend/expr/c_decl.h"
+#include "compiler/frontend/expr/call_specializer.h"
+#include "compiler/frontend/expr/concept_resolver.h"
+#include "compiler/frontend/expr/constant_folder.h"
 #include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/ghost.h"
+#include "compiler/frontend/expr/set_rule_tracker.h"
 #include "compiler/frontend/expr/test_builder.h"
 #include "compiler/frontend/expr/unused_tracker.h"
 #include "compiler/frontend/expr/witness.h"
+#include "compiler/frontend/expr/witness_eval.h"
 #include "heap/color_storage.h"
 #include "runtime/c_import.h"
 #include "runtime/c_type.h"
@@ -190,6 +196,13 @@ class ExprBuilder {
   friend class ModuleBuilder;
   friend class GhostTracker;
   friend class TestBuilder;
+  friend class ConceptResolver;
+  friend class ComptimeWitnessEvaluator;
+  friend class SetRuleTracker;
+  friend class CallSpecializer;
+  friend class LawSampleGenerator;
+  friend class BenchmarkBuilder;
+  friend class BenchmarkScope;
 
  protected:
   class LocalsScope {
@@ -232,18 +245,17 @@ class ExprBuilder {
     }
   };
 
-  struct GenericFn {
-    const cst::FnDecl* decl = nullptr;
-    std::vector<size_t> concept_param_indices{};
-    std::vector<std::string> param_concept_names{};
-  };
-
  private:
   ModuleBuilder* owner_;
   const cst::SyntaxTree& tree_;
   LocalScope* module_scope_ = nullptr;
   UnusedTracker unused_tracker_{};
   GhostTracker ghost_{};
+  ConceptResolver concept_resolver_;
+  ComptimeWitnessEvaluator witness_eval_;
+  ConstantFolder constant_folder_;
+  SetRuleTracker set_rule_tracker_;
+  CallSpecializer call_specializer_;
   std::unordered_set<std::string> external_sealed_types_{};
   std::unordered_set<std::string> function_names_{};
   std::unordered_set<std::string> use_aliases_{};
@@ -252,12 +264,12 @@ class ExprBuilder {
   std::unordered_set<std::string> pure_headers_{};
   std::unordered_set<std::string> builtins_{};
   std::unordered_map<std::string, std::unordered_set<std::string>> pure_names_{};
+  std::unordered_set<std::string> active_type_params_{};
+  uint32_t witness_lift_count_ = 0;
   std::unordered_map<std::string, Concept> concepts_{};
   std::unordered_map<std::string, Witness> witnesses_{};
   std::unordered_map<std::string, GenericFn> generic_functions_{};
   std::unordered_map<std::string, Function*> specializations_{};
-  std::unordered_set<std::string> active_type_params_{};
-  uint32_t witness_lift_count_ = 0;
   Module* module_ = nullptr;
   // The locals that hold the value of each enclosing `x |> stage-with-_`, innermost last. A `_` reads the
   // innermost one.
@@ -270,12 +282,8 @@ class ExprBuilder {
   uint32_t pipe_count_ = 0;
   bool include_tests_ = false;
   bool include_benchmarks_ = false;
-  bool in_benchmark_ = false;
-  bool saw_benchmark_loop_ = false;
-  LocalVariable* active_benchmark_state_ = nullptr;
-  uint32_t active_benchmark_flags_ = 0;
-  uint32_t num_benchmarks_ = 0;
   TestBuilder test_builder_;
+  BenchmarkBuilder benchmark_builder_;
   std::vector<PendingLawCheck> pending_law_checks_{};
 
   struct FlagScope {
@@ -316,7 +324,6 @@ class ExprBuilder {
       -> Expr*;
 
   auto SubstituteTypeParams(TypeExpr* type, const std::unordered_map<std::string, TypeExpr*>& sub) -> TypeExpr*;
-  auto GenerateLawSamples(TypeExpr* type, int depth = 0) -> ExprList;
   void EmitLawAssertions(const cst::LawDecl* law, const std::vector<ExprList>& param_samples, size_t idx,
                          const cst::Position& pos, Expr* msg, ExprList& out_body);
   auto ResolveCommandName(const cst::Node* type_node) const -> std::optional<std::string>;
@@ -368,6 +375,17 @@ class ExprBuilder {
     return prefix_ + name;
   }
 
+  auto FindModuleAlias(const std::string rhs) -> ModuleInfo* {
+    const auto pos = module_aliases_.find(rhs);
+    if (pos == module_aliases_.end())
+      return nullptr;
+    return pos->second;
+  }
+
+  inline auto FindModuleAlias(const cst::Name& rhs) -> ModuleInfo* {
+    return FindModuleAlias(rhs.text);
+  }
+
   // `State` in a module imported as `inv` is the program's `inv.State`, if the module declares a type by that
   // name; a name it doesn't declare (`Int`, a type parameter) is left as it is.
   auto QualifyType(const std::string& name) const -> std::string;
@@ -391,7 +409,6 @@ class ExprBuilder {
   auto BuildGiven(const cst::GivenExpr* ctx) -> Expr*;
   auto BuildResume(const cst::Call* ctx, ExprList args) -> ResumeExpr*;
   void BuildCmdDecl(const cst::CmdDecl* decl);
-  auto BuildBenchmarkBuiltin(const cst::Node* where, const std::string& name, ExprList args) -> Expr*;
   auto ResolveBuiltin(const Span& where, const std::string& name) -> Expr*;
 
   auto IsCommandTypeNode(const cst::Node* type_node) const -> bool;
@@ -405,17 +422,7 @@ class ExprBuilder {
       -> Expr*;
   void CheckCallSiteContracts(const cst::Node* call_site, const std::string& qualified_fn_name, const ExprList& args);
 
-  auto IsConceptTypeNode(const cst::Node* type_node) const -> bool;
-  auto ResolveConceptMethods(const cst::Node* type_node, std::vector<std::pair<std::string, const cst::Node*>>& out,
-                             std::vector<const cst::LawDecl*>& out_laws) -> bool;
-  void BuildConceptDecl(const cst::ConceptDecl* decl);
-  auto LiftWitnessCallable(const cst::Node* expr_node, const std::string& hint_name) -> Function*;
-  auto EvalComptimeWitness(const cst::Node* expr_node, const cst::Node* expected_type, const std::string& hint_name)
-      -> Witness;
   auto HasConceptParamsOrGenerics(const cst::FnDecl* fn) const -> bool;
-  auto SpecializeGenericCall(const cst::Node* call_site, const std::string& fn_name,
-                             const std::vector<cst::Node*>& raw_args, Expr* first_piped_arg = nullptr) -> Expr*;
-  auto HasConceptParamsOrGenerics(const cst::FnDecl* fn) -> bool;
 
   [[noreturn]] void Error(const Span& where, const std::string& message) const;
   [[noreturn]] void Error(const cst::Node* where, const std::string& message) const;
@@ -439,41 +446,10 @@ class ExprBuilder {
 
   auto IsSealedConceptNode(const cst::Node* type_node) const -> bool;
   auto IsExternalSealedTypeNode(const cst::Node* type_node) const -> bool;
-  auto CheckConceptRefinements(const cst::Node* where, const cst::Node* concept_type_node, const Witness& witness)
-      -> void;
   auto CheckCommandRefinements(const cst::Node* where, const CommandSpec& spec, const WithExpr::CommandHandler& handler)
       -> ExprList;
   auto LoadLocal(LocalVariable* rhs) -> Expr*;
 
-  // A `set` rule gives the elements of a kind below it defaults for properties they don't set themselves. It is
-  // in force for the rest of the block, element, function or file it is written in, and for what is inside that.
-  // Its values are built where it is written, so what names mean in them is what it means there.
-  using SetEntry = SetRuleEntry;
-  using SetEntries = SetRuleEntries;
-  // the rules in force, outermost first; the entries of one are in the order written, the last of them winning
-  std::vector<SetEntries> set_scopes_{};
-
-  class SetScope {
-   private:
-    ExprBuilder* owner_;
-
-   public:
-    explicit SetScope(ExprBuilder* owner) :
-      owner_(owner) {
-      owner_->set_scopes_.emplace_back();
-    }
-    ~SetScope() {
-      owner_->set_scopes_.pop_back();
-    }
-  };
-
-  // every rule in force, outermost first: what a call carries into the helper it calls
-  auto ActiveSetRules() const -> SetEntries;
-  auto BuildSetRule(const cst::SetRule* rule) -> SetEntries;
-  void AddSetRule(const cst::SetRule* rule);
-  // `set view(...)` says how the view looks, and the view is not written anywhere, so it can be set only where it
-  // is for the whole of it: the top level of a file, and before the body of `view`.
-  void RejectViewRules(const cst::SetRule* rule, const std::string& where);
   // The properties the rules in force give the View, for the root of `view`'s body: the innermost, latest wins.
   auto ViewRuleProperties() -> NodeExpr::PropertyList;
   auto BuildBinding(const cst::Binding* binding) -> StoreLocalExpr*;
@@ -520,20 +496,6 @@ class ExprBuilder {
   auto BuildPipedStage(const cst::Node* value, const cst::Node* stage, const Span& where) -> Expr*;
   void BuildStaticAssert(const cst::StaticAssert* assertion);
 
-  // A value the compiler can compute: what `static-assert` conditions are made of.
-  struct Constant {
-    enum Kind { kBool, kInt, kFloat, kPct, kString, kColor };
-    Kind kind = kBool;
-    bool boolean = false;
-    int64_t integer = 0;
-    double real = 0.0;
-    std::string text{};
-    ColorModel color_model = ColorModel::kRgbaColor;
-    ColorStorage color{};
-  };
-
-  auto Fold(Expr* expr) const -> std::optional<Constant>;
-  std::unordered_map<const LocalVariable*, Constant> constants_{};
   auto BuildPattern(const cst::Node* node) -> PatternExpr*;
   auto BuildLiteralPattern(const cst::LiteralPattern* pattern) -> PatternExpr*;
   auto BuildArgs(const std::vector<cst::Node*>& args) -> ExprList;
@@ -580,7 +542,13 @@ class ExprBuilder {
   ExprBuilder(ModuleBuilder* owner, const cst::SyntaxTree& tree) :
     owner_(owner),
     tree_(tree),
-    test_builder_(this) {
+    test_builder_(this),
+    benchmark_builder_(this),
+    concept_resolver_(this),
+    witness_eval_(this),
+    constant_folder_(this),
+    set_rule_tracker_(this),
+    call_specializer_(this) {
     for (const auto& s : BuiltinCommandSpecs()) {
       commands_.insert({s.name, s});
       command_ops_.insert_range(s.ops);
