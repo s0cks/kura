@@ -22,8 +22,10 @@
 #include "compiler/frontend/expr/constant_folder.h"
 #include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/ghost.h"
+#include "compiler/frontend/expr/module_builder.h"
 #include "compiler/frontend/expr/set_rule_tracker.h"
 #include "compiler/frontend/expr/test_builder.h"
+#include "compiler/frontend/expr/type_refiner.h"
 #include "compiler/frontend/expr/unused_tracker.h"
 #include "compiler/frontend/expr/witness.h"
 #include "compiler/frontend/expr/witness_eval.h"
@@ -35,23 +37,11 @@
 #include "runtime/object.h"
 #include "runtime/property.h"
 
-namespace kura {
-struct Module;
-class Parser;
-}  // namespace kura
-
-namespace kura::module {
-class Module;
-}  // namespace kura::module
-
 namespace kura::expr {
 static inline auto IsCastTargetName(std::string_view name) -> bool {
   return name == "String" || name == "Int" || name == "Float" || name == "Bool";
 }
 
-// Raised when the syntax tree is well formed but cannot be turned into an Expr
-// tree: either the program is wrong (undefined name, ...) or it uses syntax the
-// Expr IR has no node for yet (see `Unsupported`).
 class BuildError : public std::runtime_error {
  private:
   size_t line_;
@@ -68,12 +58,10 @@ class BuildError : public std::runtime_error {
     span_(span) {}
   ~BuildError() override = default;
 
-  // One based, like a compiler prints it.
   auto GetLine() const -> size_t {
     return line_;
   }
 
-  // Zero based, like it always was.
   auto GetColumn() const -> size_t {
     return column_;
   }
@@ -96,107 +84,11 @@ class BuildError : public std::runtime_error {
   }
 };
 
-struct ModuleInfo {
-  std::string prefix{};  // `inv.`, or nothing for the program's own file
-  std::unordered_set<std::string> functions{};
-  std::unordered_set<std::string> bindings{};
-  std::unordered_set<std::string> types{};
-  std::unordered_set<std::string> variants{};
-
-  std::unordered_set<std::string> pub_functions{};
-  std::unordered_set<std::string> pub_bindings{};
-  std::unordered_set<std::string> pub_types{};
-  std::unordered_set<std::string> pub_variants{};
-  std::unordered_set<std::string> pub_commands{};
-  std::unordered_set<std::string> pub_concepts{};
-  std::unordered_set<std::string> pub_witnesses{};
-  std::unordered_set<std::string> pub_handlers{};
-
-  std::unordered_set<std::string> sealed_types{};
-
-  std::unordered_map<std::string, std::vector<std::string>> type_variants{};
-  std::unordered_map<std::string, std::vector<WithExpr::CommandHandler>> handlers{};
-  std::unordered_map<std::string, CommandSpec> commands{};
-  std::unordered_map<std::string, Concept> concepts{};
-  std::unordered_map<std::string, Witness> witnesses{};
-
-  std::unordered_set<std::string> ghost_functions{};
-  std::unordered_set<std::string> ghost_bindings{};
-  std::unordered_set<std::string> ghost_types{};
-  std::unordered_map<std::string, std::unordered_set<std::string>> ghost_record_fields{};
-};
-
-// Shared by the builders of the modules of one program: each module is built once, however many modules
-// import it, and keeps the prefix it was first imported under.
-struct ModuleBuildContext {
-  std::unordered_map<std::string, std::unique_ptr<ModuleInfo>> infos{};
-  std::set<std::filesystem::path> header_paths{};
-
-  auto GetImportedHeaders() const -> const std::set<std::filesystem::path>& {
-    return header_paths;
-  }
-};
-
-class ExprBuilder;
-class ModuleBuilder {
-  friend class kura::Parser;
-  friend class ExprBuilder;
-  DEFINE_NON_COPYABLE_TYPE(ModuleBuilder);
-
- private:
-  bool include_tests_ = false;
-  bool include_benchmarks_ = false;
-  LocalScope* scope_;
-
-  inline auto PushScope() -> LocalScope* {
-    const auto new_scope = LocalScope::New(scope_);
-    scope_ = new_scope;
-    return new_scope;
-  }
-
-  inline auto PopScope() -> LocalScope* {
-    if (scope_->IsRoot())
-      return nullptr;
-    const auto old_scope = scope_;
-    scope_ = old_scope->GetParent();
-    return old_scope;
-  }
-
- public:
-  explicit ModuleBuilder(LocalScope* scope, const bool include_tests = false, const bool include_benchmarks = false) :
-    scope_(scope),
-    include_tests_(include_tests),
-    include_benchmarks_(include_benchmarks) {}
-  ~ModuleBuilder() = default;
-
-  auto GetScope() const -> LocalScope* {
-    return scope_;
-  }
-
-  void SetIncludeTests(const bool rhs) {
-    include_tests_ = rhs;
-  }
-
-  auto ShouldIncludeTests() const -> bool {
-    return include_tests_;
-  }
-
-  // `tree` must be valid (no syntax errors). Throws BuildError.
-  auto Build(const cst::SyntaxTree& tree) -> Module*;
-
-  // A program of several files: `root` and the modules it imports, loaded and checked (see frontend/module).
-  // Everything is built into one Module, the imported modules' names under the names they were imported as.
-  auto Build(module::Module& root, ModuleBuildContext* ctx) -> Module*;
-
-  auto operator()(const cst::SyntaxTree& tree) -> Module* {
-    return Build(tree);
-  }
-};
-
 // Turns the v1 syntax tree into Expr nodes. This is where names are resolved,
 // C headers are imported and the semantic rules of the language are checked;
 // the syntax tree itself knows none of that.
 class ExprBuilder {
+  friend class LocalsScope;
   friend class ModuleBuilder;
   friend class GhostTracker;
   friend class TestBuilder;
@@ -207,47 +99,7 @@ class ExprBuilder {
   friend class LawSampleGenerator;
   friend class BenchmarkBuilder;
   friend class BenchmarkScope;
-
- protected:
-  class LocalsScope {
-   private:
-    ModuleBuilder* owner_;
-    ExprBuilder* builder_ = nullptr;
-
-    inline auto scope() -> UnusedTracker::ScopeTracked& {
-      return builder_->unused_tracker_.GetScopeTracked();
-    }
-
-    inline auto symbols() -> UnusedTracker::TrackedSymbols& {
-      return builder_->unused_tracker_.GetTrackedSymbols();
-    }
-
-   public:
-    explicit LocalsScope(ModuleBuilder* owner, ExprBuilder* builder = nullptr) :
-      owner_(owner),
-      builder_(builder) {
-      GetOwner()->PushScope();
-      if (builder_)
-        scope().emplace_back();
-    }
-    ~LocalsScope() {
-      if (builder_ && !scope().empty()) {
-        for (const auto* local : scope().back()) {
-          if (const auto it = symbols().find(local); it != symbols().end()) {
-            if (it->second.read_count == 0 && !it->second.is_ghost)
-              builder_->EmitUnusedWarning(it->second);
-            symbols().erase(it);
-          }
-        }
-        scope().pop_back();
-      }
-      GetOwner()->PopScope();
-    }
-
-    auto GetOwner() const -> ModuleBuilder* {
-      return owner_;
-    }
-  };
+  friend class TypeRefiner;
 
  private:
   ModuleBuilder* owner_;
@@ -260,6 +112,7 @@ class ExprBuilder {
   ConstantFolder constant_folder_;
   SetRuleTracker set_rule_tracker_;
   CallSpecializer call_specializer_;
+  TypeRefiner type_refiner_;
   std::unordered_set<std::string> external_sealed_types_{};
   std::unordered_set<std::string> function_names_{};
   std::unordered_set<std::string> use_aliases_{};
@@ -275,12 +128,10 @@ class ExprBuilder {
   std::unordered_map<std::string, GenericFn> generic_functions_{};
   std::unordered_map<std::string, Function*> specializations_{};
   Module* module_ = nullptr;
-  // The locals that hold the value of each enclosing `x |> stage-with-_`, innermost last. A `_` reads the
-  // innermost one.
   std::vector<std::string> pipe_locals_{};
-  // The parameter that stands for each `_` of a partial application being built.
+  LocalVariable* narrowed_local_ = nullptr;
+  std::function<Expr*()> narrowed_again_{};
   std::unordered_map<const cst::Node*, std::string> placeholder_names_{};
-  // The call whose placeholders are being turned into parameters.
   const cst::Call* partial_ = nullptr;
   std::string_view current_function_name_{};
   uint32_t pipe_count_ = 0;
@@ -312,20 +163,8 @@ class ExprBuilder {
   void MarkSymbolRead(const LocalVariable* local);
   void EmitUnusedWarning(const TrackedSymbol& sym);
 
-  struct RefinedType {
-    std::string name{};
-    bool is_distinct = false;
-    const cst::Node* base_type_node = nullptr;
-    std::vector<const cst::Node*> predicates{};
-  };
-
-  std::unordered_map<std::string, RefinedType> refined_types_{};
   std::unordered_set<std::string> distinct_types_{};
   std::unordered_map<std::string, const cst::FnDecl*> fn_decls_{};
-
-  auto EnforceRefinement(const cst::Node* where, const cst::Node* type_node, Expr* value_expr) -> Expr*;
-  auto EnforceRefinementByName(const cst::Node* where, const std::string& qualified_type_name, Expr* value_expr)
-      -> Expr*;
 
   auto SubstituteTypeParams(TypeExpr* type, const std::unordered_map<std::string, TypeExpr*>& sub) -> TypeExpr*;
   void EmitLawAssertions(const cst::LawDecl* law, const std::vector<ExprList>& param_samples, size_t idx,
@@ -354,6 +193,9 @@ class ExprBuilder {
   std::unordered_map<std::string, std::vector<WithExpr::CommandHandler>> handlers_{};
   bool in_with_arm_ = false;
   bool saw_resume_in_arm_ = false;
+
+  const Witness* active_refined_witness_ = nullptr;
+  const WithExpr::CommandHandler* active_refined_handler_ = nullptr;
 
   inline auto PushEffectScope(EffectScope rhs) {
     effect_scopes_.push_back(std::move(rhs));
@@ -407,8 +249,6 @@ class ExprBuilder {
   auto LoadNameUnnarrowed(const cst::Node* where, const std::string& name) -> Expr*;
   void BuildTypeArms(MatchExpr* expr, const cst::MatchArm* arm, const cst::TypePattern* type, LocalVariable* subject);
   // while building an arm of a type pattern: the subject, and how to make it again as the variant that matched
-  LocalVariable* narrowed_local_ = nullptr;
-  std::function<Expr*()> narrowed_again_{};
 
   auto BuildGiven(const cst::GivenExpr* ctx) -> Expr*;
   auto BuildResume(const cst::Call* ctx, ExprList args) -> ResumeExpr*;
@@ -444,9 +284,6 @@ class ExprBuilder {
   auto BuildSeq(const cst::Node* node) -> SeqExpr*;
   auto BuildBlock(const cst::Block* block) -> SeqExpr*;
   auto BuildStringTemplate(const cst::StringTemplate* ctx) -> Expr*;
-
-  const Witness* active_refined_witness_ = nullptr;
-  const WithExpr::CommandHandler* active_refined_handler_ = nullptr;
 
   auto IsSealedConceptNode(const cst::Node* type_node) const -> bool;
   auto IsExternalSealedTypeNode(const cst::Node* type_node) const -> bool;
@@ -552,7 +389,8 @@ class ExprBuilder {
     witness_eval_(this),
     constant_folder_(this),
     set_rule_tracker_(this),
-    call_specializer_(this) {
+    call_specializer_(this),
+    type_refiner_(this) {
     for (const auto& s : BuiltinCommandSpecs()) {
       commands_.insert({s.name, s});
       command_ops_.insert_range(s.ops);

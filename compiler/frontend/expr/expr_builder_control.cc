@@ -1,4 +1,5 @@
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/locals_scope.h"
 #include "runtime/module.h"
 
 namespace kura::expr {
@@ -42,7 +43,7 @@ void ExprBuilder::BuildTypeArms(MatchExpr* expr, const cst::MatchArm* arm, const
     Error(type, "'" + type->qualifier.text + "." + member + "' has no variants to match");
 
   for (const auto& variant : variants) {
-    LocalsScope arm_scope(GetOwner(), this);
+    LocalsScope arm_scope(this);
     PatternExpr* pattern = nullptr;
     std::function<Expr*()> again;
     if (variant.has_payload) {
@@ -92,7 +93,7 @@ auto ExprBuilder::BuildMatch(const cst::MatchExpr* ctx) -> Expr* {
       continue;
     }
     // Names bound by the pattern are visible in the guard and the arm body only.
-    LocalsScope arm_scope(GetOwner(), this);
+    LocalsScope arm_scope(this);
     const auto pattern = BuildPattern(arm->pattern);
     Expr* guard = arm->guard != nullptr ? Build(arm->guard) : nullptr;
     const auto body = BuildSeq(arm->body);
@@ -121,7 +122,7 @@ auto ExprBuilder::BuildFor(const cst::ForExpr* ctx) -> Expr* {
           if (ctx->second != nullptr)
             Error(ctx, "`BenchmarkState.iterations` only yields the iteration index `i`");
 
-          LocalsScope loop_scope(GetOwner(), this);
+          LocalsScope loop_scope(this);
           const auto& index_name = ctx->first.text;
           LocalVariable* index_local = index_name != "_" ? CreateLocal(ctx->first.span, index_name) : nullptr;
           if (index_local != nullptr)
@@ -154,7 +155,7 @@ auto ExprBuilder::BuildFor(const cst::ForExpr* ctx) -> Expr* {
       Unsupported(ctx->second, "a pattern for the loop element");
   }
 
-  LocalsScope loop_scope(GetOwner(), this);
+  LocalsScope loop_scope(this);
   const std::string binding = element != nullptr ? element->name.text
                             : has_destructure    ? ("%loop_elem" + std::to_string(pipe_count_++))
                                                  : "_";

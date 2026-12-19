@@ -10,6 +10,7 @@
 
 #include "compiler/frontend/expr/benchmark_builder.h"
 #include "compiler/frontend/expr/expr.h"
+#include "compiler/frontend/expr/locals_scope.h"
 #include "compiler/frontend/expr/math_op.h"
 #include "compiler/frontend/expr/test_builder.h"
 #include "compiler/frontend/expr/witness_eval.h"
@@ -473,7 +474,7 @@ auto ExprBuilder::BuildCall(Expr* target, ExprList args, const cst::Node* call_s
         for (size_t i = 0; i < args.size(); ++i) {
           const auto* param = callee_decl->params[i]->As<cst::Param>();
           if (param && param->type != nullptr)
-            args[i] = EnforceRefinement(call_site, param->type, args[i]);
+            args[i] = type_refiner_.EnforceRefinement(call_site, param->type, args[i]);
         }
       }
     }
@@ -590,7 +591,7 @@ void ExprBuilder::EmitLawAssertions(const cst::LawDecl* law, const std::vector<E
 
   const auto* param = law->params[idx]->As<cst::Param>();
   for (Expr* sample_val : param_samples[idx]) {
-    LocalsScope sample_scope(GetOwner(), this);
+    LocalsScope sample_scope(this);
     auto* local = CreateLocal(param->span, param->name.text);
     unused_tracker_.TrackParam(local, param->name, param->is_ghost);
     out_body.push_back(StoreLocalExpr::New(local, sample_val));
@@ -811,7 +812,7 @@ auto ExprBuilder::BuildItems() -> void {
         set_rule_tracker_.back().insert(set_rule_tracker_.back().end(), entries.begin(), entries.end());
     }
 
-    LocalsScope func_scope(GetOwner(), this);
+    LocalsScope func_scope(this);
     Function::ParameterList parameters{};
     std::vector<std::pair<const cst::Node*, std::string>> param_patterns{};
     for (size_t idx = 0; idx < params->size(); idx++) {
@@ -846,7 +847,7 @@ auto ExprBuilder::BuildItems() -> void {
       }
     }
 
-    LocalsScope body_scope(GetOwner(), this);
+    LocalsScope body_scope(this);
     current_function_name_ = name;
 
     const auto* fn_decl = decl->As<cst::FnDecl>();
@@ -910,7 +911,7 @@ auto ExprBuilder::BuildItems() -> void {
       }
 
       if (fn_decl && fn_decl->result != nullptr)
-        raw_body = EnforceRefinement(body, fn_decl->result, raw_body);
+        raw_body = type_refiner_.EnforceRefinement(body, fn_decl->result, raw_body);
     }
 
     if (!ensures_clauses.empty()) {
@@ -1005,7 +1006,7 @@ void ExprBuilder::CheckCallSiteContracts(const cst::Node* call_site, const std::
   if (!has_requires)
     return;
 
-  LocalsScope call_eval_scope(GetOwner(), this);
+  LocalsScope call_eval_scope(this);
   std::vector<const LocalVariable*> temp_locals{};
 
   // Bind constant arguments to the callee's parameter names
@@ -1337,7 +1338,7 @@ auto ExprBuilder::BuildCommandHandlerFromRecord(const cst::Node* where, const st
                      " parameter(s), got " + std::to_string(lam->params.size()));
     }
 
-    LocalsScope arm_scope(GetOwner(), this);
+    LocalsScope arm_scope(this);
     WithExpr::Arm built_arm{.op_name = op_name, .is_co = lam->is_co, .is_tail_resumptive = true};
     std::vector<std::pair<const cst::Node*, std::string>> param_patterns{};
 
@@ -1657,116 +1658,6 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
   Error(node, "invalid type");
 }
 
-auto ExprBuilder::EnforceRefinementByName(const cst::Node* where, const std::string& qname, Expr* value_expr) -> Expr* {
-  const auto it = refined_types_.find(qname);
-  if (it == refined_types_.end() || it->second.predicates.empty())
-    return value_expr;
-
-  const auto& spec = it->second;
-
-  // For `distinct` types, predicates are checked once at construction (`UserId(raw_val)`).
-  // Any value that already has the distinct type (e.g., `CastExpr("UserId", ...)` or a variable/call
-  // returning `UserId`) already satisfies its refinement invariant.
-  if (spec.is_distinct) {
-    if (const auto* cast = value_expr->AsCast(); cast && cast->GetTarget() == qname)
-      return value_expr;
-
-    if (!value_expr->IsLiteral() && !value_expr->IsBinary() && !value_expr->IsUnary())
-      return value_expr;
-  }
-
-  const auto folded_val = constant_folder_.Fold(value_expr);
-
-  LocalsScope refine_scope(GetOwner(), this);
-  const auto local_name = "%refined" + std::to_string(pipe_count_++);
-  auto* local = CreateLocal(where ? where->span : Span{}, local_name);
-  if (folded_val)
-    constant_folder_.Bind(local, *folded_val);
-
-  ExprList runtime_checks{};
-  pipe_locals_.push_back(local_name);
-
-  for (const auto* pred : spec.predicates) {
-    Expr* cond = Build(pred);
-    if (const auto folded_cond = constant_folder_.Fold(cond)) {
-      if (folded_cond->kind != Constant::kBool) {
-        pipe_locals_.pop_back();
-        if (folded_val)
-          constant_folder_.Erase(local);
-
-        Error(pred, "type refinement `when` condition must evaluate to a Bool");
-      }
-
-      if (!folded_cond->boolean) {
-        pipe_locals_.pop_back();
-        if (folded_val)
-          constant_folder_.Erase(local);
-
-        Error(where, "value violates refinement constraint on `" + spec.name + "`: `" + TextOf(pred) + "`");
-      }
-      continue;
-    }
-
-    // Dynamic runtime value: emit `if cond { None } else { panic("...") }`
-    // TODO(@s0cks): elide out during release builds
-    const auto pos = tree_.GetSource().GetPosition(where ? where->span.begin : pred->span.begin);
-    const auto msg = std::format("{}:{}:{}: refinement `{}` failed: `{}`", tree_.GetSource().GetName(), pos.line + 1,
-                                 pos.column, spec.name, TextOf(pred));
-    auto* panic_call = CallExpr::New(ResolveBuiltin(pred->span, "panic"), {Literal(String::New(msg))});
-    runtime_checks.push_back(IfExpr::New(cond, ToSeq(Literal(None::Get())), ToSeq(panic_call)));
-  }
-
-  pipe_locals_.pop_back();
-  if (folded_val)
-    constant_folder_.Erase(local);
-
-  if (runtime_checks.empty())
-    return value_expr;
-
-  ExprList seq{};
-  seq.push_back(StoreLocalExpr::New(local, value_expr));
-  for (auto* chk : runtime_checks)
-    seq.push_back(chk);
-
-  seq.push_back(LoadLocalExpr::New(local));
-  return SeqExpr::New(std::move(seq));
-}
-
-auto ExprBuilder::EnforceRefinement(const cst::Node* where, const cst::Node* type_node, Expr* value_expr) -> Expr* {
-  if (!type_node)
-    return value_expr;
-
-  if (const auto* named = type_node->As<cst::NamedType>()) {
-    const auto qname = QualifyType(named->name.text);
-
-    // Handle `Seq<NonEmptyStr>` element-level refinement validation on list literals!
-    if (named->name.text == "Seq" && named->args.size() == 1 && value_expr->IsList()) {
-      auto* list = value_expr->AsList();
-      ExprList checked_elems{};
-      for (Expr* elem : list->GetChildren())
-        checked_elems.push_back(EnforceRefinement(where, named->args[0], elem));
-
-      return ListExpr::New(std::move(checked_elems));
-    }
-
-    return EnforceRefinementByName(where, qname, value_expr);
-  }
-
-  if (const auto* tuple = type_node->As<cst::TupleType>(); tuple && value_expr->IsTuple()) {
-    auto* tup = value_expr->AsTuple();
-    const auto& elems = tup->GetChildren();
-    if (elems.size() == tuple->elements.size()) {
-      ExprList checked{};
-      for (size_t i = 0; i < elems.size(); ++i)
-        checked.push_back(EnforceRefinement(where, tuple->elements[i], elems[i]));
-
-      return TupleExpr::New(std::move(checked));
-    }
-  }
-
-  return value_expr;
-}
-
 auto ExprBuilder::BuildTypeDecl(const cst::TypeDecl* ctx) -> TypeDecl* {
   const auto saved_type_params = active_type_params_;
 
@@ -1788,15 +1679,14 @@ auto ExprBuilder::BuildTypeDecl(const cst::TypeDecl* ctx) -> TypeDecl* {
 
     if (const auto* base_named = ctx->type ? ctx->type->As<cst::NamedType>() : nullptr) {
       const auto base_qname = QualifyType(base_named->name.text);
-      if (const auto it = refined_types_.find(base_qname); it != refined_types_.end()) {
+      if (const auto it = type_refiner_.Find(base_qname); it != type_refiner_.end())
         spec.predicates.insert(spec.predicates.end(), it->second.predicates.begin(), it->second.predicates.end());
-      }
     }
 
     if (ctx->predicate != nullptr)
       spec.predicates.push_back(ctx->predicate);
 
-    refined_types_[qname] = std::move(spec);
+    type_refiner_[qname] = std::move(spec);
     if (ctx->is_distinct)
       distinct_types_.insert(qname);
   }
@@ -2030,7 +1920,7 @@ auto ExprBuilder::BuildCoalesce(const cst::Binary* binary) -> Expr* {
   const auto match = MatchExpr::New(Build(binary->lhs))->AsMatch();
 
   {
-    LocalsScope arm_scope(GetOwner(), this);
+    LocalsScope arm_scope(this);
     const auto name = "%coalesce" + std::to_string(pipe_count_++);
     const auto pattern = VariantPatternExpr::New("Some", BindingPatternExpr::New(CreateLocal(binary->span, name)));
     match->AppendCase(CaseExpr::New(pattern, ToSeq(LoadName(binary->lhs, name)))->AsCase());
@@ -2045,7 +1935,7 @@ auto ExprBuilder::BuildOptionalChain(const cst::Node* object, const cst::Node* w
   const auto match = MatchExpr::New(Build(object))->AsMatch();
 
   {
-    LocalsScope arm_scope(GetOwner(), this);
+    LocalsScope arm_scope(this);
     const auto name = "%optional" + std::to_string(pipe_count_++);
     const auto pattern = VariantPatternExpr::New("Some", BindingPatternExpr::New(CreateLocal(where->span, name)));
     match->AppendCase(CaseExpr::New(pattern, ToSeq(build(LoadName(object, name))))->AsCase());
@@ -2089,7 +1979,7 @@ auto ExprBuilder::BuildIndex(const cst::Index* ctx) -> Expr* {
 
 auto ExprBuilder::BuildIs(const cst::IsExpr* is) -> Expr* {
   const auto match = MatchExpr::New(Build(is->value))->AsMatch();
-  LocalsScope arm_scope(GetOwner(), this);
+  LocalsScope arm_scope(this);
   const auto pattern = BuildPattern(is->pattern);
   if (!pattern->IsWildcardPattern())
     match->AppendCase(CaseExpr::New(pattern, ToSeq(Literal(Bool::True())))->AsCase());
@@ -2174,7 +2064,7 @@ auto ExprBuilder::BuildCompose(const cst::Binary* binary) -> Expr* {
   if (binary->op == cst::Binary::kCompose)
     std::reverse(stages.begin(), stages.end());
 
-  LocalsScope lambda_scope(GetOwner());
+  LocalsScope lambda_scope(this);
   const auto name = "%compose" + std::to_string(pipe_count_++);
   const auto param = CreateLocal(binary->span, name);
   Expr* value = LoadName(binary, name);
@@ -2325,7 +2215,7 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
       if (args.size() != 1)
         Error(ctx, "distinct type constructor '" + name + "' takes exactly 1 argument");
 
-      Expr* checked = EnforceRefinementByName(ctx->args[0], qtype, args.front());
+      Expr* checked = type_refiner_.EnforceRefinementByName(ctx->args[0], qtype, args.front());
       return CastExpr::New(qtype, checked);
     }
 
@@ -2371,7 +2261,7 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
           if (args.size() != 1)
             Error(ctx, "distinct type constructor '" + mname + "' takes exactly 1 argument");
 
-          Expr* checked = EnforceRefinementByName(ctx->args[0], qtype, args.front());
+          Expr* checked = type_refiner_.EnforceRefinementByName(ctx->args[0], qtype, args.front());
           return CastExpr::New(qtype, checked);
         }
       }
@@ -2557,7 +2447,7 @@ auto ExprBuilder::ResolveBuiltin(const Span& where, const std::string& name) -> 
   if (builtins_.insert(name).second) {
     const auto fn = Function::New(name);
     if (name == "panic") {
-      LocalsScope func_scope(GetOwner());
+      LocalsScope func_scope(this);
       Function::ParameterList parameters{};
       parameters.push_back({
           CreateLocal(where, "msg"),
@@ -2616,7 +2506,7 @@ auto ExprBuilder::BuildUnit(const cst::UnitLit* ctx, const bool negate) const ->
 }
 
 auto ExprBuilder::BuildLambda(const cst::Lambda* lambda) -> Expr* {
-  LocalsScope lambda_scope(GetOwner(), this);
+  LocalsScope lambda_scope(this);
   LambdaExpr::ParamList params{};
   std::vector<std::pair<const cst::Node*, std::string>> param_patterns{};
 
@@ -2691,7 +2581,7 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
   if (binding->name.text == "_") {
     auto* value = Build(binding->value);  // evaluates `x`, calling LoadLocal(x) -> MarkSymbolRead(x)
     if (binding->annotation != nullptr)
-      value = EnforceRefinement(binding->value, binding->annotation, value);
+      value = type_refiner_.EnforceRefinement(binding->value, binding->annotation, value);
 
     const auto discard = DeclareLocal(binding->span, "%discard" + std::to_string(pipe_count_++));
     auto* store = StoreLocalExpr::New(discard, value);
@@ -2713,7 +2603,7 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
     }
 
     if (binding->annotation != nullptr)
-      value = EnforceRefinement(binding->value, binding->annotation, value);
+      value = type_refiner_.EnforceRefinement(binding->value, binding->annotation, value);
 
     const auto local = DeclareLocal(binding->name.span, binding->name.text);
     unused_tracker_.TrackLocal(local, binding->name, binding->is_ghost || ghost_.InGhostContext());
@@ -3137,7 +3027,7 @@ auto ExprBuilder::BuildDefer(const cst::Defer* defer, ExprList& setup_stmts) -> 
 }
 
 auto ExprBuilder::BuildBlock(const cst::Block* block) -> SeqExpr* {
-  LocalsScope block_scope(GetOwner(), this);
+  LocalsScope block_scope(this);
   SetScope block_rules(&set_rule_tracker_);
   ExprList body{};
   std::vector<DeferExpr*> deferred{};

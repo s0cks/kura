@@ -3,6 +3,7 @@
 #include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/expr_builder.h"
 #include "compiler/frontend/expr/law_sample_gen.h"
+#include "compiler/frontend/expr/locals_scope.h"
 #include "runtime/test_suite.h"
 
 namespace kura::expr {
@@ -86,7 +87,7 @@ auto TestBuilder::Build(const PendingLawCheck& check, const cst::LawDecl& rhs) -
   }
 
   // 2. Build the test function `%test.law.<WitnessName>.<LawName>`
-  ExprBuilder::LocalsScope test_scope(GetOwner()->GetOwner(), GetOwner());
+  LocalsScope test_scope(GetOwner());
   const auto test_name = std::format("law {}::{}", check.witness_name, rhs.name.text);
   const auto fn = Function::New(std::format("%test.{}", num_tests_++));
   fn->SetReturnType(new NamedTypeExpr("None"));
@@ -135,7 +136,7 @@ auto TestBuilder::Build(const TestDecl& rhs) -> Result {
   const auto flags = ComputeTestCaseFlags(rhs.directives, &expect);
   active_test_flags_ = CheckFlags(rhs.span, flags);
 
-  ExprBuilder::LocalsScope test_scope(GetOwner()->GetOwner(), GetOwner());
+  LocalsScope test_scope(GetOwner());
   const auto fn = Function::New(std::format("%test.{}", num_tests_++));
   fn->SetReturnType(new NamedTypeExpr("None"));
   ExprBuilder::FlagScope in_test_scope(in_test_, true);

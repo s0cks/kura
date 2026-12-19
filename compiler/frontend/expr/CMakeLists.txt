@@ -12,6 +12,9 @@ add_library(kura-expr
          expr_builder_pipe.cc
          expr_builder_destructure.cc
          expr_builder_ui.cc
+         locals_scope.cc
+         module_builder.cc
+         type_refiner.cc
          expr_printer.cc
          ghost.cc
          law_sample_gen.cc

@@ -1,4 +1,5 @@
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/locals_scope.h"
 
 namespace kura::expr {
 using cst::Node;
@@ -34,7 +35,7 @@ auto ExprBuilder::BuildPipedStage(const cst::Node* value_node, const cst::Node* 
 }
 
 auto ExprBuilder::BuildStageWith(Expr* value, const cst::Node* stage, const Span& where) -> Expr* {
-  LocalsScope pipe_scope(GetOwner(), this);
+  LocalsScope pipe_scope(this);
   const auto name = "%pipe" + std::to_string(pipe_count_++);
   const auto store = StoreLocalExpr::New(DeclareLocal(where, name), value);
   pipe_locals_.push_back(name);
@@ -61,7 +62,7 @@ auto ExprBuilder::BuildPipeBack(const cst::PipeBack* back) -> Expr* {
     const auto& name = variant->name.text;
     const auto qtype = QualifyType(name);
     if (distinct_types_.contains(qtype)) {
-      Expr* checked = EnforceRefinementByName(back->argument, qtype, Build(back->argument));
+      Expr* checked = type_refiner_.EnforceRefinementByName(back->argument, qtype, Build(back->argument));
       return CastExpr::New(qtype, checked);
     }
 
@@ -76,7 +77,7 @@ auto ExprBuilder::BuildPipeBack(const cst::PipeBack* back) -> Expr* {
 }
 
 auto ExprBuilder::BuildPartial(const cst::Call* call) -> Expr* {
-  LocalsScope lambda_scope(GetOwner());
+  LocalsScope lambda_scope(this);
   LambdaExpr::ParamList params{};
   std::vector<const cst::Node*> placeholders{};
   for (const auto* arg : call->args) {
@@ -149,7 +150,7 @@ auto ExprBuilder::PipeInto(Expr* lhs, const cst::Node* callee, const std::vector
         if (!pipe_args.empty())
           Error(callee, "distinct type constructor '" + name + "' takes no further arguments");
 
-        Expr* checked = EnforceRefinementByName(callee, qtype, lhs);
+        Expr* checked = type_refiner_.EnforceRefinementByName(callee, qtype, lhs);
         return CastExpr::New(qtype, checked);
       }
 

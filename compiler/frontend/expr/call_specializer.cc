@@ -2,6 +2,7 @@
 
 #include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/locals_scope.h"
 #include "compiler/frontend/expr/witness.h"
 #include "runtime/module.h"
 
@@ -77,7 +78,7 @@ auto CallSpecializer::SpecializeGenericCall(const cst::Node* call_site, const st
     GetOwner()->specializations_[mangled] = spec_fn;
     GetOwner()->fn_decls_[mangled] = fn;
 
-    ExprBuilder::LocalsScope func_scope(GetOwner()->GetOwner(), GetOwner());
+    LocalsScope func_scope(GetOwner());
     Function::ParameterList parameters{};
     std::vector<std::pair<const cst::Node*, std::string>> param_patterns{};
 
@@ -110,7 +111,7 @@ auto CallSpecializer::SpecializeGenericCall(const cst::Node* call_site, const st
       spec_fn->SetReturnType(GetOwner()->BuildType(fn->result));
     spec_fn->SetDirectives(GetOwner()->BuildDirectives(fn->directives));
 
-    ExprBuilder::LocalsScope body_scope(GetOwner()->GetOwner(), GetOwner());
+    LocalsScope body_scope(GetOwner());
     const auto saved_fn_name = GetOwner()->current_function_name_;
     const auto saved_witnesses = GetOwner()->witnesses_;
     GetOwner()->current_function_name_ = mangled;
@@ -189,7 +190,7 @@ auto CallSpecializer::SpecializeGenericCall(const cst::Node* call_site, const st
 
     Expr* raw_body = GetOwner()->Build(fn->body);
     if (fn->result != nullptr)
-      raw_body = GetOwner()->EnforceRefinement(fn->body, fn->result, raw_body);
+      raw_body = GetOwner()->type_refiner_.EnforceRefinement(fn->body, fn->result, raw_body);
 
     if (!ensures_clauses.empty()) {
       const auto res_name = "%result" + std::to_string(GetOwner()->pipe_count_++);

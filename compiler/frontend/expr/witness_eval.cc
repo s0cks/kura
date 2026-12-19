@@ -1,6 +1,7 @@
 #include "compiler/frontend/expr/witness_eval.h"
 
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/locals_scope.h"
 #include "runtime/module.h"
 
 namespace kura::expr {
@@ -32,7 +33,7 @@ auto ComptimeWitnessEvaluator::LiftWitnessCallable(const cst::Node* expr_node, c
 
     GetOwner()->function_names_.insert(lifted_name);
 
-    ExprBuilder::LocalsScope fn_scope(GetOwner()->GetOwner(), GetOwner());
+    LocalsScope fn_scope(GetOwner());
     Function::ParameterList params{};
     for (size_t i = 0; i < lam->params.size(); ++i) {
       auto* p_local = GetOwner()->CreateLocal(lam->params[i].span, lam->params[i].text);

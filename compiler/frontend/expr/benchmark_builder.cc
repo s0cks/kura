@@ -1,6 +1,7 @@
 #include "compiler/frontend/expr/benchmark_builder.h"
 
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/locals_scope.h"
 #include "runtime/benchmark.h"
 
 namespace kura::expr {
@@ -112,7 +113,7 @@ auto BenchmarkBuilder::GetOrCreateBenchmarkStateParam(const cst::BenchmarkDecl& 
 
 auto BenchmarkBuilder::Build(const cst::BenchmarkDecl& benchmark) -> Result {
   const auto flags = GetBenchmarkFlags(benchmark);
-  ExprBuilder::LocalsScope scope(GetOwner()->GetOwner(), GetOwner());
+  LocalsScope scope(GetOwner());
   const auto fn = CreateBenchmarkFunction();
   const auto [param, state_local] = GetOrCreateBenchmarkStateParam(benchmark);
   fn->SetDirectives(GetOwner()->BuildDirectives(benchmark.directives));

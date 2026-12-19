@@ -1,4 +1,5 @@
 #include "compiler/frontend/expr/expr_builder.h"
+#include "compiler/frontend/expr/locals_scope.h"
 
 namespace kura::expr {
 auto ExprBuilder::BuildUi(const cst::UiElement* ctx) -> Expr* {
@@ -69,7 +70,7 @@ auto ExprBuilder::BuildUi(const cst::UiElement* ctx) -> Expr* {
 }
 
 auto ExprBuilder::BuildUiChildren(NodeExpr* node, const cst::UiElement* ctx) -> void {
-  LocalsScope children_scope(GetOwner());
+  LocalsScope children_scope(this);
   SetScope children_rules(&set_rule_tracker_);
   for (const auto* child : ctx->children) {
     if (const auto* element = child->As<cst::UiElement>()) {
