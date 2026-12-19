@@ -187,17 +187,7 @@ class FlowGraph {
   // once, after the last instruction has been linked.
   void Finalize();
   void RebuildCFG();
-  auto DedupeConstants() -> bool;
-  auto EliminateDeadPaints() -> bool;
-  auto FoldEmptyBranches() -> bool;
-  auto EliminateDeadCode() -> bool;
-  auto EliminateEmptyLoops() -> bool;
-  auto FoldConstantStrings() -> bool;
-  auto EliminateCommonSubexpressions() -> bool;
-  auto EliminateRedundantClips() -> bool;
   auto SimplifyCFG() -> bool;
-  auto DedupeLayoutSlotBegins() -> bool;
-  auto OptimizeCOWUpdates() -> bool;
   void InsertARC(ModuleGraph* m = nullptr);
 
   // The immediate dominator of `block` (null for the entry). Valid after

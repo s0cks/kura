@@ -27,7 +27,6 @@
 #include "type_id.h"
 
 namespace kura {
-
 static inline auto Name(const Value* value) -> std::string {
   if (!value || !value->GetDefinition())
     return "<none>";
@@ -69,14 +68,6 @@ static inline auto StringifyConstantObject(Object* val) -> std::optional<std::st
   return std::nullopt;
 }
 
-auto FlowGraph::FoldConstantStrings() -> bool {
-  return ConstantStringFolder::Execute(this);
-}
-
-auto FlowGraph::EliminateCommonSubexpressions() -> bool {
-  return CommonSubexpressionElimination::Execute(this);
-}
-
 void FlowGraph::Replace(Instruction* old_instr, Instruction* new_instr) {
   Instruction* prev = old_instr->GetPrevious();
   Instruction* next = old_instr->GetNext();
@@ -85,14 +76,6 @@ void FlowGraph::Replace(Instruction* old_instr, Instruction* new_instr) {
     Instruction::Link(prev, new_instr);
   if (new_instr)
     Instruction::Link(new_instr, next);
-}
-
-auto FlowGraph::EliminateEmptyLoops() -> bool {
-  return EmptyLoopElimination::Execute(this);
-}
-
-auto FlowGraph::EliminateRedundantClips() -> bool {
-  return RedundantClipElimination::Execute(this);
 }
 
 auto FlowGraph::SimplifyCFG() -> bool {
@@ -129,22 +112,6 @@ void FlowGraph::InsertARC(ModuleGraph* mgraph) {
   return arc::Inserter::Run(this, mgraph);
 }
 
-auto FlowGraph::OptimizeCOWUpdates() -> bool {
-  return CopyOnWriteOptimizer::Execute(this);
-}
-
-auto FlowGraph::DedupeLayoutSlotBegins() -> bool {
-  return DedupeLayoutSlotBegin::Execute(this);
-}
-
-auto FlowGraph::EliminateDeadCode() -> bool {
-  return DeadCodeElimination::Execute(this);
-}
-
-auto FlowGraph::FoldEmptyBranches() -> bool {
-  return DeadBranchFolder::Execute(this);
-}
-
 auto FlowGraph::IsExtern() const -> bool {
   return function_ && function_->IsExtern();
 }
@@ -154,14 +121,6 @@ auto FlowGraph::GetTerminator(EntryInstr* block) -> Instruction* {
   while (last->HasNext())
     last = last->GetNext();
   return last;
-}
-
-auto FlowGraph::EliminateDeadPaints() -> bool {
-  return DeadPaintElimination::Execute(this);
-}
-
-auto FlowGraph::DedupeConstants() -> bool {
-  return DedupeConstants::Execute(this);
 }
 
 void FlowGraph::Finalize() {

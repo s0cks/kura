@@ -1,5 +1,7 @@
 #include "compiler/backend/constant_folding.h"
 
+#include "compiler/backend/dce.h"
+#include "compiler/backend/dedupe_constants.h"
 #include "compiler/backend/flow_graph.h"
 #include "compiler/backend/pass.h"
 
@@ -120,10 +122,9 @@ SIMPLE_PASS_FN(ConstantStringFolder) {
       }
     }
 
-    // Re-dedupe & hoist newly created ConstantInstrs into B0, then sweep dead inner BinaryOps
     if (changed) {
-      GetOwner()->DedupeConstants();
-      GetOwner()->EliminateDeadCode();
+      RunPass<DedupeConstants>(GetOwner());
+      RunPass<DeadCodeElimination>(GetOwner());
     }
   }
 
