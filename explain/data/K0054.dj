@@ -12,8 +12,6 @@ description: "a module is mounted twice"
 
 A module is mounted once: it becomes one field of `State` and one member of `Message`. To have two of the same UI, import the file under two names and mount both.
 
-## Example
-
 {.bad}
 ```kura
 use "counter.kui" as counter

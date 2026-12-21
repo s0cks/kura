@@ -12,8 +12,7 @@ description: Warns when a `kura-ignore` comment does not suppress any diagnostic
 
 A `// kura-ignore` comment or `// kura-ignore-begin` block did not match any warning in its scope.
 
-## Example
-
+{.bad}
 ```kura
 // kura-ignore K0031
 fn foo(): Int => 1 // warning[K0056]: unused `kura-ignore` comment

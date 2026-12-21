@@ -12,10 +12,9 @@ description: "'for' loop header must bind one index or an 'index, element' pair"
 
 A `for` loop header accepts either one binding (`for i in xs`, which binds the index) or two bindings (`for i, x in xs`, where the first is an index name or `_` and the second is an element pattern). Binding three or more variables, using a destructuring pattern for the index, or omitting `in` is invalid.
 
-## Example
-
 This error occurs when a `for` loop specifies three bindings or uses a non-identifier pattern in the index slot:
 
+{.bad}
 ```kura
 fn render(items: Seq<Item>) =>
   for i, item, extra in items => #text(item.name)
@@ -28,6 +27,7 @@ fn bad-index(points: Seq<Point>) =>
 
 Use either a single index binding (`for i in xs`) or an `index, element` pair (`for i, x in xs` or `for _, x in xs`), placing any destructuring pattern in the second position:
 
+{.good}
 ```kura
 fn render(items: Seq<Item>) =>
   for _, item in items => #text(item.name)

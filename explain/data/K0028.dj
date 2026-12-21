@@ -12,10 +12,9 @@ description: "Record update entry after '|' is empty or malformed"
 
 A record update expression (`{ target | path: value, ... }`) must list at least one field update entry after `|`, where each entry is a field path followed by `:`, `+=`, `-=`, `*=`, `/=`, or `%=` and a value expression.
 
-## Example
-
 This error occurs when the update list after `|` is empty, uses `=`, or omits a field path:
 
+{.bad}
 ```kura
 let empty-update = { user | }
 
@@ -26,6 +25,7 @@ let bad-op = { user | name = "Tazz" }
 
 Provide at least one valid `path: value` or compound update (`+=`, `-=`, `*=`, `/=`, `%=`) entry after `|`:
 
+{.good}
 ```kura
 let updated-user = { user | name: "Tazz", login-count += 1 }
 ```

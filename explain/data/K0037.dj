@@ -12,10 +12,9 @@ description: "'assert' is only allowed directly inside a 'test' block"
 
 The `assert` statement is only valid directly inside the top-level body of a `test "..." { ... }` block. It cannot appear at the top level of a file, inside regular functions, or nested inside inner `if`, `match`, or `for` blocks.
 
-## Example
-
 This error occurs when `assert` is used inside a regular `fn` or nested inside a control-flow block within a `test`:
 
+{.bad}
 ```kura
 fn check(x: Int): Int => {
   assert(x > 0)
@@ -35,6 +34,7 @@ test "nested assert" {
 
 Move `assert` calls directly into a `test` block body (using `static-assert` if you need a compile-time invariant outside tests):
 
+{.good}
 ```kura
 test "positive check" {
   let x = 5

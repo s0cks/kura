@@ -12,10 +12,9 @@ description: "'test' declaration is missing a plain string name"
 
 A `test` declaration must be immediately followed by a plain, double-quoted string literal naming the test (`test "name" { ... }`). Unquoted identifiers, missing names, or strings containing `{...}` interpolations are not allowed.
 
-## Example
-
 This error occurs when `test` is followed directly by `{`, an identifier, or an interpolated string:
 
+{.bad}
 ```kura
 test {
   assert(1 + 1 == 2)
@@ -31,6 +30,7 @@ test "{label}" {
 
 Provide a plain string literal name between `test` and the `{ ... }` test body:
 
+{.good}
 ```kura
 test "addition" {
   assert(1 + 1 == 2)

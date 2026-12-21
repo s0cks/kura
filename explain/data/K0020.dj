@@ -12,10 +12,9 @@ description: "Opening delimiter is missing its matching closing delimiter"
 
 An opening delimiter—such as `(`, `{`, `[`, or `<` in generic type parameters—was not matched with a corresponding closing delimiter (`)`, `}`, `]`, or `>`) before the end of the enclosing construct or file.
 
-## Example
-
 This error occurs when a block, argument list, sequence, record, or generic type argument list is left unclosed:
 
+{.bad}
 ```kura
 fn compute(x: Int, y: Int: Int => {
   let items = [1, 2, 3
@@ -27,6 +26,7 @@ fn compute(x: Int, y: Int: Int => {
 
 Match every opening delimiter with its closing counterpart:
 
+{.good}
 ```kura
 fn compute(x: Int, y: Int): Int => {
   let items = [1, 2, 3]

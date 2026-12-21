@@ -13,8 +13,6 @@ description: "a mounted view is never shown"
 A mounted module's `view` is placed with `#name`, where `name` is the mount.
 With no `#name` anywhere in the file, the module's state and messages are part of the program, but nothing of it is drawn.
 
-## Example
-
 {.bad}
 ```kura
 use "inventory.kui" as inv

@@ -12,10 +12,9 @@ description: "Positional element argument must appear after all named and spread
 
 In UI element arguments (`#element(...)`), any positional argument (such as text content on `#text`) must appear after all named arguments (`name: value`), punned arguments (`name:`), and record spreads (`...props`).
 
-## Example
-
 This error occurs when a positional argument is followed by a named property, pun, or spread:
 
+{.bad}
 ```kura
 fn greeting() =>
   #text("Hello, world!", fill: red)
@@ -25,6 +24,7 @@ fn greeting() =>
 
 Move the positional argument to the end of the argument list after all named and spread arguments:
 
+{.good}
 ```kura
 fn greeting() =>
   #text(fill: red, "Hello, world!")

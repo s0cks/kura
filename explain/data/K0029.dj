@@ -16,6 +16,7 @@ A `when` expression evaluates its block when the condition is `true` and implici
 
 This error occurs when an `else` clause is attached to a `when` expression:
 
+{.bad}
 ```kura
 fn badge(unread: Int) =>
   when unread > 0 {
@@ -29,6 +30,7 @@ fn badge(unread: Int) =>
 
 Use `if ... else` when you need an explicit fallback branch, or remove the `else` block if `None` is the desired fallback:
 
+{.good}
 ```kura
 fn badge(unread: Int) =>
   if unread > 0 {

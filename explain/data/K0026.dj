@@ -12,10 +12,9 @@ description: "'|>' and '<|' pipes cannot be mixed without parentheses"
 
 Forward pipes (`|>`, left-associative) and backward pipes (`<|`, right-associative) cannot be mixed in the same expression without explicit parentheses.
 
-## Example
-
 This error occurs when `|>` and `<|` appear at the same grouping level:
 
+{.bad}
 ```kura
 let result = x |> transform <| input
 ```
@@ -24,6 +23,7 @@ let result = x |> transform <| input
 
 Add parentheses to make the evaluation order explicit, or rewrite the pipeline using a single pipe direction:
 
+{.good}
 ```kura
 let result = (x |> transform()) <| input
 

@@ -12,16 +12,18 @@ description: "Interactive '#button' element is missing an 'on-click' handler"
 
 Interactive `#button` elements require an [`on-click`]{.expected} property specifying the message dispatched when the button is activated.
 
-Example of erroneous code:
-
+{.bad}
 ```kura
 #button(:my-button, fill: blue) {
   #text("Click Me")
 }
 ```
 
+## Solution
+
 Add an [`on-click`]{.expected} property referencing a message variant from your model's `update` handler:
 
+{.good}
 ```kura
 #button(:my-button, fill: blue, on-click: MyMessage) {
   #text("Click Me")
@@ -29,5 +31,6 @@ Add an [`on-click`]{.expected} property referencing a message variant from your 
 ```
 
 ::: tip
-If the button is temporarily inactive, keep the [`on-click`]{.expected} handler attached and set `disabled: true` rather than omitting `on-click`.
+If the button is temporarily inactive, keep the [`on-click`]{.expected} handler attached and
+set `disabled: true` rather than omitting `on-click`.
 :::

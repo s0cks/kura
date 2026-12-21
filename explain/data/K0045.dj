@@ -10,9 +10,9 @@ tags: [module, use, import, cycle]
 description: "modules import each other in a cycle"
 ---
 
-A module can't import a module that imports it, directly or through others: neither could be built before the other. The error names the chain, such as `a.kui -> b.kui -> a.kui`.
+A module can't import a module that imports it, directly or through others: neither could be built before the other.
 
-## Example
+The error names the chain, such as `a.kui -> b.kui -> a.kui`.
 
 ```kura
 // a.kui

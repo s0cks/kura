@@ -12,8 +12,7 @@ description: Warns when a `kura-ignore-begin` block has no matching `kura-ignore
 
 Every `// kura-ignore-begin` comment requires a matching `// kura-ignore-end` comment before the end of the file.
 
-## Example
-
+{.bad}
 ```kura
 // kura-ignore-begin K0031
 fn foo() => 1

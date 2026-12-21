@@ -26,6 +26,7 @@ add_library(kura-explain STATIC
   "${PACKED_DOCS_SOURCE}"
   index.cc
   renderer.cc
+  kura_highlighter.cc
   suggest.cc)
 target_link_libraries(kura-explain
   PUBLIC zstd::libzstd

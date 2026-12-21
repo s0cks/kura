@@ -12,14 +12,16 @@ deprecated: False
 
 The parser encountered a token that cannot legally appear at the current position in the grammar—for example, a missing separator, a stray delimiter, or an operator where a type or expression was expected.
 
-## Example
-
+{.bad}
 ```kura
 fn add(a: Int b: Int): Int => a + b
 ```
 
+## Solution
+
 Provide the expected syntax token (such as a [`,`]{.expected} between parameters, a [`:`]{.expected} before a type annotation, or a matching closing delimiter):
 
+{.good}
 ```kura
 fn add(a: Int, b: Int): Int => a + b
 ```

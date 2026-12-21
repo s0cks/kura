@@ -12,6 +12,7 @@ description: "the mounted module doesn't follow the UI contract"
 
 A module that can be mounted has the same parts as a program, in the same shape:
 
+{.bad}
 ```kura
 type State = ...
 type Message = ...
@@ -21,8 +22,6 @@ fn view(state: State): Node => ...
 ```
 
 The error lists what the module is missing, or has in another shape.
-
-## Example
 
 {.bad}
 ```kura

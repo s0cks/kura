@@ -12,10 +12,9 @@ description: "Expected a valid top-level declaration or rule"
 
 The parser expected a valid top-level declaration or rule (`let`, `type`, `fn`, `test`, `extern`, `use`, `set`, or `static-assert`), or a directive (`@name`) preceding a declaration, but encountered an unexpected token.
 
-## Example
-
 This error occurs when stray punctuation, an invalid keyword, or a directive attached to a `set` or `static-assert` rule appears at the top level:
 
+{.bad}
 ```kura
 @deprecated
 set button(fill: red)
@@ -27,6 +26,7 @@ pub fn helper(): Int => 1
 
 Ensure every top-level item starts with a supported declaration keyword, and remove directives from `set` rules and `static-assert` statements:
 
+{.good}
 ```kura
 set button(fill: red)
 

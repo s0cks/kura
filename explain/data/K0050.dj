@@ -10,9 +10,9 @@ tags: [mount, use, ffi]
 description: "`mount` of a C header"
 ---
 
-Only `.kui` modules can be mounted: a mount puts another UI into this one. A C header is used by calling the functions it declares.
+Only `.kui` modules can be mounted: a mount puts another UI into this one.
 
-## Example
+A C header is used by calling the functions it declares.
 
 {.bad}
 ```kura

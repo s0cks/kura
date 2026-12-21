@@ -12,10 +12,9 @@ description: "Record entry must be 'name: value', 'name:', or '...spread'"
 
 Every entry inside a record literal `{ ... }` must be a field assignment (`name: value`), a punned field (`name:`), or a record spread (`...other`).
 
-## Example
-
 This error occurs when a record literal contains a bare identifier without a trailing `:`, a non-identifier key, or an arbitrary expression:
 
+{.bad}
 ```kura
 let width = 100px
 let box = { width, height: 50px }
@@ -27,6 +26,7 @@ let bad = { "key": 123 }
 
 Provide a `: value` pair for each field, add a trailing `:` when punning an existing variable, or prefix a record expression with `...` to spread its fields:
 
+{.good}
 ```kura
 let width = 100px
 let defaults = { opacity: 1.0 }

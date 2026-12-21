@@ -12,8 +12,6 @@ description: "'@' directive token is not followed by a valid directive name"
 
 The `@` character introduces a directive, so it must be immediately followed by a valid directive identifier (such as `@state`, `@view`, `@update`, or `@use`).
 
-## Example
-
 This error occurs when `@` is followed by whitespace, punctuation, a number, or the end of the file:
 
 {.bad}
@@ -50,5 +48,3 @@ If you intended to include a literal `@` character inside text content, place it
 ```kura
 #text("contact@example.com")
 ```
-
----

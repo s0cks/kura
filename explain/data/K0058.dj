@@ -12,8 +12,6 @@ description: Warns when a `#text` element is missing a positional text argument
 
 Every `#text` element requires a positional string argument for its content.
 
-## Example
-
 {.bad}
 ```kura
 #text(fill: red) // warning[K0058]: #text is missing value

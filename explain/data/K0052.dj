@@ -20,8 +20,6 @@ It only does that when your code already has that shape. Anything else, and `mou
 - `update` isn't a `match` on its message parameter, or already has an arm for the module's `Message`.
 - `#inv` has properties or children, or is in a function that has no `State` parameter.
 
-## Example
-
 {.bad}
 ```kura
 use "inventory.kui" as inv

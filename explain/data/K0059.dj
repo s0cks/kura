@@ -12,8 +12,6 @@ description: Disallows calling or referencing a `???` function
 
 You cannot call or reference a function whose body is `???`.
 
-## Example
-
 {.bad}
 ```kura
 fn parse-config(): Config => ???

@@ -12,10 +12,9 @@ description: "'static-assert' arguments are missing or malformed"
 
 A `static-assert` statement must be written as `static-assert(condition)` or `static-assert(condition, "message")`, where the first argument is a boolean expression and the optional second argument is a plain string literal.
 
-## Example
-
 This error occurs when `static-assert` omits its parentheses, has no condition expression, passes a non-string message, or supplies extra arguments:
 
+{.bad}
 ```kura
 static-assert
 
@@ -26,6 +25,7 @@ static-assert(1 == 1, 42)
 
 Provide a valid condition expression inside parentheses, optionally followed by a plain string diagnostic message:
 
+{.good}
 ```kura
 static-assert(1 == 1)
 

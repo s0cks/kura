@@ -12,10 +12,9 @@ description: "'use' declaration requires a plain header path string"
 
 A `use` declaration must be followed by a plain string literal specifying the C header path to import (optionally followed by `as` and an alias). Bare identifiers or interpolated strings are not permitted.
 
-## Example
-
 This error occurs when `use` is followed by an unquoted identifier or an interpolated string:
 
+{.bad}
 ```kura
 use stdio.h
 
@@ -27,6 +26,7 @@ use "{dir}/math.h" as math
 
 Provide a plain, double-quoted string literal for the header path:
 
+{.bad}
 ```kura
 use "stdio.h" as c
 use "include/math.h" as math

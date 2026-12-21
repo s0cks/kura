@@ -12,10 +12,9 @@ description: "Type or variant name must be formatted in PascalCase"
 
 Type and variant names in Kura must use `PascalCase`, starting with an uppercase letter (`A–Z`) with no hyphens (such as `Point`, `UserProfile`, or `ClickEvent`). Lowercase or `kebab-case` type names are not permitted.
 
-## Example
-
 This error occurs when a `type` declaration or variant constructor begins with a lowercase letter or contains hyphens:
 
+{.bad}
 ```kura
 type user-profile = {
   name: String,
@@ -29,6 +28,7 @@ type status = active | inactive
 
 Capitalize the type and variant names using `PascalCase`:
 
+{.good}
 ```kura
 type UserProfile = {
   name: String,

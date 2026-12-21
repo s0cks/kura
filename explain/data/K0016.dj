@@ -12,10 +12,9 @@ description: "Right-hand side of '|>' must be a call or contain a '_' placeholde
 
 The right-hand stage of a forward pipe (`|>`) must either be a function or variant call (`f(y)` or `Variant()`)—into which the piped value is inserted as the first argument—or an expression containing a `_` placeholder. Bare function names, operators without `_`, or literals are not valid pipe targets.
 
-## Example
-
 This error occurs when piping into a bare function identifier without parentheses or into an expression that lacks a `_` placeholder:
 
+{.bad}
 ```kura
 let a = 10 |> increment
 
@@ -26,6 +25,7 @@ let b = 10 |> 1 + 2
 
 Call the target function with `()`, or use `_` to mark where the piped value should be substituted:
 
+{.good}
 ```kura
 let a = 10 |> increment()
 

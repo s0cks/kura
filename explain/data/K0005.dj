@@ -14,14 +14,16 @@ A raw identifier was opened with a backtick ([`` ` ``]{.expected}) but reached t
 
 In Kura, raw identifiers are single-line tokens used primarily in `extern` declarations or member accesses when referencing C symbol names that clash with Kura keywords (such as `` `type` `` or `` `match` ``).
 
-Example of erroneous code:
-
+{.bad}
 ```kura
 extern fn `type(ptr: c.void): c.int
 ```
 
+## Solution
+
 Close the raw identifier with a matching [`` ` ``]{.expected} on the same line:
 
+{.good}
 ```kura
 extern fn `type`(ptr: c.void): c.int
 ```

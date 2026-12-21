@@ -12,10 +12,9 @@ description: "'match' expression must contain at least one pattern arm"
 
 A `match` expression must contain at least one pattern arm (`pattern => expression`). Empty `match target {}` blocks are not permitted.
 
-## Example
-
 This error occurs when a `match` block has no arms inside its braces:
 
+{.bad}
 ```kura
 fn describe(x: Int): String =>
   match x {}
@@ -25,6 +24,7 @@ fn describe(x: Int): String =>
 
 Add one or more `pattern => expression` arms (including a catch-all `_` arm if needed):
 
+{.good}
 ```kura
 fn describe(x: Int): String =>
   match x {

@@ -14,14 +14,16 @@ A string literal was opened with [`"`]{.expected} but reached the end of the lin
 
 In Kura, double-quoted string literals are single-line only and cannot span across raw line breaks.
 
-Example of erroneous code:
-
+{.bad}
 ```kura
 let greeting = "Hello, Kura!
 ```
 
+## Solution
+
 Close the string literal with [`"`]{.expected} before the end of the line (using `\n` if you need an embedded newline):
 
+{.good}
 ```kura
 let greeting = "Hello, Kura!\n"
 ```

@@ -19,14 +19,16 @@ Supported escape sequences in Kura strings:
 - [`\\`]{.expected} (literal backslash) and [`\"`]{.expected} (literal double quote)
 - [`\{`]{.expected} and [`\}`]{.expected} (literal curly braces, preventing string interpolation)
 
-Example of erroneous code:
-
+{.bad}
 ```kura
 let path = "C:\users\kura\ui.kura"
 ```
 
+## Solution
+
 To represent a literal backslash, escape the backslash itself with [`\\`]{.expected}:
 
+{.good}
 ```kura
 let path = "C:\\users\\kura\\ui.kura"
 ```

@@ -96,7 +96,7 @@ COMMAND_FN(explain) {
 
   auto& o = opts.explain;
   if (o.is_list) {
-    list_error_codes(render_opts);
+    ListErrorCodes(render_opts);
     return EXIT_SUCCESS;
   }
 
@@ -153,10 +153,10 @@ COMMAND_FN(explain) {
       if (rendered_count == 0) {
         combined_out << '\n';
       } else {
-        renderer.render_separator();
+        renderer.RenderSeparator();
       }
 
-      renderer.render_fragment(explanation->text, root);
+      renderer.RenderFragment(explanation->text, root);
       rendered_count++;
       json_decref(root);
     }
@@ -169,7 +169,7 @@ COMMAND_FN(explain) {
 
     if (rendered_count > 0) {
       if (opts.pager) {
-        render_with_pager(combined_out.str());
+        RenderWithPager(combined_out.str());
       } else {
         std::cout << combined_out.str();
         std::cout.flush();
@@ -211,12 +211,12 @@ COMMAND_FN(explain) {
 
     std::ostringstream buf{};
     TerminalRenderer renderer(buf, buf_opts);
-    renderer.render(explanation->text);
+    renderer.Render(explanation->text);
 
-    render_with_pager(buf.str(), buf_opts);
+    RenderWithPager(buf.str(), buf_opts);
   } else {
     TerminalRenderer renderer(std::cout, render_opts);
-    renderer.render(explanation->text);
+    renderer.Render(explanation->text);
   }
 
   return EXIT_SUCCESS;

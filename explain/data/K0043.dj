@@ -12,8 +12,6 @@ description: "`use` must come before any `mount`"
 
 All the `use` lines of a file come before its first `mount`, so the imports are read in one place.
 
-## Example
-
 {.bad}
 ```kura
 use "inventory.kui" as inv

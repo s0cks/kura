@@ -12,34 +12,35 @@ description: "Function declaration is missing a parameter list '()'"
 
 A function declaration requires a parameter list enclosed in parentheses `()` after the function name, even when the function accepts no parameters.
 
-## Example
-
 This error occurs when a function body or return type immediately follows the function name without `()`:
 
+{.bad}
 ```kura
 fn greet {
-  Text("Hello")
+  #text("Hello")
 }
 ```
 
 It also occurs when a return type annotation is provided without an explicit parameter list:
 
+{.bad}
 ```kura
-fn default_padding -> Float {
+fn default_padding: Float =>  {
   8.0
 }
 ```
 
 ## Solution
 
-Add empty parentheses `()` after the function name:
+Add parentheses `()` after the function name:
 
+{.good}
 ```kura
 fn greet() {
-  Text("Hello")
+  #text("Hello")
 }
 
-fn default_padding() -> Float {
+fn default_padding() => Float {
   8.0
 }
 ```

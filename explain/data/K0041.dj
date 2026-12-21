@@ -12,8 +12,7 @@ description: "`mount` needs the name of an imported module"
 
 A `mount` declaration is followed by the name a module was given with `use`. A `mount` on its own, or followed by anything else, does not say which module to mount.
 
-## Example
-
+{.bad}
 ```kura
 use "inventory.kui" as inv
 mount
@@ -23,6 +22,7 @@ mount
 
 Name the module:
 
+{.good}
 ```kura
 use "inventory.kui" as inv
 mount inv

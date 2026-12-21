@@ -12,10 +12,9 @@ description: "Function name must be formatted in kebab-case"
 
 Function names in Kura must use `kebab-case` (lowercase letters, digits, and single `-` separators, such as `render-header` or `compute-offset`). Uppercase characters (`camelCase` or `PascalCase`) and `snake_case` underscores are rejected.
 
-## Example
-
 This error occurs when a function is declared with uppercase letters or underscores:
 
+{.bad}
 ```kura
 fn renderHeader() => #text("Welcome")
 
@@ -26,6 +25,7 @@ fn compute_offset(x: Int): Int => x + 4
 
 Rename the function using lowercase `kebab-case`:
 
+{.good}
 ```kura
 fn render-header() => #text("Welcome")
 

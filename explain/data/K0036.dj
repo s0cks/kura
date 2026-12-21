@@ -12,10 +12,9 @@ description: "'assert' statement arguments are missing or malformed"
 
 An `assert` statement inside a `test` block must follow the form `assert(condition)` or `assert(condition, "message")`. The optional second argument must be a string literal (plain or interpolated), and no trailing comma is permitted after the message.
 
-## Example
-
 This error occurs when `assert` is missing its condition, passes a non-string failure message, or includes a trailing comma after the message string:
 
+{.bad}
 ```kura
 test "math" {
   assert()
@@ -28,6 +27,7 @@ test "math" {
 
 Pass a boolean condition expression and, optionally, a string failure message without a trailing comma:
 
+{.good}
 ```kura
 test "math" {
   assert(2 + 2 == 4)

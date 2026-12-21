@@ -12,10 +12,9 @@ description: "'for' loop header is missing '=>' before its body expression"
 
 A `for` loop expression requires `=>` separating the loop header (and optional `fold` accumulator) from the loop body expression.
 
-## Example
-
 This error occurs when a block or expression immediately follows `for ... in ...` without `=>`:
 
+{.bad}
 ```kura
 fn render-list(items: Seq<String>) => {
   for _, item in items {
@@ -28,6 +27,7 @@ fn render-list(items: Seq<String>) => {
 
 Insert `=>` between the `for` header (or `fold` clause) and the body expression:
 
+{.good}
 ```kura
 fn render-list(items: Seq<String>) => {
   for _, item in items => #text(item)

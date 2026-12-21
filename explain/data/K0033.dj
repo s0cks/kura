@@ -12,10 +12,9 @@ description: "UI element ':id' must be a valid kebab-case identifier"
 
 A UI element ID—passed as the first argument to an element using a leading colon (`:id`)—must be a valid lowercase/kebab-case identifier (`:my-button`). Missing names, uppercase names, keywords, or non-identifier tokens after `:` are invalid.
 
-## Example
-
 This error occurs when `:` in the first element argument position is not followed by a valid identifier:
 
+{.bad}
 ```kura
 fn header() =>
   #text(:123, "Title")
@@ -28,6 +27,7 @@ fn footer() =>
 
 Follow `:` with a valid kebab-case identifier as the first argument to the UI element:
 
+{.good}
 ```kura
 fn header() =>
   #text(:page-title, "Title")
