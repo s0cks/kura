@@ -1,0 +1,26 @@
+---
+title: Sealed Declarations
+description: Public names that only their own module can construct or implement.
+---
+
+`pub` lets other modules use a declaration. `sealed` keeps the right to make new instances of it in
+the module that declares it. Write them in that order: `pub sealed`.
+
+```kura
+pub sealed type Token = { id: Int }
+
+pub fn issue(id: Int): Token => { id: }
+```
+
+| Sealed | Other modules can't |
+| :--- | :--- |
+| `type` (record) | construct or update a value annotated with the type |
+| `type` (variants) | construct its variants |
+| `cmd` | implement it |
+| `concept` | write a new witness for it |
+
+They can still name the type, read its fields, match its variants and use a public witness.
+
+`sealed` applies to `type`, `cmd` and `concept` only.
+
+Tests are exempt, so a test can build a sealed value directly.

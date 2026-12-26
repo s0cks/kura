@@ -1,0 +1,19 @@
+---
+title: Shared Options
+description: Options common to the commands that compile a file.
+---
+
+`build`, `test`, `bench`, `lint` and `run` accept these.
+
+| Option | Effect |
+| :--- | :--- |
+| `--c-source PATH` | compile and link another C file |
+| `-I`, `--include-dir DIR` | add a C header search directory |
+| `-D`, `--define MACRO` | define a preprocessor macro for C headers |
+| `-L`, `--library-dir DIR` | add a library search directory |
+| `-l`, `--library NAME` | link a shared library |
+| `--no-opt` | turn off LLVM O2 |
+| `--dump-dom` | print the lowered UI tree |
+| `--trace` | compile in Tracy zones |
+
+Some have no effect on a command that doesn't generate code, such as `lint`.

@@ -1,3 +1,28 @@
 ---
 title: Benchmarks
+description: benchmark blocks and BenchmarkState.
 ---
+
+A `benchmark` block is timed by `kurac bench`. Without a parameter, the whole body is looped for you.
+
+```kura
+fn add(x: Int, y: Int): Int => x + y
+
+benchmark "add, auto loop" {
+  add(10, 10)
+}
+
+benchmark "add, explicit loop" (state: BenchmarkState) {
+  for _ in state.iterations => {
+    add(10, 10) |> keep()
+  }
+}
+```
+
+- With a `BenchmarkState` parameter, you must loop over `state.iterations`. That loop takes no `fold` or guard.
+- `keep(value)` stops the optimizer from discarding the value.
+- `pause(state)` and `resume(state)` stop and restart the timer around setup work.
+- `keep`, `pause` and `resume` only work inside a `benchmark`.
+- `@skip` is the only directive a benchmark accepts.
+
+See [`kurac bench`](/kura/reference/tooling/bench/).

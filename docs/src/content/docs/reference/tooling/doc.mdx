@@ -1,0 +1,12 @@
+---
+title: "kurac doc"
+description: Render a file's doc comments.
+---
+
+```text
+kurac doc [--filter REGEX] [--format djot|markdown|md|html|typst] file.kui
+```
+
+The default format is Markdown. It prints the module doc, then documented `mount`, `let`, `type`,
+`fn`, `test` and `benchmark` declarations. Comments on `cmd`, `concept`, `extern` and `use`
+declarations are not printed. See [documentation and doctests](/kura/reference/documentation/).

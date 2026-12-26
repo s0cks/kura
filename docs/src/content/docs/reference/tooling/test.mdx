@@ -1,0 +1,18 @@
+---
+title: "kurac test"
+description: Run the test blocks and doctests in a file.
+---
+
+```text
+kurac test [options] file.kui
+```
+
+| Option | Effect |
+| :--- | :--- |
+| `-f`, `--filter TEXT` | run only tests whose name contains the text |
+| `--fail-fast` | stop each test at its first failing assertion |
+| `--doctests` / `--skip-doctests` | run doctests (the default), or don't |
+| `-t`, `--tags` | set [build tags](/kura/reference/language/build-tags/) |
+
+Exits non-zero if any test fails. See [tests](/kura/reference/tests-and-benchmarks/tests/),
+[doctests](/kura/reference/tests-and-benchmarks/doctests/) and [shared options](/kura/reference/tooling/shared-options/).

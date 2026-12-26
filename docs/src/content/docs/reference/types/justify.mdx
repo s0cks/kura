@@ -1,3 +1,23 @@
 ---
 title: Justify
+description: Main-axis distribution values.
 ---
+
+The strings accepted by `justify` on a container.
+
+| Value | Children are |
+| :--- | :--- |
+| `"start"` | packed at the start |
+| `"center"` | packed in the middle |
+| `"end"` | packed at the end |
+| `"space-between"` | spread with no space at the ends |
+| `"space-around"` | spread with half a space at the ends |
+| `"space-evenly"` | spread with equal space everywhere |
+
+```kura
+fn view(): Node =>
+  #block(direction: "row", justify: "space-between") {
+    #text("left")
+    #text("right")
+  }
+```

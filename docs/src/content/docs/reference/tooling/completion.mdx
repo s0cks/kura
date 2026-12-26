@@ -1,0 +1,11 @@
+---
+title: "kurac completion"
+description: Generate a shell completion script.
+---
+
+```text
+kurac completion [-o PATH] zsh|bash|sh|fish
+```
+
+Prints to stdout unless `-o` is given. The scripts call the `kurac complete` helper, which you don't
+need to run yourself. Its flag suggestions are a hand-written list and don't all match the real options.

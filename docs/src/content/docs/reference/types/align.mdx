@@ -1,3 +1,17 @@
 ---
 title: Align
+description: Cross-axis alignment values.
 ---
+
+The strings accepted by `align` on a container and `align-self` on a child: `"start"`, `"center"`,
+`"end"` and `"stretch"`.
+
+```kura
+fn view(): Node =>
+  #block(direction: "row", align: "center") {
+    #text("centered")
+    #text(align-self: "end", "bottom")
+  }
+```
+
+`text-align` is a different property, taking `"left"`, `"center"` or `"right"`.

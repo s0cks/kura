@@ -1,0 +1,56 @@
+---
+title: Build Tags
+description: Choosing which files are compiled, by header comment or filename.
+---
+
+A file can be left out of a build depending on the target and on tags you pass in.
+
+## `//kura:build`
+
+Put the constraint in the file's leading comments, before any code. Only the first one counts.
+
+```kura
+//kura:build linux && (x86_64 || arm64) && !headless
+
+fn platform(): String => "linux"
+```
+
+The expression takes tag names, `!`, `&&`, `||` and parentheses. A tag that isn't set is false. A
+malformed expression is a diagnostic, and the file is left out.
+
+## Filename suffixes
+
+| Name | Compiled when |
+| :--- | :--- |
+| `input_linux.kui` | the OS tag `linux` is set |
+| `input_arm64.kui` | the architecture tag `arm64` is set |
+| `input_linux_arm64.kui` | both are set |
+| `input_test.kui` | building tests |
+| `input_bench.kui` | building benchmarks |
+
+`_test` and `_bench` go last, after any OS and architecture: `input_linux_test.kui`. A suffix that
+isn't a known OS or architecture is just part of the name. A suffix and a `//kura:build` line must
+both allow the file.
+
+## Predefined tags
+
+| Target | Tags |
+| :--- | :--- |
+| Linux | `linux`, `unix`, `posix` |
+| macOS | `darwin`, `macos`, `unix`, `posix` |
+| Windows | `windows` |
+| FreeBSD | `freebsd`, `unix`, `posix` |
+| WASI | `wasi`, `wasm32` |
+| x86-64 | `x86_64`, `amd64` |
+| AArch64 | `aarch64`, `arm64` |
+| WebAssembly | `wasm32` or `wasm64` |
+
+Building tests also sets `test`. Building benchmarks sets `benchmark`.
+
+## Your own tags
+
+`build` and `test` accept `-t` / `--tags`:
+
+```text
+kurac test app.kui --tags headless demo
+```

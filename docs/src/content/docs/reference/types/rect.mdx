@@ -1,3 +1,14 @@
 ---
-title: Rects
+title: Rect
+description: A rectangle by its top left corner and size.
 ---
+
+A list of four numbers, `x`, `y`, `width` and `height`, becomes a `Rect` wherever one is asked for.
+
+```kura
+fn bounds(): Rect => [0.0, 0.0, 200.0, 100.0]
+fn size-of(r: Rect): Vec2 => r.wh
+fn right-edge(r: Rect): Float => r.x + r.width
+```
+
+See [components and swizzles](/kura/reference/language/swizzles/).

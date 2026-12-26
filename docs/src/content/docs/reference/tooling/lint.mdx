@@ -1,0 +1,11 @@
+---
+title: "kurac lint"
+description: Run the linter on a file.
+---
+
+```text
+kurac lint [-f plain|pretty|json|jsonl] file.kui
+```
+
+`pretty` is the default. The command currently exits successfully even when it reports problems, so
+it can't gate CI by exit code alone.

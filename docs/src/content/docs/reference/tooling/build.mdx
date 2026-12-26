@@ -1,0 +1,25 @@
+---
+title: "kurac build"
+description: Compile a module to an object file, LLVM IR, C header or executable.
+---
+
+```text
+kurac build [options] file.kui
+```
+
+| Option | Effect |
+| :--- | :--- |
+| `--emit-obj PATH` | write a native object file |
+| `--emit-header PATH` | write a C header for the module |
+| `--emit-llvm` | print LLVM IR to stdout, then stop |
+| `--emit-main` | link an executable, named after the input file, in the current directory |
+| `--depfile PATH`, `-MF PATH` | write a Makefile dependency file |
+| `-t`, `--tags` | set [build tags](/kura/reference/language/build-tags/) |
+
+```text
+kurac build app.kui --emit-obj app.o --emit-header app.h
+```
+
+With no `--emit-*` option the module is compiled and nothing is written. Linking with `--emit-main`
+needs `c++`, `clang++` or `g++` on `PATH`; set `KURA_RT_LIB` if `libkurart.a` isn't found.
+See [shared options](/kura/reference/tooling/shared-options/).

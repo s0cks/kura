@@ -1,0 +1,43 @@
+---
+title: MCP Server
+description: Kura's built-in Model Context Protocol server and its current state.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`kurac mcp` runs a Model Context Protocol server over stdin and stdout, one JSON message per line. It
+reports protocol version `2025-03-26`.
+
+```json
+{
+  "mcpServers": {
+    "kura": { "command": "kurac", "args": ["mcp"] }
+  }
+}
+```
+
+<Aside type="caution">
+  This server is early. Only `explain` and `format` do anything.
+</Aside>
+
+## Tools
+
+| Tool | Arguments | State |
+| :--- | :--- | :--- |
+| `explain` | `code` | returns the explanation of a diagnostic code |
+| `format` | `name`, `text` | returns the formatted source |
+| `lint` | none | listed, but sends no reply |
+| `test` | none | listed, but sends no reply |
+| `benchmark` | none | listed, but sends no reply |
+
+A client that calls one of the last three will wait until it times out.
+
+## Resources
+
+- `kura://explain/{code}` can be read.
+- `file:///skill.md` is listed, but holds placeholder text.
+
+## Prompts
+
+`scaffold-mvu`, `write-tests`, `add-contracts` and `fix-diagnostic` are listed. Fetching a prompt is
+not implemented.

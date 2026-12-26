@@ -1,0 +1,73 @@
+---
+title: Casting
+description: Converting between String, Int, Float, Bool, distinct types and color models.
+---
+
+A cast is written as a call to the target type, either directly or through a pipe.
+
+```kura
+fn label(count: Int): String => String(count)
+fn ratio(text: String): Float => text |> Float()
+```
+
+The only implicit conversion is `Int` to `Float`. Everything else is written out.
+
+## Targets
+
+| Target | From | Result |
+| :--- | :--- | :--- |
+| `Int(x)` | `Int` | unchanged |
+| | `Float` | the fraction is dropped |
+| | `Bool` | `1` or `0` |
+| | `String` | parsed as base 10 |
+| `Float(x)` | `Int`, `Float` | the same number |
+| | `Bool` | `1.0` or `0.0` |
+| | `String` | parsed as a decimal number |
+| `Bool(x)` | `Int`, `Float` | `false` for zero, otherwise `true` |
+| | `None` | `false` |
+| | anything else | `true`, including `""` |
+| `String(x)` | any value | its text form |
+
+Casting another type to `Int` or `Float` is a compile error.
+
+## Failures
+
+`Int(s)` and `Float(s)` panic when the string is empty, has characters left over, or is out of range.
+
+```kura
+@should-panic
+test "not a number" {
+  let _n = Int("12px")
+}
+```
+
+`Float` to `Int` is **not** range checked. Don't rely on the result for `NaN`, infinity, or a value
+that doesn't fit in 64 bits.
+
+## Distinct types
+
+A [distinct type](/kura/reference/language/distinct/) is built by calling its name, and unwrapped with a
+cast to its base type.
+
+```kura
+type UserId = distinct Int
+
+fn raw(id: UserId): Int => Int(id)
+```
+
+## Colors
+
+`rgb`, `hsl` and `hsb` with one color argument convert that color to the model.
+
+```kura
+fn lighter(c: Color): Hsla => hsl(c)
+fn back(c: Hsla): Color => rgb(c)
+```
+
+With three arguments they construct a color instead. `rgba`, `hsla` and `hsba` only construct, with
+four arguments.
+
+## Known inconsistency
+
+A `Float` that the compiler folds at build time prints with six decimals (`String(3.1415)` is
+`"3.141500"`). The same number converted at run time prints in its shortest form (`"3.1415"`).

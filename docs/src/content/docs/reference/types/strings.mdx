@@ -1,3 +1,18 @@
 ---
 title: Strings
+description: Literals, interpolation and conversion.
 ---
+
+```kura
+fn greet(name: String, count: Int): String => "Hello, {name}. You have {count}."
+
+test "strings" {
+  assert("ab" + "cd" == "abcd")
+  assert(greet("Ada", 2) == "Hello, Ada. You have 2.")
+}
+```
+
+- `{expression}` interpolates a value. It has to fit on one line and takes no format specifiers.
+- The escapes are `\n`, `\t`, `\"`, `\\`, `\{` and `\}`.
+- `+` joins two strings, and strings can be compared and ordered.
+- `Int(s)` and `Float(s)` parse a string. See [casting](/kura/reference/language/casting/).

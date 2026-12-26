@@ -1,9 +1,25 @@
+// Console output.
+//
+// Printing is an [effect](https://s0cks.github.io/kura/reference/commands/): `SystemIO` declares it,
+// and `console` carries it out with C's `printf`.
+
 use "stdio.h"
 
+// The console operations a function can use.
+//
+// - `print(msg)` writes `msg` followed by a newline.
 pub cmd SystemIO {
   print: (String) => None,
 }
 
+// The `SystemIO` that writes to standard output.
+//
+// Supply it with `given`, then call `print`:
+//
+// ```kura
+// given console
+// print("hello")
+// ```
 pub let console: SystemIO = {
   print: (msg: String) => {
     stdio.printf("%s\n", msg)

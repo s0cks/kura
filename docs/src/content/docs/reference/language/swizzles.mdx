@@ -1,0 +1,46 @@
+---
+title: Components and Swizzles
+description: Reading parts of vectors, rectangles and colors.
+---
+
+`Vec2`, `Vec3`, `Rect` and colors have named components.
+
+| Type | Components |
+| :--- | :--- |
+| `Vec2` | `x`, `y` |
+| `Vec3` | `x`, `y`, `z` |
+| `Rect` | `x`, `y`, `w` or `width`, `h` or `height` |
+| `Color` | `r`/`red`, `g`/`green`, `b`/`blue`, `a`/`alpha` |
+| `Hsla` | `h`/`hue`, `s`/`saturation`, `l`/`lightness`, `a`/`alpha` |
+| `Hsba` | `h`/`hue`, `s`/`saturation`, `v`/`value`/`b`/`brightness`, `a`/`alpha` |
+
+A single component is a `Float`.
+
+## Swizzles
+
+A swizzle reads two to four components at once, in any order, repeats allowed. It uses the one-letter
+names.
+
+| Type | Letters | Also |
+| :--- | :--- | :--- |
+| `Vec2` | `x y` | |
+| `Vec3` | `x y z` | |
+| `Rect` | `x y w h` | |
+| `Color` | `r g b a` | |
+| `Hsla` | `h s l a` | |
+| `Hsba` | `h s v b a` | `b` and `v` are the same component |
+
+| Length | Result |
+| :--- | :--- |
+| 2 | `Vec2` |
+| 3 | `Vec3` |
+| 4 | the same color type for a color, otherwise `Rect` |
+
+```kura
+fn flip(p: Vec2): Vec2 => p.yx
+fn size-of(r: Rect): Vec2 => r.wh
+fn channels(c: Color): Vec3 => c.rgb
+fn swapped(c: Color): Color => c.bgra
+```
+
+Swizzles read values. There is no swizzle assignment, since values are immutable.

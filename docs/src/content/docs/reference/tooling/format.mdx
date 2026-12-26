@@ -1,0 +1,12 @@
+---
+title: "kurac format"
+description: Print a formatted copy of a file.
+---
+
+```text
+kurac format file.kui
+```
+
+The result goes to stdout; the file isn't changed. A file that doesn't parse isn't formatted.
+`.editorconfig` settings for `indent_size` and `indent_style` are used unless you pass
+`--no-editorconfig`. The subcommand is `format`, not `fmt`.

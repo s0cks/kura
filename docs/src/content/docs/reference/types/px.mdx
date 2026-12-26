@@ -1,3 +1,22 @@
 ---
-title: Px
+title: Lengths (Px, Pct, Fr)
+description: The units used by layout properties.
 ---
+
+| Unit | Literal | Meaning |
+| :--- | :--- | :--- |
+| `Px` | `12px` | pixels |
+| `Pct` | `50%` | a share of the parent |
+| `Fr` | `1fr` | a share of the free space |
+
+```kura
+fn view(): Node =>
+  #block(direction: "row", gap: 8px) {
+    #block(width: 120px)
+    #block(width: 25%)
+    #block(width: 1fr)
+  }
+```
+
+`width`, `height` and `basis` take all three, and `"auto"`. `padding`, `margin`, `gap` and the
+`min-`/`max-` properties take `Px` or `Pct`. `border-width`, `radius` and text `size` take `Px`.

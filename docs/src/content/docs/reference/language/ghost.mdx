@@ -1,0 +1,46 @@
+---
+title: Ghost Code
+description: The ghost / ~ modifier, what the parser enforces today and what is still missing.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`ghost`, or `~` for short, marks code that exists to specify or check a program rather than to run.
+
+<Aside type="danger" title="Not enforced yet">
+  Ghost code is parsed, but it is **not erased** and **not isolated**. It compiles and runs like any
+  other code. Don't rely on `ghost` to remove cost or to keep a value out of real code.
+</Aside>
+
+## Where it goes
+
+```kura
+ghost fn sum-of(xs: Seq<Int>): Int => for _, x in xs fold acc = 0 => acc + x
+
+~let limit = 100
+
+type Account = {
+  balance: Int,
+  ghost history: Seq<Int>,
+}
+
+fn pop(xs: Seq<Int>, ~depth: Int): Seq<Int> => xs
+
+~{
+  fn helper(): Int => 1
+}
+```
+
+It applies to functions (including `co fn`), `let` bindings, types, record fields, parameters, blocks
+and elements.
+
+## Parser rules
+
+- Ghost parameters come after all ordinary parameters.
+- Marking something that is already ghost is an error.
+- A ghost element or block can't carry directives.
+- `sealed` can't be combined with a ghost function or binding.
+
+## What happens today
+
+The one effect beyond these rules is that an unused ghost declaration isn't warned about.

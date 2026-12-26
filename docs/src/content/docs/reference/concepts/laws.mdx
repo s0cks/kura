@@ -1,0 +1,45 @@
+---
+title: Laws
+description: Define algebraic properties on concepts that Kura automatically turns into property tests for every witness.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import tests from "../../../../assets/laws-as-tests.png"
+
+**Laws** are properties attached to a [concept](/kura/reference/concepts/) that every valid
+[witness](/kura/reference/concepts/witnesses) must satisfy.
+
+They **cost nothing** in a normal build.
+
+When you run `kura test`, each law is turned into a test and checked against every witness of that concept in the file,
+reporting one result per witness and law (such as `UserByAge::reflexive`).
+
+If a witness breaks a law, the test run fails.
+
+## Example
+
+```kura
+concept Ord<T> {
+  compare: (T, T) => Int,
+
+  law reflexive(a: T) =>
+    compare(a, a) == 0
+
+  law antisymmetric(a: T, b: T) =>
+    (compare(a, b) == 0) == (compare(b, a) == 0)
+
+  law transitive(a: T, b: T, c: T) =>
+    compare(a, b) <= 0 && compare(b, c) <= 0 implies compare(a, c) <= 0
+}
+```
+
+---
+
+<Image src={tests} alt="Laws as tests" />
+
+## See Also
+
+See [tests](/kura/reference/tests/) --- for running and filtering tests.
+
+See [implies](/kura/reference/control-flow/implies) --- for more.

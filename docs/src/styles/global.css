@@ -228,3 +228,7 @@ code span[style*="--shiki-dark"] {
 .pagination-links a[rel="next"]:only-child {
   margin-left: auto;
 }
+
+.sl-markdown-content a {
+  text-decoration: none;
+}

@@ -1,0 +1,79 @@
+---
+title: Spread, Rest, Destructuring and Ranges
+description: Copying entries into new values, taking values apart, and matching ranges.
+---
+
+## Spread
+
+`...value` copies the entries of a record into a new record, or of a tuple into a new tuple. In a
+record, a later entry wins.
+
+```kura
+fn demo(): Int => {
+  let base = { width: 10, height: 4 }
+  let wide = { ...base, width: 20 }
+  let pair = (1, 2)
+  let four = (0, ...pair, 3)
+  wide.width + four[3]
+}
+```
+
+To change some fields of one record, a record update also works:
+
+```kura
+type Box = { width: Int, height: Int }
+
+fn widen(b: Box): Box => { b | width: 20 }
+```
+
+## Destructuring
+
+```kura
+fn demo(): Int => {
+  let user = { name: "Ada", stats: { hp: 10, mp: 4 } }
+  let { name, stats: { hp, mp: mana } } = user
+  let (first, _) = (name, 0)
+  let _unused = first
+  hp + mana
+}
+```
+
+A `let` pattern has to match every time, so literals and variants belong in
+[`match`](/kura/reference/control-flow/control-flow/).
+
+## Rest
+
+In tuple patterns, `...name` takes the elements between the ones named around it, and a bare `...`
+skips them. A pattern can have one.
+
+```kura
+fn ends(t: (Int, Int, Int, Int)): Int => match t {
+  (first, ..., last) => first * 10 + last,
+}
+```
+
+## Range patterns
+
+In a `match` arm, `a..b` excludes `b` and `a..=b` includes it. Either end can be left off.
+
+```kura
+fn size(n: Int): String => match n {
+  0 => "zero",
+  1..10 => "few",
+  10..=100 => "some",
+  101.. => "many",
+  _ => "negative",
+}
+```
+
+## Not supported yet
+
+The parser accepts these, but compiling them is an error:
+
+| Syntax | Example |
+| :--- | :--- |
+| A range as a value, including as a loop source | `for i in 0..10 => i` |
+| Slicing | `xs[1..]` |
+| `...rest` in a record pattern or record `let` | `let { name, ...rest } = user` |
+| Spread in element arguments | `#button(...style)` |
+| Spread in a `[...]` literal | `[...xs, 1]` |

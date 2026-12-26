@@ -1,0 +1,36 @@
+---
+title: Language Server
+description: What kura-lsp provides and how to configure it.
+---
+
+`kura-lsp` speaks the Language Server Protocol over stdin and stdout. For Neovim configuration see
+[Editor Setup](/kura/developers/editor-setup/).
+
+## Features
+
+| Feature | Notes |
+| :--- | :--- |
+| Diagnostics | published as you edit |
+| Completion | triggered by `.` `:` `#` `@` `/` `"` |
+| Hover | declarations, elements and their properties |
+| Signature help | functions, variants and elements |
+| Go to definition | follows names into imported files |
+| References, highlight, rename | |
+| Document and workspace symbols | |
+| Semantic tokens | full document |
+| Inlay hints | inferred types and parameter names |
+| Code actions | quick fixes, such as adding an `else` block or suppressing a lint |
+| Folding, document links | |
+| Formatting | whole document or a range |
+
+Documents are synced in full on every change.
+
+## Configuration
+
+| Setting | Purpose |
+| :--- | :--- |
+| `initializationOptions.stdRoot` | where `std/` is |
+| `KURA_STD` | the same, used when `stdRoot` isn't given |
+| `KURA_LSP_LOG` | log file path |
+
+The log defaults to `$XDG_STATE_HOME/kura/lsp.log`, or `~/.local/state/kura/lsp.log`.

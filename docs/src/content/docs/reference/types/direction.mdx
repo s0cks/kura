@@ -1,3 +1,17 @@
 ---
 title: Direction
+description: Main layout axis values.
 ---
+
+The strings accepted by `direction` on a container: `"row"`, `"column"`, `"row-reverse"` and
+`"column-reverse"`.
+
+```kura
+fn view(): Node =>
+  #block(direction: "row-reverse") {
+    #text("shown on the right")
+    #text("shown on the left")
+  }
+```
+
+[`#line`](/kura/reference/nodes/line/) has its own `direction`, `"horizontal"` or `"vertical"`.

@@ -1,3 +1,26 @@
 ---
 title: Records
+description: Named fields, construction, access and update.
 ---
+
+```kura
+type User = { name: String, age: Int }
+
+fn birthday(u: User): User => { u | age += 1 }
+
+test "records" {
+  let name = "Ada"
+  let user: User = { name:, age: 36 }
+  assert(birthday(user).age == 37)
+  assert(user.age == 36)
+}
+```
+
+- `name:` with no value uses the variable of the same name.
+- `{ u | field: value }` returns a changed copy. Records are immutable.
+- `{ ...other, field: value }` builds a new record from another one's fields.
+- Records can be destructured and matched. See
+  [spread, rest and destructuring](/kura/reference/language/spread-rest-ranges/).
+
+Fields can be marked [`ghost`](/kura/reference/language/ghost/), and a type can be
+[`sealed`](/kura/reference/language/sealed/).

@@ -1,0 +1,69 @@
+---
+title: Tuples
+description: Fixed-size groups of values, matched and destructured by position.
+---
+
+A tuple groups values of possibly different types. Its type lists each one.
+
+```kura
+type Pos = (Int, Int)
+
+fn shift((x, y): Pos, by: Int): Pos => (x + by, y + by)
+```
+
+## Indexing
+
+```kura
+test "index" {
+  let t = (10, 11)
+  assert(t[0] == 10)
+  assert(t[1] == 11)
+}
+```
+
+A constant index that is negative or past the end is a compile error.
+
+## Destructuring
+
+Tuples destructure in `let`, in function and lambda parameters, and in `for` loops.
+
+```kura
+test "destructure" {
+  let (head, ...mid, tail) = (10, 11, 12, 13)
+  assert(head == 10)
+  assert(mid[1] == 12)
+  assert(tail == 13)
+
+  let sum = ((a, (b, c))) => a + b + c
+  assert(sum((1, (2, 3))) == 6)
+
+  let pairs = [(1, 10), (2, 20)]
+  let total = for _, (k, v) in pairs fold acc = 0 => acc + k + v
+  assert(total == 33)
+}
+```
+
+## Matching
+
+```kura
+fn classify(p: (Int, Int)): String => match p {
+  (0, 0) => "origin",
+  (0, y) => "y-axis: {y}",
+  (x, 0) => "x-axis: {x}",
+  (x, y) if x == y => "diagonal",
+  (x, y) => "({x}, {y})",
+}
+```
+
+`...` skips elements and `...name` collects them. See
+[spread, rest and ranges](/kura/reference/language/spread-rest-ranges/).
+
+## Spreading
+
+```kura
+test "spread" {
+  let t = (11, 12)
+  let t2 = (10, ...t, 13)
+  assert(t2[3] == 13)
+}
+```

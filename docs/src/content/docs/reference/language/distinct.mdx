@@ -1,0 +1,36 @@
+---
+title: Distinct Types
+description: Types that share a representation but can't be mixed up.
+---
+
+`distinct` makes a new type from an existing one. The two are stored the same way, but the compiler
+won't accept one where the other is expected.
+
+```kura
+type UserId = distinct Int
+type OrderId = distinct Int
+
+fn get-user(id: UserId): String => "user-{Int(id)}"
+
+test "distinct" {
+  let id = UserId(7)
+  assert(id == UserId(7))
+  assert(get-user(id) == "user-7")
+}
+```
+
+- Construct a value by calling the type's name with exactly one argument of the base type.
+- Unwrap it with a cast to the base type, such as `Int(id)`.
+- Passing a plain `Int`, or an `OrderId`, to `get-user` is a type error.
+
+## With a refinement
+
+A `when` clause is checked once, when the value is constructed. `_` is the value being checked.
+
+```kura
+type UserId = distinct Int when _ > 0
+
+fn admin(): UserId => UserId(1)
+```
+
+A constant that breaks the rule is a compile error. A run-time value that breaks it panics.

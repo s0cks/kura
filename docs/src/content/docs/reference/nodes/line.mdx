@@ -1,0 +1,32 @@
+---
+title: "#line"
+description: A thin rectangle that runs along one axis.
+---
+
+import Property from "../../../../components/Property.astro";
+import PropertyTable from "../../../../components/PropertyTable.astro";
+
+A divider or rule. It is painted as a box, so give it a `fill`.
+
+```kura
+fn view(): Node =>
+  #surface(direction: "column", gap: 4px) {
+    #text("above")
+    #line(fill: black)
+    #text("below")
+  }
+```
+
+<PropertyTable inherits="box">
+  <Property name="direction" types={["String"]}>
+    `"horizontal"` (the default) or `"vertical"`. Has to be a constant.
+  </Property>
+  <Property name="length" types={["Px", "Pct", "Fr"]} allowAuto={true}>
+    How far the line runs. Has to be a constant.
+  </Property>
+</PropertyTable>
+
+## Behavior
+
+- Thickness is set on the other axis: `height` for a horizontal line, `width` for a vertical one. It is 1px if unset.
+- A `length` in `fr` takes a share of the free space.

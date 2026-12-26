@@ -1,0 +1,20 @@
+---
+title: "??? (not implemented)"
+description: A placeholder body for a function you haven't written.
+---
+
+`???` stands in for the whole body of a function. The signature is still type checked, so callers can
+be written first.
+
+```kura
+fn load-level(id: Int): String => ???
+
+@should-panic
+test "not written yet" {
+  let _level = load-level(1)
+}
+```
+
+- Calling the function panics with ``function `load-level` is not implemented``.
+- A function with a `???` body isn't warned about a missing result type.
+- `???` is only a function body. It isn't a general expression.

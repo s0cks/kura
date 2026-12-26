@@ -1,0 +1,51 @@
+---
+title: Color and Math Builtins
+description: hex, lerp, clamp, dot, length and normalize.
+---
+
+These are built into the language and need no `use`.
+
+## `hex`
+
+```kura
+fn accent(): Color => hex("#ff8800")
+```
+
+Takes one string **literal** in `RGB`, `RGBA`, `RRGGBB` or `RRGGBBAA` form. The `#` is optional. An
+invalid color is a compile error.
+
+## `lerp(a, b, t)`
+
+Goes from `a` to `b` by `t`. `a` and `b` can be numbers, units, `Vec2`, `Vec3`, `Rect` or colors. `t`
+is a number or a percentage.
+
+```kura
+fn mid(a: Vec2, b: Vec2): Vec2 => lerp(a, b, 0.5)
+```
+
+`t` isn't limited to the range 0 to 1, so values outside it extrapolate. For `Hsla` and `Hsba`, hue
+takes the shorter way around the color wheel.
+
+## `clamp(x, min, max)`
+
+```kura
+fn health(hp: Int): Int => clamp(hp, 0, 100)
+```
+
+## `dot(a, b)`
+
+Dot product of two `Vec2` or two `Vec3` values, as a `Float`.
+
+```kura
+fn facing(a: Vec2, b: Vec2): Float => dot(a, b)
+```
+
+## `length(v)` and `normalize(v)`
+
+`length` is the magnitude of a `Vec2` or `Vec3`. `normalize` returns a vector of length 1 in the same
+direction. A zero vector stays zero.
+
+```kura
+fn speed(v: Vec2): Float => length(v)
+fn heading(v: Vec2): Vec2 => normalize(v)
+```
