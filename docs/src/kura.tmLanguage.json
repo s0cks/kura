@@ -40,7 +40,7 @@
     },
     "keywords": {
       "name": "keyword.control.kura",
-      "match": "\\b(fn|if|mount|pub|sealed|distinct|test|benchmark|co|cmd|concept|law|implies|requires|uses|static-requires|ensures|static-ensures|ghost|static-assert|assert|else|type|when|None|Some|Ok|Err|match|for|fold|let|pub|use|as|with)\\b"
+      "match": "(?<![a-zA-Z0-9_-])(fn|if|mount|pub|sealed|distinct|test|benchmark|co|cmd|concept|law|implies|requires|uses|static-requires|ensures|static-ensures|ghost|static-assert|assert|else|type|when|None|Some|Ok|Err|match|for|fold|let|use|as|with)(?![a-zA-Z0-9_-])"
     },
     "primitive-types": {
       "name": "storage.type.primitive.kura",
