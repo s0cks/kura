@@ -16,6 +16,7 @@
     { "include": "#function-calls" },
     { "include": "#operators" },
     { "include": "#punctuation" },
+    { "include": "#directives" },
     { "include": "#identifiers" }
   ],
   "repository": {
@@ -39,7 +40,7 @@
     },
     "keywords": {
       "name": "keyword.control.kura",
-      "match": "\\b(fn|if|mount|pub|else|type|when|None|Some|Ok|Err|match|for|fold|let|pub|use|as|with)\\b"
+      "match": "\\b(fn|if|mount|pub|sealed|distinct|test|benchmark|co|cmd|concept|law|implies|requires|uses|static-requires|ensures|static-ensures|ghost|static-assert|assert|else|type|when|None|Some|Ok|Err|match|for|fold|let|pub|use|as|with)\\b"
     },
     "primitive-types": {
       "name": "storage.type.primitive.kura",
@@ -150,6 +151,21 @@
         {
           "name": "keyword.operator.arithmetic.kura",
           "match": "[+\\-*/%]"
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "meta.directive.kura",
+          "match": "^\\s*((@)[a-zA-Z_-][a-zA-Z0-9_-]*)\\s*(\\()(.*)(\\))\\s*$",
+          "captures": {
+            "1": { "name": "keyword.control.directive.kura" },
+            "2": { "name": "punctuation.definition.directive.kura" },
+            "3": { "name": "punctuation.section.parens.begin.kura" },
+            "4": { "name": "variable.parameter.directive.kura" },
+            "5": { "name": "punctuation.section.parens.end.kura" }
+          }
         }
       ]
     },
