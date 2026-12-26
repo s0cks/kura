@@ -8,11 +8,10 @@
 #include <string>
 #include <vector>
 
-
-
 #include "gl_test_util.h"
 #include "renderer/gl/renderer.h"
-#include "text/text.h"
+
+#include "kura/text.h"
 
 #ifndef KURA_EXAMPLES_DIR
 #error "KURA_EXAMPLES_DIR must name the examples directory"

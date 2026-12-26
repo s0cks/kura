@@ -14,8 +14,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "text/text.h"
 #include "tracing/tracing.h"
+
+#include "kura/text.h"
 
 #ifndef KURA_MAX_NUMBER_OF_VERTICES
 #define KURA_MAX_NUMBER_OF_VERTICES 16384

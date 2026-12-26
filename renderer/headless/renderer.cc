@@ -10,7 +10,7 @@
 #include <new>
 #include <tuple>
 
-#include "text/text.h"
+#include "kura/text.h"
 
 namespace kura::renderer {
 namespace {
@@ -47,7 +47,7 @@ inline auto IsValid(const KuraTextStyle& value) -> bool {
 
 inline auto FamilyOf(const KuraTextStyle& style) -> std::string {
   return style.family == nullptr || style.family_length == 0 ? std::string{}
-                                                              : std::string(style.family, style.family_length);
+                                                             : std::string(style.family, style.family_length);
 }
 
 inline auto Quantize(const float channel) -> uint8_t {
@@ -316,7 +316,8 @@ class HeadlessImpl {
     const auto last_y = static_cast<int>(image->height) - 1;
     const auto texel = [&](const int x, const int y, double* premultiplied) {
       const auto* pixel = &image->rgba[(static_cast<size_t>(std::clamp(y, 0, last_y)) * image->width +
-                                        static_cast<size_t>(std::clamp(x, 0, last_x))) * 4];
+                                        static_cast<size_t>(std::clamp(x, 0, last_x))) *
+                                       4];
       const auto alpha = pixel[3] / 255.0;
       premultiplied[0] = pixel[0] * alpha;
       premultiplied[1] = pixel[1] * alpha;
@@ -326,12 +327,14 @@ class HeadlessImpl {
     for (auto y = covered.y0; y < covered.y1; y++) {
       for (auto x = covered.x0; x < covered.x1; x++) {
         // where in the image the middle of this pixel is, and the texel that has its middle just before it
-        const auto u = static_cast<double>(src.x) +
-                       (x + 0.5 - static_cast<double>(dst.x)) / static_cast<double>(dst.width) * static_cast<double>(src.width) -
-                       0.5;
-        const auto v = static_cast<double>(src.y) +
-                       (y + 0.5 - static_cast<double>(dst.y)) / static_cast<double>(dst.height) * static_cast<double>(src.height) -
-                       0.5;
+        const auto u =
+            static_cast<double>(src.x) +
+            (x + 0.5 - static_cast<double>(dst.x)) / static_cast<double>(dst.width) * static_cast<double>(src.width) -
+            0.5;
+        const auto v =
+            static_cast<double>(src.y) +
+            (y + 0.5 - static_cast<double>(dst.y)) / static_cast<double>(dst.height) * static_cast<double>(src.height) -
+            0.5;
         const auto x0 = static_cast<int>(std::floor(u));
         const auto y0 = static_cast<int>(std::floor(v));
         const auto fx = u - x0;
@@ -378,8 +381,7 @@ class HeadlessImpl {
     return KURA_RENDERER_OK;
   }
 
-  auto MeasureText(const char* utf8, const size_t length, const KuraTextStyle& style, KuraTextMetrics* out)
-      -> Status {
+  auto MeasureText(const char* utf8, const size_t length, const KuraTextStyle& style, KuraTextMetrics* out) -> Status {
     if (out == nullptr || !IsValid(style) || (utf8 == nullptr && length != 0))
       return KURA_RENDERER_ERR_INVALID_ARG;
     if (fonts_ != nullptr) {
@@ -506,8 +508,9 @@ class HeadlessImpl {
             const auto x = left + column;
             if (x < clip.x0 || x >= clip.x1)
               continue;
-            const uint32_t coverage = bitmap.alpha[static_cast<size_t>(row) * static_cast<size_t>(bitmap.width) +
-                                                   static_cast<size_t>(column)];
+            const uint32_t coverage =
+                bitmap
+                    .alpha[static_cast<size_t>(row) * static_cast<size_t>(bitmap.width) + static_cast<size_t>(column)];
             if (coverage == 0)
               continue;
             Rgba8 src = base;

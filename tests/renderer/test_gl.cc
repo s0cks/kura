@@ -10,7 +10,8 @@
 #include "conformance.h"
 #include "gl_test_util.h"
 #include "renderer/gl/renderer.h"
-#include "text/text.h"
+
+#include "kura/text.h"
 
 namespace {
 class GlRendererTest : public ::testing::Test {

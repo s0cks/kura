@@ -1,10 +1,10 @@
-#include <gtest/gtest.h>
-
 #include <algorithm>
+#include <gtest/gtest.h>
 #include <string>
 
 #include "headless_util.h"
-#include "text/text.h"
+
+#include "kura/text.h"
 
 namespace kura::test {
 namespace {
@@ -32,9 +32,9 @@ TEST(HeadlessText, FixedModelIgnoresTheFamily) {
   KuraTextMetrics plain{};
   KuraTextMetrics with_family{};
   ASSERT_EQ(draw.Ops().measure_text(draw.Self(), text.data(), text.size(), Style(16, ""), &plain), KURA_RENDERER_OK);
-  ASSERT_EQ(draw.Ops().measure_text(draw.Self(), text.data(), text.size(), Style(16, "Inter, sans-serif"),
-                                    &with_family),
-            KURA_RENDERER_OK);
+  ASSERT_EQ(
+      draw.Ops().measure_text(draw.Self(), text.data(), text.size(), Style(16, "Inter, sans-serif"), &with_family),
+      KURA_RENDERER_OK);
   EXPECT_EQ(plain.width, 40.0f);
   EXPECT_EQ(plain.height, 20.0f);
   EXPECT_EQ(with_family.width, plain.width);
@@ -123,8 +123,7 @@ TEST_F(ShapedHeadlessText, DrawsGlyphsInTheColorAndNowhereElse) {
   Drawer draw(renderer);
   draw.Begin(120, 40);
   const std::string text = "Hello";
-  ASSERT_EQ(draw.Ops().draw_text(draw.Self(), {4, 4}, text.data(), text.size(), Style(24, ""), kRed),
-            KURA_RENDERER_OK);
+  ASSERT_EQ(draw.Ops().draw_text(draw.Self(), {4, 4}, text.data(), text.size(), Style(24, ""), kRed), KURA_RENDERER_OK);
   draw.End();
   EXPECT_GT(InkPixels(renderer), 20u);
 

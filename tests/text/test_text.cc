@@ -1,8 +1,7 @@
+#include <algorithm>
 #include <gtest/gtest.h>
 
-#include <algorithm>
-
-#include "text/text.h"
+#include "kura/text.h"
 
 namespace {
 using kura::text::Font;
@@ -80,7 +79,9 @@ TEST_F(TextTest, RasterizesGlyphs) {
   ASSERT_GT(bitmap.width, 0);
   ASSERT_GT(bitmap.height, 0);
   EXPECT_EQ(bitmap.alpha.size(), static_cast<size_t>(bitmap.width) * static_cast<size_t>(bitmap.height));
-  EXPECT_TRUE(std::any_of(bitmap.alpha.begin(), bitmap.alpha.end(), [](const uint8_t v) { return v > 0; }));
+  EXPECT_TRUE(std::any_of(bitmap.alpha.begin(), bitmap.alpha.end(), [](const uint8_t v) {
+    return v > 0;
+  }));
   // an 'A' stands on the baseline
   EXPECT_GT(bitmap.top, 0);
 }
