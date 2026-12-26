@@ -197,7 +197,6 @@ TEST_F(ARCPassTest, CriticalEdgeBranchReleasesDeadArmOnce) {
   }
 }
 
-// 4. Destructive UpdateRecord + LoadProperty move when base is at last use vs. still live.
 TEST_F(ARCPassTest, UpdateRecordMarksInPlaceMoveOnlyOnLastUse) {
   auto [graph, body] = MakeSingleBlockGraph("update_record");
 
@@ -245,7 +244,6 @@ TEST_F(ARCPassTest, UpdateRecordMarksInPlaceMoveOnlyOnLastUse) {
   EXPECT_EQ(CountReleases(graph, base), 0);
 }
 
-// 5. Interprocedural borrowed parameter inference: read-only helper does not retain/release.
 TEST_F(ARCPassTest, InfersBorrowedParameterAcrossHelperCall) {
   ModuleGraph module{};
 
@@ -293,5 +291,181 @@ TEST_F(ARCPassTest, InfersBorrowedParameterAcrossHelperCall) {
   EXPECT_FALSE(x_param->IsBorrowed()) << "x_param escapes via ReturnInstr so it must remain owned";
   EXPECT_EQ(CountRetains(caller_graph, x_param), 0) << "Borrowed callee should not require Retain at call site";
   EXPECT_EQ(CountReleases(helper_graph, s_param), 0) << "Borrowed callee must not Release its parameter";
+}
+
+TEST_F(ARCPassTest, StackAllocatedDefinitionsEmitNoRetainOrRelease) {
+  auto [graph, body] = MakeSingleBlockGraph("stack_alloc");
+
+  auto* elem = ConstantInstr::New(String::New("item"));
+  elem->SetCompileType(CompileType::String());
+
+  auto* stack_list = NewListInstr::New({Value::New(elem)});
+  stack_list->SetCompileType(CompileType::Seq(CompileType::String()));
+  stack_list->SetStackAllocated(true);
+
+  auto* len = LoadLengthInstr::New(Value::New(stack_list));
+  len->SetCompileType(CompileType::Int());
+
+  auto* ret = ReturnInstr::New(Value::New(len));
+
+  Instruction::Link(body, elem);
+  Instruction::Link(elem, stack_list);
+  Instruction::Link(stack_list, len);
+  Instruction::Link(len, ret);
+
+  graph->SetSignature({}, CompileType::Int());
+  graph->Finalize();
+  Inserter::Run(graph);
+
+  EXPECT_EQ(CountRetains(graph, stack_list), 0);
+  EXPECT_EQ(CountReleases(graph, stack_list), 0);
+}
+
+TEST_F(ARCPassTest, BorrowedProjectionRetainedWhenConsumed) {
+  auto [graph, body] = MakeSingleBlockGraph("borrowed_projection");
+
+  auto* list_type = CompileType::Seq(CompileType::String());
+  auto* list_param = ParameterInstr::New(nullptr, 0);
+  list_param->SetCompileType(list_type);
+  graph->AddParameter(list_param);
+
+  auto* zero = ConstantInstr::New(Int::New(0));
+  zero->SetCompileType(CompileType::Int());
+
+  // `LoadIndexInstr` is collected into `borrowed_` in `CollectBorrowedDefinitions`.
+  auto* elem = LoadIndexInstr::New(Value::New(list_param), Value::New(zero));
+  elem->SetCompileType(CompileType::String());
+
+  // `ReturnInstr` consumes `elem`, requiring a Retain before Return.
+  auto* ret = ReturnInstr::New(Value::New(elem));
+
+  Instruction::Link(body, list_param);
+  Instruction::Link(list_param, zero);
+  Instruction::Link(zero, elem);
+  Instruction::Link(elem, ret);
+
+  graph->SetSignature({list_type}, CompileType::String());
+  graph->Finalize();
+  Inserter::Run(graph);
+
+  EXPECT_EQ(CountRetains(graph, elem), 1) << "Borrowed LoadIndex must be retained when returned";
+  EXPECT_EQ(CountReleases(graph, elem), 0);
+  // `list_param` is not returned, so it is released after its last use (`LoadIndex`).
+  EXPECT_EQ(CountReleases(graph, list_param), 1);
+}
+
+TEST_F(ARCPassTest, UpdateRecordPreservesBaseWhenStillLive) {
+  auto [graph, body] = MakeSingleBlockGraph("update_record_shared");
+
+  auto* rec_type = CompileType::Record({
+      {.name = "label", .type = CompileType::String(), .optional = false},
+  });
+
+  auto* base = ParameterInstr::New(nullptr, 0);
+  base->SetCompileType(rec_type);
+  graph->AddParameter(base);
+
+  auto* new_str = ConstantInstr::New(String::New("updated"));
+  new_str->SetCompileType(CompileType::String());
+
+  auto* prop = Property::FindOrCreate(String::New("label"), Type::StringType());
+  auto* load = LoadPropertyInstr::New(Value::New(base), prop);
+  load->SetCompileType(CompileType::String());
+
+  auto* upd = UpdateRecordInstr::New(Value::New(base), {{prop, Value::New(new_str)}});
+  upd->SetCompileType(rec_type);
+
+  // Keep `base` alive after `upd` so `upd` cannot move `base` destructively.
+  auto* keep_base = BenchmarkKeepInstr::New(Value::New(base));
+  auto* ret = ReturnInstr::New(Value::New(upd));
+
+  Instruction::Link(body, base);
+  Instruction::Link(base, new_str);
+  Instruction::Link(new_str, load);
+  Instruction::Link(load, upd);
+  Instruction::Link(upd, keep_base);
+  Instruction::Link(keep_base, ret);
+
+  graph->SetSignature({rec_type}, rec_type);
+  graph->Finalize();
+  Inserter::Run(graph);
+
+  EXPECT_FALSE(upd->IsMoveBase());
+  EXPECT_FALSE(load->IsMove());
+  // `base` is consumed by `upd` while still live for `keep_base`, so it must be retained once.
+  EXPECT_EQ(CountRetains(graph, base), 1);
+  // `base` is released once after its true last use (`keep_base`).
+  EXPECT_EQ(CountReleases(graph, base), 1);
+}
+
+TEST_F(ARCPassTest, LoopCarriedValueReleasedOnlyOnExitEdge) {
+  auto* preheader = TargetEntryInstr::New();
+  auto* entry = GraphEntryInstr::New(preheader);
+  auto* header = JoinEntryInstr::New();
+  auto* loop_body = TargetEntryInstr::New();
+  auto* exit_bb = TargetEntryInstr::New();
+
+  auto* graph = FlowGraph::New("loop_arc", nullptr, entry);
+
+  auto* cond = ParameterInstr::New(nullptr, 0);
+  cond->SetCompileType(CompileType::Bool());
+  graph->AddParameter(cond);
+
+  auto* str_arg = ParameterInstr::New(nullptr, 1);
+  str_arg->SetCompileType(CompileType::String());
+  graph->AddParameter(str_arg);
+
+  Instruction::Link(preheader, GotoInstr::New(header));
+
+  auto* branch = BranchInstr::New(Value::New(cond), loop_body, exit_bb, nullptr);
+  Instruction::Link(header, branch);
+
+  auto* len = LoadLengthInstr::New(Value::New(str_arg));
+  len->SetCompileType(CompileType::Int());
+  auto* keep = BenchmarkKeepInstr::New(Value::New(len));
+  Instruction::Link(loop_body, len);
+  Instruction::Link(len, keep);
+  Instruction::Link(keep, GotoInstr::New(header));
+
+  auto* ret = ReturnInstr::New();
+  Instruction::Link(exit_bb, ret);
+
+  graph->SetSignature({CompileType::Bool(), CompileType::String()}, CompileType::None());
+  graph->Finalize();
+  Inserter::Run(graph);
+
+  EXPECT_EQ(CountRetains(graph, str_arg), 0);
+  EXPECT_EQ(CountReleases(graph, str_arg), 1);
+
+  // Release must be inserted at the start of `exit_bb`, never inside `loop_body`.
+  EXPECT_TRUE(CollectInstructions(loop_body)[0]->IsLoadLength());
+  const auto* exit_first = CollectInstructions(exit_bb)[0]->AsRelease();
+  ASSERT_NE(exit_first, nullptr);
+  EXPECT_EQ(exit_first->GetValue()->GetDefinition(), str_arg);
+}
+
+TEST_F(ARCPassTest, DuplicateConsumedInputsRetainOnce) {
+  auto [graph, body] = MakeSingleBlockGraph("dup_inputs");
+
+  auto* str_arg = ParameterInstr::New(nullptr, 0);
+  str_arg->SetCompileType(CompileType::String());
+  graph->AddParameter(str_arg);
+
+  auto* list = NewListInstr::New({Value::New(str_arg), Value::New(str_arg)});
+  list->SetCompileType(CompileType::Seq(CompileType::String()));
+
+  auto* ret = ReturnInstr::New(Value::New(list));
+
+  Instruction::Link(body, str_arg);
+  Instruction::Link(str_arg, list);
+  Instruction::Link(list, ret);
+
+  graph->SetSignature({CompileType::String()}, CompileType::Seq(CompileType::String()));
+  graph->Finalize();
+  Inserter::Run(graph);
+
+  // Backward scan sees second input as last use (transfers ownership) and first input as non-last use (1 Retain).
+  EXPECT_EQ(CountRetains(graph, str_arg), 1);
+  EXPECT_EQ(CountReleases(graph, str_arg), 0);
 }
 }  // namespace kura

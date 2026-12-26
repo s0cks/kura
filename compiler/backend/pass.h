@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 
+#include "diagnostic/diagnostic.h"
+
 namespace kura {
 #define DECLARE_PASS_TYPE(Name)                                    \
  public:                                                           \
@@ -59,6 +61,7 @@ struct PassResult {
 
   Status status = kUnchanged;
   std::string message{};
+  DiagnosticList diagnostics{};
 
   PassResult(Status s = kUnchanged, std::string m = {}) :
     status(s),
@@ -100,16 +103,19 @@ struct PassResult {
         stream << rhs.status;
         stream << rang::fg::reset << rang::style::reset;
         return stream;
+
       case Status::kWarning:
         stream << rang::fg::yellow;
         stream << rhs.status;
         stream << rang::style::reset << rang::fg::reset;
         break;
+
       case Status::kError:
         stream << rang::fg::red;
         stream << rhs.status;
         stream << rang::style::reset << rang::fg::reset;
         break;
+
       default:
         stream << rang::fgB::gray;
         stream << rhs.status;

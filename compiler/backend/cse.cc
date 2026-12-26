@@ -5,13 +5,6 @@
 #include "compiler/backend/ir.h"
 
 namespace kura {
-static inline auto Name(const Value* value) -> std::string {
-  if (!value || !value->GetDefinition())
-    return "<none>";
-
-  return "%" + std::to_string(value->GetDefinition()->GetId());
-}
-
 static inline auto GetCSEKey(Instruction* instr) -> std::optional<std::string> {
   if (!instr->IsDefinition())
     return std::nullopt;
@@ -59,7 +52,7 @@ static inline auto GetCSEKey(Instruction* instr) -> std::optional<std::string> {
 
   if (const auto c = instr->AsCast())
     return std::format("Cast:{}:{}:{}", static_cast<int>(c->GetToType()), static_cast<int>(c->GetFromType()),
-                       Name(c->GetValue()));
+                       Value::Name(c->GetValue()));
 
   if (const auto nc = instr->AsNewColor())
     return "NewColor:" + std::to_string(static_cast<int>(nc->GetModel())) + inputs_key();

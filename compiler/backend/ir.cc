@@ -20,7 +20,7 @@ namespace kura {
 FOR_EACH_INSTRUCTION(DEFINE_ACCEPT)
 #undef DEFINE_ACCEPT
 
-static inline auto Name(const Value* value) -> std::string {
+auto Value::Name(const Value* value) -> std::string {
   if (!value || !value->GetDefinition())
     return "<none>";
 
@@ -49,7 +49,7 @@ auto PanicInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "PanicInsr(";
   if (HasMessage())
-    ss << "message=" << Name(GetMessage());
+    ss << "message=" << Value::Name(GetMessage());
   ss << ")";
   return ss.str();
 }
@@ -103,7 +103,7 @@ auto ReturnInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "Return(";
   if (HasValue())
-    ss << Name(GetValue());
+    ss << Value::Name(GetValue());
 
   ss << ")";
   return ss.str();
@@ -129,7 +129,7 @@ auto JoinEntryInstr::ToString() const -> std::string {
 
 auto BranchInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "Branch(" << Name(GetCondition()) << ", then=" << Name(GetThen());
+  ss << "Branch(" << Value::Name(GetCondition()) << ", then=" << Name(GetThen());
   if (HasElse())
     ss << ", else=" << Name(GetElse());
 
@@ -156,21 +156,21 @@ auto NewNodeInstr::ToString() const -> std::string {
 
 auto BinaryOpInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "BinaryOp(" << GetOp() << ", " << Name(GetLeft()) << ", " << Name(GetRight()) << ")";
+  ss << "BinaryOp(" << GetOp() << ", " << Value::Name(GetLeft()) << ", " << Value::Name(GetRight()) << ")";
   return ss.str();
 }
 
 auto UnaryOpInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "UnaryOp(" << GetOp() << ", " << Name(GetValue()) << ")";
+  ss << "UnaryOp(" << GetOp() << ", " << Value::Name(GetValue()) << ")";
   return ss.str();
 }
 
 auto CallInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "Call(" << Name(GetTarget());
+  ss << "Call(" << Value::Name(GetTarget());
   for (const auto& arg : GetArgs())
-    ss << ", " << Name(arg);
+    ss << ", " << Value::Name(arg);
 
   ss << ")";
   return ss.str();
@@ -181,7 +181,7 @@ auto MathCallInstr::ToString() const -> std::string {
   ss << "MathCall(";
   ss << "op=" << GetOp() << ", ";
   for (const auto& arg : GetArgs())
-    ss << ", " << Name(arg);
+    ss << ", " << Value::Name(arg);
 
   ss << ")";
   return ss.str();
@@ -207,7 +207,7 @@ auto NewRecordInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "NewRecord(properties=" << GetProperties();
   for (const auto input : GetInputs())
-    ss << ", spread=" << Name(input);
+    ss << ", spread=" << Value::Name(input);
   if (IsStackAllocated())
     ss << ", stack";
   ss << ")";
@@ -216,8 +216,8 @@ auto NewRecordInstr::ToString() const -> std::string {
 
 auto StorePropertyInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "StoreProperty(" << Name(GetInstance()) << ", " << GetProperty()->GetPropertyName()->GetData() << ", "
-     << Name(GetValue()) << ")";
+  ss << "StoreProperty(" << Value::Name(GetInstance()) << ", " << GetProperty()->GetPropertyName()->GetData() << ", "
+     << Value::Name(GetValue()) << ")";
   return ss.str();
 }
 
@@ -226,7 +226,7 @@ auto LoadLocalInstr::ToString() const -> std::string {
 }
 
 auto StoreLocalInstr::ToString() const -> std::string {
-  return "StoreLocal(" + Name(GetLocal()) + ", " + Name(GetValue()) + ")";
+  return "StoreLocal(" + Name(GetLocal()) + ", " + Value::Name(GetValue()) + ")";
 }
 
 auto NewListInstr::ToString() const -> std::string {
@@ -234,7 +234,7 @@ auto NewListInstr::ToString() const -> std::string {
   ss << "NewList(";
   const auto& values = GetInputs();
   for (auto idx = 0; idx < values.size(); idx++) {
-    ss << Name(values[idx]);
+    ss << Value::Name(values[idx]);
     if (idx < values.size() - 1)
       ss << ", ";
   }
@@ -253,30 +253,32 @@ auto NewTupleInstr::ToString() const -> std::string {
 }
 
 auto SpreadInstr::ToString() const -> std::string {
-  return "Spread(" + Name(GetInstance()) + ", " + Name(GetValue()) + ")";
+  return "Spread(" + Value::Name(GetInstance()) + ", " + Value::Name(GetValue()) + ")";
 }
 
 auto StoreIndexInstr::ToString() const -> std::string {
-  return "StoreIndex(" + Name(GetInstance()) + ", " + Name(GetIndex()) + ", " + Name(GetValue()) + ")";
+  return "StoreIndex(" + Value::Name(GetInstance()) + ", " + Value::Name(GetIndex()) + ", " + Value::Name(GetValue()) +
+         ")";
 }
 
 auto LoadIndexInstr::ToString() const -> std::string {
-  return "LoadIndex(" + Name(GetInstance()) + ", " + Name(GetIndex()) + ")";
+  return "LoadIndex(" + Value::Name(GetInstance()) + ", " + Value::Name(GetIndex()) + ")";
 }
 
 auto LoadLengthInstr::ToString() const -> std::string {
-  return "LoadLength(" + Name(GetInstance()) + ")";
+  return "LoadLength(" + Value::Name(GetInstance()) + ")";
 }
 
 auto LoadPropertyInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "LoadProperty(" << Name(GetInstance()) << ", " << GetProperty()->GetPropertyName()->GetData() << ")";
+  ss << "LoadProperty(" << Value::Name(GetInstance()) << ", " << GetProperty()->GetPropertyName()->GetData() << ")";
   return ss.str();
 }
 
 auto LoadPropertySafelyInstr::ToString() const -> std::string {
   std::stringstream ss{};
-  ss << "LoadPropertySafely(" << Name(GetInstance()) << ", " << GetProperty()->GetPropertyName()->GetData() << ")";
+  ss << "LoadPropertySafely(" << Value::Name(GetInstance()) << ", " << GetProperty()->GetPropertyName()->GetData()
+     << ")";
   return ss.str();
 }
 
@@ -296,7 +298,7 @@ auto NewVariantInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "NewVariant(" << GetVariantName();
   if (HasPayload())
-    ss << ", " << Name(GetPayload());
+    ss << ", " << Value::Name(GetPayload());
 
   if (IsStackAllocated())
     ss << ", stack";
@@ -305,18 +307,18 @@ auto NewVariantInstr::ToString() const -> std::string {
 }
 
 auto TestVariantInstr::ToString() const -> std::string {
-  return "TestVariant(" + Name(GetValue()) + ", " + GetVariantName() + ")";
+  return "TestVariant(" + Value::Name(GetValue()) + ", " + GetVariantName() + ")";
 }
 
 auto LoadVariantPayloadInstr::ToString() const -> std::string {
-  return "LoadVariantPayload(" + Name(GetValue()) + ", " + GetVariantName() + ")";
+  return "LoadVariantPayload(" + Value::Name(GetValue()) + ", " + GetVariantName() + ")";
 }
 
 auto NewClosureInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "NewClosure(" << (GetTarget() ? GetTarget()->GetName() : std::string("<none>"));
   for (const auto& capture : GetCaptures())
-    ss << ", " << Name(capture);
+    ss << ", " << Value::Name(capture);
 
   if (IsStackAllocated())
     ss << ", stack";
@@ -325,7 +327,7 @@ auto NewClosureInstr::ToString() const -> std::string {
 }
 
 auto PhiInstr::Incoming::ToString() const -> std::string {
-  return Name(predecessor) + ":" + Name(value);
+  return Name(predecessor) + ":" + Value::Name(value);
 }
 
 auto PhiInstr::ToString() const -> std::string {
@@ -377,7 +379,7 @@ auto TracyEndZoneInstr::ToString() const -> std::string {
 auto RetainInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "RetainInstr(";
-  ss << "value=" << Name(GetValue());
+  ss << "value=" << Value::Name(GetValue());
   ss << ")";
   return ss.str();
 }
@@ -385,7 +387,7 @@ auto RetainInstr::ToString() const -> std::string {
 auto ReleaseInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "ReleaseInstr(";
-  ss << "value=" << Name(GetValue());
+  ss << "value=" << Value::Name(GetValue());
   ss << ")";
   return ss.str();
 }
@@ -393,7 +395,7 @@ auto ReleaseInstr::ToString() const -> std::string {
 auto UpdateRecordInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "UpdateRecordInstr(";
-  ss << "base=" << Name(GetBase()) << ", ";
+  ss << "base=" << Value::Name(GetBase()) << ", ";
   ss << "entries=" << entries_.size() << ", ";
   ss << "move_base=" << move_base_;
   ss << ")";
@@ -403,8 +405,8 @@ auto UpdateRecordInstr::ToString() const -> std::string {
 auto SeqAppendInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "SeqAppendInstr(";
-  ss << "seq=" << Name(GetSeq()) << ", ";
-  ss << "item=" << Name(GetItem());
+  ss << "seq=" << Value::Name(GetSeq()) << ", ";
+  ss << "item=" << Value::Name(GetItem());
   ss << ")";
   return ss.str();
 }
@@ -413,10 +415,10 @@ auto NewColorInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "NewColor(";
   ss << "model=" << GetModel() << ", ";
-  ss << "value=" << Name(GetC0()) << ", ";
-  ss << "value=" << Name(GetC1()) << ", ";
-  ss << "value=" << Name(GetC2()) << ", ";
-  ss << "value=" << Name(GetAlpha()) << ", ";
+  ss << "value=" << Value::Name(GetC0()) << ", ";
+  ss << "value=" << Value::Name(GetC1()) << ", ";
+  ss << "value=" << Value::Name(GetC2()) << ", ";
+  ss << "value=" << Value::Name(GetAlpha()) << ", ";
   ss << ")";
   return ss.str();
 }
@@ -425,7 +427,7 @@ auto CastColorInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "CastColor(";
   ss << "target=" << GetTarget() << ", ";
-  ss << "value=" << Name(GetValue());
+  ss << "value=" << Value::Name(GetValue());
   ss << ")";
   return ss.str();
 }
@@ -433,14 +435,14 @@ auto CastColorInstr::ToString() const -> std::string {
 auto AssertInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "Assert(";
-  ss << "cond=" << Name(GetCond()) << ", ";
+  ss << "cond=" << Value::Name(GetCond()) << ", ";
   if (GetMessage())
-    ss << "message=" << Name(GetMessage()) << ", ";
+    ss << "message=" << Value::Name(GetMessage()) << ", ";
   ss << "file=" << file_ << ", ";
   ss << "line=" << line_ << ", ";
   ss << "column=" << column_ << ", ";
   if (has_operands_)
-    ss << "left=" << Name(GetLeft()) << ", right=" << Name(GetRight()) << ", ";
+    ss << "left=" << Value::Name(GetLeft()) << ", right=" << Value::Name(GetRight()) << ", ";
   ss << "fail_fast=" << fail_fast_;
   ss << ")";
   return ss.str();
@@ -451,7 +453,7 @@ auto CastInstr::ToString() const -> std::string {
   ss << "CastInstr(";
   ss << "from=" << GetFromType() << ", ";
   ss << "to=" << GetToType() << ", ";
-  ss << "value=" << Name(GetValue());
+  ss << "value=" << Value::Name(GetValue());
   ss << ")";
   return ss.str();
 }
@@ -459,7 +461,7 @@ auto CastInstr::ToString() const -> std::string {
 auto SliceTupleInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "SliceTuple(";
-  ss << "value=" << Name(GetValue()) << ", ";
+  ss << "value=" << Value::Name(GetValue()) << ", ";
   ss << "prefix=" << GetPrefix() << ", ";
   ss << "suffix=" << GetSuffix();
   ss << ")";
@@ -469,7 +471,7 @@ auto SliceTupleInstr::ToString() const -> std::string {
 auto BenchmarkKeepInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "BenchmarkKeep(";
-  ss << "value=" << Name(GetValue());
+  ss << "value=" << Value::Name(GetValue());
   ss << ")";
   return ss.str();
 }
@@ -477,7 +479,7 @@ auto BenchmarkKeepInstr::ToString() const -> std::string {
 auto BenchmarkTimerInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "BenchmarkTimer(";
-  ss << "state=" << Name(GetState()) << ", ";
+  ss << "state=" << Value::Name(GetState()) << ", ";
   ss << "pause=" << IsPause();
   ss << ")";
   return ss.str();
@@ -486,7 +488,7 @@ auto BenchmarkTimerInstr::ToString() const -> std::string {
 auto BenchmarkStartInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "BenchmarkKeep(";
-  ss << "state=" << Name(GetState());
+  ss << "state=" << Value::Name(GetState());
   ss << ")";
   return ss.str();
 }
@@ -494,7 +496,7 @@ auto BenchmarkStartInstr::ToString() const -> std::string {
 auto BenchmarkStopInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "BenchmarkStop(";
-  ss << "state=" << Name(GetState());
+  ss << "state=" << Value::Name(GetState());
   ss << ")";
   return ss.str();
 }
@@ -502,7 +504,7 @@ auto BenchmarkStopInstr::ToString() const -> std::string {
 auto DeferInstr::ToString() const -> std::string {
   std::stringstream ss{};
   ss << "Defer(";
-  ss << "result=" << Name(GetResult());
+  ss << "result=" << Value::Name(GetResult());
   ss << ")";
   return ss.str();
 }
@@ -513,7 +515,7 @@ auto CallNativeInstr::ToString() const -> std::string {
   ss << "symbol=" << GetSymbol() << ", ";
   ss << "args=[";
   for (const auto& arg : GetArgs())
-    ss << ", " << Name(arg);
+    ss << ", " << Value::Name(arg);
   ss << "], ";
   ss << "return_type=" << GetReturnType()->ToString();
   ss << ")";

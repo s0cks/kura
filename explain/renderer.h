@@ -12,6 +12,8 @@
 #include <string>
 #include <string_view>
 
+#include "cli/cli.h"
+
 #if defined(_WIN32)
 #include <io.h>
 #define isatty _isatty
@@ -30,28 +32,6 @@
 namespace kura::explain {
 using namespace djot;
 
-inline size_t detect_terminal_width() {
-  if (const char* cols = std::getenv("COLUMNS")) {
-    int val = std::atoi(cols);
-    if (val >= 40)
-      return std::min<size_t>(static_cast<size_t>(val), 100);
-  }
-#if defined(_WIN32)
-  CONSOLE_SCREEN_BUFFER_INFO csbi;
-  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
-    size_t w = static_cast<size_t>(csbi.srWindow.Right - csbi.srWindow.Left + 1);
-    if (w >= 40)
-      return std::min<size_t>(w, 100);
-  }
-#else
-  struct winsize ws{};
-  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col >= 40) {
-    return std::min<size_t>(ws.ws_col, 100);
-  }
-#endif
-  return 80;
-}
-
 enum HyperlinkStyle {
   kPlainHyperlinks,
   kStyledHyperlinks,
@@ -62,10 +42,11 @@ enum HyperlinkStyle {
 
 struct RenderOptions {
   rang::control color = rang::control::Auto;
-  size_t max_width = detect_terminal_width();
+  size_t max_width = cli::GetTerminalWidth();
   size_t tab_width = 2;
   size_t base_indent = 1;
   bool use_tabs = false;
+  bool line_numbers = true;
   bool nerd_icons = false;
   HyperlinkStyle hyperlink_style = kDefaultHyperlinkStyle;
 };
@@ -185,35 +166,6 @@ class TerminalRenderer {
     out_.flush();
   }
 };
-
-inline size_t detect_terminal_height() {
-  if (const char* lines = std::getenv("LINES")) {
-    int val = std::atoi(lines);
-    if (val >= 10)
-      return static_cast<size_t>(val);
-  }
-
-#if defined(_WIN32)
-  CONSOLE_SCREEN_BUFFER_INFO csbi;
-  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
-    size_t h = static_cast<size_t>(csbi.srWindow.Bottom - csbi.srWindow.Top + 1);
-    if (h >= 10)
-      return h;
-  }
-#else
-
-  struct winsize ws{};
-  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row >= 10)
-    return ws.ws_row;
-
-#endif
-
-  return 24;
-}
-
-inline bool stdout_is_tty() {
-  return isatty(fileno(stdout)) != 0;
-}
 
 void RenderWithPager(std::string_view rendered, RenderOptions opts = {}, std::ostream& stream = std::cout);
 void ListErrorCodes(RenderOptions opts = {}, std::span<const DocIndexEntry> index = detail::doc_index(),

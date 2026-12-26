@@ -136,7 +136,7 @@ static void EmitReset(std::ostream& os) {
 }
 
 void TerminalRenderer::RenderSeparator() {
-  WriteSpaces(opts_.base_indent);
+  WriteIndent(opts_.base_indent);
   const size_t rule_len =
       (opts_.max_width > opts_.base_indent + 2) ? std::min<size_t>(opts_.max_width - opts_.base_indent - 2, 72) : 40;
   out_ << rang::style::dim;
@@ -174,12 +174,12 @@ void TerminalRenderer::PaintSeverity(std::string_view severity, std::string_view
 }
 
 void TerminalRenderer::WriteCalloutRail() {
-  WriteSpaces(opts_.base_indent);
+  WriteIndent(opts_.base_indent);
   out_ << rang::style::dim << "│ " << rang::style::reset;
 }
 
 void TerminalRenderer::RenderNote(std::string_view title) {
-  WriteSpaces(opts_.base_indent + opts_.tab_width);
+  WriteIndent(opts_.base_indent);
   out_ << rang::style::bold << rang::fg::cyan << "│ ";
   if (opts_.nerd_icons)
     out_ << " ";
@@ -189,7 +189,7 @@ void TerminalRenderer::RenderNote(std::string_view title) {
 }
 
 void TerminalRenderer::RenderCalloutTop(std::string_view title) {
-  WriteSpaces(opts_.base_indent);
+  WriteIndent(opts_.base_indent);
   const size_t total_w =
       (opts_.max_width > opts_.base_indent + 2) ? std::min<size_t>(opts_.max_width - opts_.base_indent - 2, 72) : 40;
   // "╭─ " (3) + title + " " (1)
@@ -204,7 +204,7 @@ void TerminalRenderer::RenderCalloutTop(std::string_view title) {
 }
 
 void TerminalRenderer::RenderCalloutBottom() {
-  WriteSpaces(opts_.base_indent);
+  WriteIndent(opts_.base_indent);
   const size_t total_w =
       (opts_.max_width > opts_.base_indent + 2) ? std::min<size_t>(opts_.max_width - opts_.base_indent - 2, 72) : 40;
 
@@ -220,7 +220,7 @@ void TerminalRenderer::WriteSnippetIndent() {
   if (in_callout_) {
     WriteCalloutRail();
   } else {
-    WriteSpaces(opts_.base_indent);
+    WriteIndent(opts_.base_indent);
   }
 }
 
@@ -423,12 +423,34 @@ size_t TerminalRenderer::current_indent_cols() const {
   return cols;
 }
 
+struct Glyph {
+  std::string_view nerdfont;
+  std::string_view ascii;
+
+  auto operator[](const bool nf) const -> const std::string_view& {
+    return nf ? nerdfont : ascii;
+  }
+};
+
+static const Glyph kBadGlyph = {
+    .nerdfont = "",
+    .ascii = "-",
+};
+static const Glyph kGoodGlyph = {
+    .nerdfont = "",
+    .ascii = "+",
+};
+static const Glyph kNoGlyph = {
+    .nerdfont = " ",
+    .ascii = " ",
+};
+
 void TerminalRenderer::WriteLinePrefix(bool is_first_item_line) {
-  WriteSpaces(opts_.base_indent);
+resume_code_block:
+  WriteIndent(opts_.base_indent);
   size_t prefix_cols = opts_.base_indent;
 
   if (in_note_) {
-    WriteIndent(1);
     out_ << rang::style::bold << rang::fg::cyan << "│" << rang::style::reset << rang::fg::reset << ' ';
     prefix_cols += opts_.tab_width + 2;
   } else if (in_div_) {
@@ -438,42 +460,56 @@ void TerminalRenderer::WriteLinePrefix(bool is_first_item_line) {
   }
 
   if (in_code_block_) {
-    if (code_kind_ == CodeBlockKind::kBadCodeBlock) {
-      WriteIndent(1);
-      out_ << rang::style::bold << rang::fg::red;
-      if (code_first_line_) {
-        if (opts_.nerd_icons) {
-          out_ << " " << (code_line_num_ + 1) << "│";
-        } else {
-          out_ << "- " << (code_line_num_ + 1) << "│";
-        }
-      } else {
-        out_ << "  " << (code_line_num_ + 1) << "│";
-      }
+    WriteIndent(1);
 
-      out_ << rang::style::reset << rang::fg::reset << ' ';
-      code_first_line_ = false;
-      prefix_cols += opts_.tab_width * 2;
-    } else if (code_kind_ == CodeBlockKind::kGoodCodeBlock) {
-      WriteIndent(1);
-      out_ << rang::style::bold << rang::fg::green;
-      if (code_first_line_) {
-        if (opts_.nerd_icons) {
-          out_ << " " << (code_line_num_ + 1) << "│";
-        } else {
-          out_ << "+ " << (code_line_num_ + 1) << "│";
-        }
-      } else {
-        out_ << "  " << (code_line_num_ + 1) << "│";
-      }
-
-      out_ << rang::style::reset << rang::fg::reset << ' ';
-      code_first_line_ = false;
-      prefix_cols += opts_.tab_width * 2;
-    } else {
-      WriteIndent(2);
-      prefix_cols += opts_.tab_width * 2;
+    if (opts_.line_numbers) {
+      if (code_first_line_)
+        code_line_num_ = 0;
+      out_ << rang::style::dim << rang::fg::gray << std::format("{:>3}", (code_line_num_ + 1)) << rang::fg::reset
+           << rang::style::reset << " ";
     }
+
+    if (code_kind_ == CodeBlockKind::kBadCodeBlock) {
+      out_ << rang::style::bold << rang::fg::red;
+    } else if (code_kind_ == CodeBlockKind::kGoodCodeBlock) {
+      out_ << rang::style::bold << rang::fg::green;
+    }
+    out_ << "│" << rang::style::reset << rang::fg::reset << ' ';
+
+    if (code_first_line_) {
+      out_ << rang::style::dim << rang::fg::gray;
+      out_ << "//";
+      out_ << rang::fg::reset << rang::style::reset << " ";
+
+      if (code_kind_ == CodeBlockKind::kBadCodeBlock) {
+        out_ << rang::style::bold << rang::fg::red;
+        out_ << kBadGlyph[opts_.nerd_icons];
+      } else if (code_kind_ == CodeBlockKind::kGoodCodeBlock) {
+        out_ << rang::style::bold << rang::fg::green;
+        out_ << kGoodGlyph[opts_.nerd_icons];
+      }
+
+      out_ << rang::style::reset << rang::fg::reset << ' ';
+      out_ << rang::style::dim << rang::fg::gray;
+
+      if (code_kind_ == CodeBlockKind::kBadCodeBlock) {
+        out_ << "don't do this";
+      } else if (code_kind_ == CodeBlockKind::kGoodCodeBlock) {
+        out_ << "do this";
+      }
+
+      out_ << rang::fg::reset << rang::style::reset << " ";
+      out_ << rang::style::reset << rang::fg::reset << ' ';
+
+      code_first_line_ = false;
+      code_line_num_++;
+      prefix_cols += opts_.tab_width * 2;
+      out_ << "\n";
+      goto resume_code_block;
+    }
+
+    code_first_line_ = false;
+    prefix_cols += opts_.tab_width * 2;
     code_line_num_++;
   }
 
@@ -594,12 +630,14 @@ void TerminalRenderer::OnEnter(DjotEvent* ev) {
 
       in_div_ = true;
       if (ev->arg_len > 0) {
-        WriteSpaces(opts_.base_indent + opts_.tab_width);
+        WriteIndent(opts_.base_indent);
         out_ << rang::style::bold << rang::fg::gray << "│ ";
         if (opts_.nerd_icons && div_cls == "tip")
           out_ << " ";
+
         out_ << div_cls << ':' << rang::style::reset << rang::fg::reset << '\n';
       }
+
       at_line_start_ = true;
       break;
     }
@@ -824,9 +862,9 @@ static inline auto RenderToPager(const std::string_view rhs) -> bool {
 }
 
 void RenderWithPager(std::string_view rendered, RenderOptions opts, std::ostream& os) {
-  const bool is_tty = stdout_is_tty();
+  const bool is_tty = cli::IsTty();
   const size_t line_count = static_cast<size_t>(std::count(rendered.begin(), rendered.end(), '\n'));
-  const size_t term_height = detect_terminal_height();
+  const size_t term_height = cli::GetTerminalHeight();
 
   if (!is_tty || line_count + 2 < term_height) {
     os << rendered << std::endl;
@@ -840,7 +878,7 @@ void RenderWithPager(std::string_view rendered, RenderOptions opts, std::ostream
 }
 
 void ListErrorCodes(RenderOptions opts, std::span<const DocIndexEntry> index, std::ostream& os) {
-  const bool is_tty = stdout_is_tty();
+  const bool is_tty = cli::IsTty();
   if (opts.color == rang::control::Auto)
     opts.color = is_tty ? rang::control::Force : rang::control::Off;
   rang::setControlMode(opts.color);

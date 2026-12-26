@@ -157,6 +157,8 @@ class Value {
   static inline auto New(Definition* defn) -> Value* {
     return new Value(defn);
   }
+
+  static auto Name(const Value* rhs) -> std::string;
 };
 
 class InstructionIterator;
@@ -246,6 +248,7 @@ class Instruction {
   auto Is##Name() -> bool {                 \
     return As##Name() != nullptr;           \
   }
+
   FOR_EACH_INSTRUCTION(DEFINE_TYPE_CHECK)
 #undef DEFINE_TYPE_CHECK
  public:
@@ -304,6 +307,7 @@ struct InputIterator {
     const auto next = GetNext();
     if (next)
       return next->GetDefinition();
+
     return nullptr;
   }
 };
@@ -400,12 +404,14 @@ class TemplateInstruction : public Instruction {
   auto GetInputAt(const uint64_t idx) const -> Value* override {
     if (idx >= NumberOfInputs)
       return nullptr;
+
     return inputs_[idx];
   }
 
   auto HasInputAt(const uint64_t idx) const -> bool override {
     if (idx >= NumberOfInputs)
       return false;
+
     return inputs_[idx] != nullptr;
   }
 };

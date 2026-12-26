@@ -1,5 +1,5 @@
 add_subdirectory(bbcode)
+add_subdirectory(document)
 add_subdirectory(djot)
 add_subdirectory(scm)
 add_subdirectory(jsonrpc)
-add_subdirectory(noesis)

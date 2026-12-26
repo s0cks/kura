@@ -3,6 +3,7 @@
 #include <iomanip>
 #include <rang.hpp>
 
+#include "cli/cli.h"
 #include "cmd/cmd.h"
 #include "explain/index.h"
 #include "explain/renderer.h"
@@ -111,7 +112,7 @@ COMMAND_FN(explain) {
 
     kura::explain::RenderOptions buf_opts = render_opts;
     if (buf_opts.color == rang::control::Auto) {
-      buf_opts.color = stdout_is_tty() ? rang::control::Force : rang::control::Off;
+      buf_opts.color = cli::IsTty() ? rang::control::Force : rang::control::Off;
       buf_opts.nerd_icons = opts.format == cli::Format::kPretty;
     }
 
@@ -205,7 +206,7 @@ COMMAND_FN(explain) {
   if (opts.pager) {
     kura::explain::RenderOptions buf_opts = render_opts;
     if (buf_opts.color == rang::control::Auto) {
-      buf_opts.color = stdout_is_tty() ? rang::control::Force : rang::control::Off;
+      buf_opts.color = cli::IsTty() ? rang::control::Force : rang::control::Off;
       buf_opts.nerd_icons = opts.format == cli::Format::kPretty;
     }
 
