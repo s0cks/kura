@@ -58,12 +58,35 @@
           "end": "(?==>|{)",
           "patterns": [
             { "include": "#comments" },
+            { "include": "#contracts" },
             { "include": "#type-annotations" },
             { "include": "#punctuation" },
             {
               "name": "variable.parameter.kura",
               "match": "\\b[a-z_][a-zA-Z0-9_-]*\\b"
             }
+          ]
+        }
+      ]
+    },
+    "contracts": {
+      "patterns": [
+        {
+          "begin": "(?<![a-zA-Z0-9_-])(requires|static-requires|ensures|static-ensures|implies|uses)(?![a-zA-Z0-9_-])",
+          "beginCaptures": {
+            "1": { "name": "keyword.control.contract.kura" }
+          },
+          "end": "(?=\\n|$)",
+          "patterns": [
+            { "include": "#comments" },
+            { "include": "#keywords" },
+            { "include": "#constants" },
+            { "include": "#strings" },
+            { "include": "#types" },
+            { "include": "#function-calls" },
+            { "include": "#operators" },
+            { "include": "#punctuation" },
+            { "include": "#identifiers" }
           ]
         }
       ]
