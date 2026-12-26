@@ -18,12 +18,8 @@ COMMAND_FN(bench) {
   if (!contents)
     return EXIT_FAILURE;
 
-  auto build_ctx = module::BuildContext::FromTargetTriple("amd64-unknown-linux");
-  build_ctx.include_tests = false;
-  build_ctx.include_benchmarks = true;
-  build_ctx.active_tags.insert_range(opts.tags);
   module::GraphOptions graph_opts = {
-      .build = build_ctx,
+      .build = BuildContext(false, true, opts.tags),
   };
 
   module::DiskFileSystem fs{};

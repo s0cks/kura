@@ -91,15 +91,9 @@ COMMAND_FN(test) {
     }
   }
 
-  auto build_ctx = module::BuildContext::FromTargetTriple(llvm::sys::getDefaultTargetTriple());
-  build_ctx.include_tests = true;
-  build_ctx.include_benchmarks = false;
-  build_ctx.active_tags.insert_range(opts.tags);
-  build_ctx.active_tags.insert("test");
   module::GraphOptions graph_opts = {
-      .build = build_ctx,
+      .build = BuildContext(true, false, opts.tags),
   };
-
   module::DiskFileSystem fs{};
   module::Graph graph(fs, graph_opts);
   auto* root_mod = graph.LoadText(opts.filename, *contents);

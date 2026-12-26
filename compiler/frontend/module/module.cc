@@ -288,7 +288,7 @@ auto Graph::Build(const fs::path& path, std::string text, std::vector<const Modu
   if (std::find(visiting.begin(), visiting.end(), &module) != visiting.end())
     return &module;
 
-  const auto result = EvaluateFileBuildConstraints(path, text, options_.build);
+  const auto result = options_.build.EvalFileConstraints(path, text);
   if (result.error) {
     module.diagnostics_.push_back(*result.error);
     module.excluded_ = true;

@@ -13,7 +13,9 @@
 #include "compiler/diagnostic/diagnostic.h"
 #include "compiler/frontend/cst/cst.h"
 #include "compiler/frontend/cst/parser.h"
-#include "compiler/frontend/module/build_tags.h"
+
+#include "kura/build_context.h"
+#include "kura/build_tags.h"
 
 // Which file a `use "x.kui"` means, and the graph of files that results. This
 // is the one place that knows: `kurac` and the language server both ask here,

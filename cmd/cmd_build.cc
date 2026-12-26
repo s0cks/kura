@@ -11,6 +11,8 @@
 #include "compiler/frontend/expr/expr_builder.h"
 #include "util/depfile_generator.h"
 
+#include "kura/build_context.h"
+
 namespace kura::cmd {
 
 static auto FindRuntimeArchive(const std::vector<std::string>& lib_dirs) -> std::string {
@@ -136,12 +138,8 @@ COMMAND_ARGS(build) {
 
 // TODO(@s0cks): compilation timing
 COMMAND_FN(build) {
-  auto build_ctx = module::BuildContext::FromTargetTriple(llvm::sys::getDefaultTargetTriple());
-  build_ctx.include_tests = false;
-  build_ctx.include_benchmarks = false;
-  build_ctx.active_tags.insert_range(opts.tags);
   module::GraphOptions graph_opts = {
-      .build = build_ctx,
+      .build = BuildContext(false, false, opts.tags),
   };
 
   auto contents = Slurp(opts.filename);
