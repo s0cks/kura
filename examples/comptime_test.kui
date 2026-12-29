@@ -1,0 +1,6 @@
+test "test comptime Int" {
+  let x: Int = comptime{
+    10 + 10
+  }
+  assert(x == 20)
+}

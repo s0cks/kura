@@ -27,7 +27,7 @@ type MyType = String  | Int  | Float
 // ```
 //
 // ```kura
-// let r: MyRecord = { message: "Hello World", success: false }
+// let r: MyRecord = { message: "Hello World", success: true }
 // assert(r.success)
 // ```
 //

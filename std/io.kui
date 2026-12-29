@@ -26,3 +26,7 @@ pub let console: SystemIO = {
     None
   },
 }
+
+pub let nop: SystemIO = {
+  print: (msg: String) => None,
+}

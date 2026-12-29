@@ -1,0 +1,125 @@
+test "sdiv-and-srem-positive-operands" {
+  assert(7 / 2 == 3)
+  assert(7 % 2 == 1)
+}
+
+test "sdiv-and-srem-negative-dividend" {
+  assert(-7 / 2 == -3)
+  assert(-7 % 2 == -1)
+}
+
+test "sdiv-and-srem-negative-divisor" {
+  assert(7 / -2 == -3)
+  assert(7 % -2 == 1)
+}
+
+test "sdiv-and-srem-both-negative" {
+  assert(-7 / -2 == 3)
+  assert(-7 % -2 == -1)
+}
+
+test "sdiv-and-srem-zero-dividend" {
+  assert(0 / 5  == 0)
+  assert(0 % 5  == 0)
+  assert(0 / -5 == 0)
+  assert(0 % -5 == 0)
+}
+
+test "sdiv-and-srem-dividend-smaller-than-divisor" {
+  assert(3 / 5   == 0)
+  assert(3 % 5   == 3)
+  assert(-3 / 5  == 0)
+  assert(-3 % 5  == -3)
+  assert(3 / -5  == 0)
+  assert(3 % -5  == 3)
+  assert(-3 / -5 == 0)
+  assert(-3 % -5 == -3)
+}
+
+fn verify-div-rem-identity(a: Int, b: Int): (Int, Int) => (a / b, a % b)
+
+test "sdiv-srem-remainder-identity 19, 4" {
+  let (q, r) = verify-div-rem-identity(19, 4)
+  assert(q * 4 + r == 19)
+}
+
+test "sdiv-srem-remainder-identity -19, 4" {
+  let (q, r) = verify-div-rem-identity(-19, 4)
+  assert(q * 4 + r == -19)
+}
+
+test "sdiv-srem-remainder-identity 19, -4" {
+  let (q, r) = verify-div-rem-identity(19, -4)
+  assert(q * -4 + r == 19)
+}
+
+test "sdiv-srem-remainder-identity -19, -4" {
+  let (q, r) = verify-div-rem-identity(-19, -4)
+  assert(q * -4 + r == -19)
+}
+
+test "sdiv-srem-remainder-identity 1,1" {
+  let (q, r) = verify-div-rem-identity(1, 1)
+  assert(q * 1 + r == 1)
+}
+
+test "sdiv-srem-remainder-identity -1,1" {
+  let (q, r) = verify-div-rem-identity(-1, 1)
+  assert(q * 1 + r == -1)
+}
+
+test "sdiv-srem-remainder-identity 1,-1" {
+  let (q, r) = verify-div-rem-identity(1, -1)
+  assert(q * -1 + r == 1)
+}
+
+test "sdiv-srem-remainder-identity -1,-1" {
+  let (q, r) = verify-div-rem-identity(-1, -1)
+  assert(q * -1 + r == -1)
+}
+
+test "sdiv-and-srem-exact-multiples" {
+  assert(6 / 3   == 2)
+  assert(6 % 3   == 0)
+  assert(-6 / 3  == -2)
+  assert(-6 % 3  == 0)
+  assert(6 / -3  == -2)
+  assert(6 % -3  == 0)
+  assert(-6 / -3 == 2)
+  assert(-6 % -3 == 0)
+}
+
+fn dynamic-div(a: Int, b: Int): Int =>  a / b
+
+fn dynamic-rem(a: Int, b: Int): Int => a % b
+
+test "sdiv-and-srem-runtime-lowering" {
+  assert(dynamic-div(42, 5)   == 8)
+  assert(dynamic-rem(42, 5)   == 2)
+  assert(dynamic-div(-42, 5)  == -8)
+  assert(dynamic-rem(-42, 5)  == -2)
+  assert(dynamic-div(42, -5)  == -8)
+  assert(dynamic-rem(42, -5)  == 2)
+  assert(dynamic-div(-42, -5) == 8)
+  assert(dynamic-rem(-42, -5) == -2)
+}
+
+@should-fail
+test "sdiv-by-zero-panics" {
+  let x = dynamic-div(10, 0)
+}
+
+@should-fail
+test "sdiv-zero-by-zero-panics" {
+  let x = dynamic-div(0, 0)
+}
+
+@should-fail
+test "srem-by-zero-panics" {
+  let x = dynamic-rem(10, 0)
+}
+
+@should-fail
+test "srem-zero-by-zero-panics" {
+  let x = dynamic-rem(0, 0)
+}

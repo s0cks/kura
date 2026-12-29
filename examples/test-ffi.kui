@@ -15,9 +15,9 @@ type Position = {
 }
 
 type Rect = {
-  width: Float,
   height: Float,
   pos: Position,
+  width: Float,
 }
 
 fn apply-print-rect(rect: Rect) =>

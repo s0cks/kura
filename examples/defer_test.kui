@@ -1,3 +1,5 @@
+use "std/io.kui"
+
 @should-fail("Test")
 test "test defer" {
   defer panic("Hello World")
@@ -7,6 +9,7 @@ test "test defer" {
 @should-fail("Hello World")
 test "test defer again" {
   defer panic("Hello World")
+  given io.nop
   print("This is a test")
 }
 
@@ -14,5 +17,6 @@ test "test defer again" {
 test "test defer LIFO" {
   defer panic("Hello World")
   defer panic("Test again")
+  given io.nop
   print("This is a test")
 }

@@ -136,7 +136,7 @@ void kura_rt_bench_invoke(uint8_t (*bench_fn)(void*)) {
   if (!bench_fn)
     return;
 
-  auto* state = static_cast<RecordObj*>(kura_rt_record_new(1));
+  auto* state = static_cast<RecordObj*>(NewRecordObj(1));
 
   uint64_t iters = 1;
   constexpr uint64_t kTargetBatchNs = 15'000'000ULL;  // 15 ms per sample

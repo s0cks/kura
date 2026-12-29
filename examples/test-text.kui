@@ -1,5 +1,0 @@
-fn init(): Content => #text(fill: 0, "My Text")
-
-fn view1(): Content => #text("My Text")
-
-fn view2(): Content => #text("My Text")

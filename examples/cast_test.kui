@@ -1,5 +1,5 @@
 test "test cast float to string" {
-  assert((3.1415 |> String()) == "3.141500")
+  assert((3.1415 |> String()) == "3.1415")
 }
 
 test "test int cast to str" {

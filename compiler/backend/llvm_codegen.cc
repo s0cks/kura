@@ -3,6 +3,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Linker/Linker.h>
 #include <llvm/MC/TargetRegistry.h>
@@ -25,6 +26,7 @@
 #include "compiler/backend/gir.h"
 #include "compiler/backend/ir.h"
 #include "compiler/backend/runtime_abi.h"
+#include "compiler/backend/stub.h"
 #include "compiler/backend/swizzle.h"
 #include "heap/objects.h"
 #include "runtime/c_type.h"
@@ -325,20 +327,17 @@ class Generator {
     }
 
     if (rf == Rep::kColor && rt == Rep::kTagged) {
-      // Zero-allocation option: convert to Rgba if needed, pack [r,g,b,a] + model into 64-bit payload!
-      // Or heap-box via kura_rt_color_new(slot, model) -> rt::kTagColor
       const auto slot = EntryAlloca(value->getType());
       b_.CreateStore(value, slot);
-      const auto obj =
-          CallRt("kura_rt_color_new", ptr_ty_, {slot, b_.getInt64(static_cast<uint64_t>(*GetColorModel(*from)))});
+      const auto obj = CallStub<ColorNewStub>({slot, b_.getInt64(static_cast<uint64_t>(*GetColorModel(*from)))});
       return Pack(b_.getInt64(rt::kTagColor), b_.CreatePtrToInt(obj, i64_));
     }
 
     if (rf == Rep::kTagged && rt == Rep::kColor) {
-      CallRt("kura_rt_expect_tag", void_ty_, {TagOfValue(value), b_.getInt64(rt::kTagColor)});
+      CallStub<ExpectTagStub>({TagOfValue(value), b_.getInt64(rt::kTagColor)});
       const auto ptr = b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_);
       const auto slot = EntryAlloca(Lower(to));
-      CallRt("kura_rt_color_unbox", void_ty_, {ptr, b_.getInt64(static_cast<uint64_t>(*GetColorModel(*to))), slot});
+      CallStub<ColorUnboxStub>({ptr, b_.getInt64(static_cast<uint64_t>(*GetColorModel(*to))), slot});
       return b_.CreateLoad(Lower(to), slot);
     }
 
@@ -346,7 +345,7 @@ class Generator {
       // geometry as a value of any type is a list of its floats, which is what it can be made from again
       const auto slot = EntryAlloca(value->getType());
       b_.CreateStore(value, slot);
-      const auto seq = CallRt("kura_rt_seq_from_vec", ptr_ty_, {slot, b_.getInt64(LanesOf(from))});
+      const auto seq = CallStub<SeqFromVecStub>({slot, b_.getInt64(LanesOf(from))});
       return Pack(b_.getInt64(rt::kTagSeq), b_.CreatePtrToInt(seq, i64_));
     }
 
@@ -364,8 +363,7 @@ class Generator {
     }
 
     if (rf == Rep::kTagged) {
-      // checked: the value is only known to be a `to` at runtime
-      CallRt("kura_rt_expect_tag", void_ty_, {TagOfValue(value), b_.getInt64(TagOf(to))});
+      CallStub<ExpectTagStub>({TagOfValue(value), b_.getInt64(TagOf(to))});
       return FromBits(BitsOfValue(value), to);
     }
 
@@ -379,11 +377,6 @@ class Generator {
   static inline auto IsCold(const std::string_view rhs) -> bool {
     return rhs == "kura_rt_destroy" || rhs == "kura_rt_panic" || rhs == "kura_rt_ffi_overflow" ||
            rhs == "kura_rt_ffi_error" || rhs == "kura_rt_test_fail";
-  }
-
-  static inline auto IsReadOnly(const std::string_view rhs) -> bool {
-    return rhs == "kura_rt_len" || rhs == "kura_rt_string_cmp" || rhs == "kura_rt_record_count" ||
-           rhs == "kura_rt_seq_get_ptr" || "kura_rt_seq_get_bits";
   }
 
   // ── runtime calls ────────────────────────────────────────────────────────
@@ -407,7 +400,8 @@ class Generator {
       fn->setDoesNotThrow();
       const std::string_view sv(name);
 
-      if (sv == "kura_rt_panic") {
+      if (sv == "kura_rt_panic" || sv == "kura_rt_panic_expected_tag" || sv == "kura_rt_panic_unop" ||
+          sv == "kura_rt_panic_seq_oob" || sv == "kura_rt_panic_arity" || sv == "kura_rt_panic_bad_prop_tag") {
         fn->setDoesNotReturn();
         fn->addFnAttr(llvm::Attribute::Cold);
       } else {
@@ -415,9 +409,7 @@ class Generator {
         if (sv == "kura_rt_destroy" || sv == "kura_rt_panic" || sv == "kura_rt_ffi_overflow" ||
             sv == "kura_rt_ffi_error" || sv == "kura_rt_test_fail" || sv == "kura_rt_test_fail_cmp") {
           fn->addFnAttr(llvm::Attribute::Cold);
-        } else if (sv == "kura_rt_len" || sv == "kura_rt_string_cmp" || sv == "kura_rt_record_count" ||
-                   sv == "kura_rt_seq_get_ptr" || sv == "kura_rt_seq_get_bits" || sv == "kura_rt_tuple_get_ptr" ||
-                   sv == "kura_rt_tuple_get_bits" || sv == "kura_rt_closure_new") {
+        } else if (sv == "kura_rt_closure_new") {
           fn->setOnlyReadsMemory();
         }
       }
@@ -476,6 +468,14 @@ class Generator {
     auto* load = b_.CreateLoad(ptr_ty_, it->second);
     load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(ctx_, {}));
     return load;
+  }
+
+  void EmitColdPanicCall(llvm::IRBuilder<>& builder, llvm::FunctionCallee fn, llvm::ArrayRef<llvm::Value*> args) {
+    auto* call = builder.CreateCall(fn, args);
+    call->setCallingConv(llvm::CallingConv::C);
+    call->addFnAttr(llvm::Attribute::NoReturn);
+    call->addFnAttr(llvm::Attribute::Cold);
+    builder.CreateUnreachable();
   }
 
   // A pointer to the object in `value`, which holds a record, seq or node
@@ -686,16 +686,16 @@ class Generator {
     llvm::Value* out_tuple = nullptr;
     if (instr->IsStackAllocated()) {
       out_tuple = StackBlock(heap::TupleObj::PayloadSize(sub_count));
-      CallRt("kura_rt_stack_tuple", void_ty_, {out_tuple, b_.getInt64(sub_count)});
+      CallStub<StackTupleStub>({out_tuple, b_.getInt64(sub_count)});
     } else {
-      out_tuple = CallRt("kura_rt_tuple_new", ptr_ty_, {b_.getInt64(sub_count)});
+      out_tuple = CallStub<TupleNewStub>({b_.getInt64(sub_count)});
     }
 
     llvm::Value* src_tuple = ObjectPtr(Val(instr->GetValue()), Type(instr->GetValue()));
     const uint64_t start = instr->GetPrefix();
     for (uint64_t i = 0; i < sub_count; i++) {
-      llvm::Value* item = CallRt("kura_rt_tuple_get", value_ty_, {src_tuple, b_.getInt64(start + i)});
-      CallRt("kura_rt_tuple_set", void_ty_, {out_tuple, b_.getInt64(i), item});
+      llvm::Value* item = CallStub<TupleGetStub>({src_tuple, b_.getInt64(start + i)});
+      CallStub<TupleSetStub>({out_tuple, b_.getInt64(i), TagOfValue(item), BitsOfValue(item)});
     }
 
     Define(instr, out_tuple, dst_ty);
@@ -1374,25 +1374,26 @@ class Generator {
             llvm::Value* gep = b_.CreateConstInBoundsGEP2_64(arr_ty, arr_slot, 0, i);
             b_.CreateStore(Val(parts[i]), gep);
           }
-          return Define(instr, CallRt("kura_rt_string_join", ptr_ty_, {arr_slot, b_.getInt64(parts.size())}),
-                        CompileType::String());
+          return Define(instr, CallStub<StringJoinStub>({arr_slot, b_.getInt64(parts.size())}), CompileType::String());
         }
 
-        return Define(instr, CallRt("kura_rt_string_concat", ptr_ty_, {a, b}), CompileType::String());
+        return Define(instr, CallStub<StringConcatStub>({a, b}), CompileType::String());
       }
 
       if (op == BinaryOp::kAdd)
-        return Define(instr, CallRt("kura_rt_string_concat", ptr_ty_, {a, b}), CompileType::String());
+        return Define(instr, CallStub<StringConcatStub>({a, b}), CompileType::String());
+
       if (is_compare) {
-        const auto cmp = CallRt("kura_rt_string_cmp", i64_, {a, b});
+        const auto cmp = CallStub<StringCmpStub>({a, b});
         return Define(instr, b_.CreateICmp(IntPredicate(op), cmp, b_.getInt64(0)), bool_ty);
       }
     }
 
     if (op == BinaryOp::kAdd && ta->IsSeq() && tb->IsSeq())
-      return Define(instr, CallRt("kura_rt_seq_concat", ptr_ty_, {a, b}), result);
+      return Define(instr, CallStub<SeqConcatStub>({a, b}), result);
+
     if (op == BinaryOp::kAdd && ta->IsRecord() && tb->IsRecord())
-      return Define(instr, CallRt("kura_rt_record_merge", ptr_ty_, {a, b}), result);
+      return Define(instr, CallStub<RecordMergeStub>({a, b}), result);
 
     auto scalar_to_f32 = [&](Value* v) -> llvm::Value* {
       llvm::Value* f64_val = As(v, CompileType::Float());
@@ -1470,10 +1471,10 @@ class Generator {
           v = b_.CreateMul(a, b);
           break;
         case BinaryOp::kDivide:
-          v = CallRt("kura_rt_sdiv", i64_, {a, b});
+          v = CallStub<SdivStub>({a, b});
           break;
         case BinaryOp::kModulus:
-          v = CallRt("kura_rt_srem", i64_, {a, b});
+          v = CallStub<SremStub>({a, b});
           break;
         default:
           if (is_compare)
@@ -1598,11 +1599,14 @@ class Generator {
         return Define(instr, CallRt("kura_rt_int_to_string", ptr_ty_, {value}), CompileType::String());
       if (type->IsFloat())
         return Define(instr, CallRt("kura_rt_float_to_string", ptr_ty_, {value}), CompileType::String());
+      return Define(instr,
+                    CallRt("kura_rt_unop", value_ty_,
+                           {b_.getInt64(static_cast<uint64_t>(op)), Convert(value, type, CompileType::Any())}),
+                    CompileType::Any());
     }
 
-    Define(instr,
-           CallRt("kura_rt_unop", value_ty_,
-                  {b_.getInt64(static_cast<uint64_t>(op)), Convert(value, type, CompileType::Any())}),
+    llvm::Value* tagged = Convert(value, type, CompileType::Any());
+    Define(instr, CallStub<UnopStub>({b_.getInt64(static_cast<uint64_t>(op)), TagOfValue(tagged), BitsOfValue(tagged)}),
            CompileType::Any());
   }
 
@@ -1816,7 +1820,7 @@ class Generator {
   LOWER_FN(SeqAppend) {
     const auto seq = ObjectPtr(Val(instr->GetSeq()), Type(instr->GetSeq()));
     const auto item = As(instr->GetItem(), CompileType::Any());
-    return Define(instr, CallRt("kura_rt_seq_append", ptr_ty_, {seq, item}), instr->GetCompileType());
+    return Define(instr, CallStub<SeqAppendStub>({seq, TagOfValue(item), BitsOfValue(item)}), instr->GetCompileType());
   }
 
   LOWER_FN(UpdateRecord) {
@@ -2174,7 +2178,7 @@ class Generator {
     const auto closure_ty = Type(target);
     const auto closure =
         RepOf(closure_ty) == Rep::kPtr ? Val(target) : As(target, CompileType::Function({}, CompileType::Any()));
-    const auto fn = CallRt("kura_rt_closure_fn", ptr_ty_, {closure, b_.getInt64(args.size())});
+    const auto fn = CallStub<ClosureFnStub>({closure, b_.getInt64(args.size())});
     std::vector<llvm::Type*> types{ptr_ty_};
     std::vector<llvm::Value*> values{closure};
     for (const auto arg : args) {
@@ -2239,14 +2243,32 @@ class Generator {
     Fail("internal error: can't generate a constant of " + value->ToString());
   }
 
+  LOWER_FN(NewList) {
+    llvm::Value* seq = nullptr;
+    if (instr->IsStackAllocated()) {
+      seq = StackBlock(heap::SeqObj::PayloadSize(instr->GetInputs().size()));
+      CallStub<StackSeqStub>({seq, b_.getInt64(instr->GetInputs().size())});
+    } else {
+      seq = CallStub<SeqNewStub>({b_.getInt64(instr->GetInputs().size())});
+    }
+
+    uint64_t index = 0;
+    for (const auto input : instr->GetInputs()) {
+      llvm::Value* packed = As(input, CompileType::Any());
+      CallStub<StoreIndexStub>({seq, b_.getInt64(index++), TagOfValue(packed), BitsOfValue(packed)});
+    }
+
+    return Define(instr, seq, instr->GetCompileType());
+  }
+
   LOWER_FN(NewTuple) {
     const uint64_t total_count = instr->GetCompileType()->GetMembers().size();
     llvm::Value* tuple = nullptr;
     if (instr->IsStackAllocated()) {
       tuple = StackBlock(heap::TupleObj::PayloadSize(total_count));
-      CallRt("kura_rt_stack_tuple", void_ty_, {tuple, b_.getInt64(total_count)});
+      CallStub<StackTupleStub>({tuple, b_.getInt64(total_count)});
     } else {
-      tuple = CallRt("kura_rt_tuple_new", ptr_ty_, {b_.getInt64(total_count)});
+      tuple = CallStub<TupleNewStub>({b_.getInt64(total_count)});
     }
 
     uint64_t out_index = 0;
@@ -2257,15 +2279,312 @@ class Generator {
         llvm::Value* src_tuple = ObjectPtr(Val(input), spread_ty);
         const auto& inner_elems = spread_ty->GetMembers();
         for (size_t j = 0; j < inner_elems.size(); j++) {
-          llvm::Value* item = CallRt("kura_rt_tuple_get", value_ty_, {src_tuple, b_.getInt64(j)});
-          CallRt("kura_rt_tuple_set", void_ty_, {tuple, b_.getInt64(out_index++), item});
+          llvm::Value* item = CallStub<TupleGetStub>({src_tuple, b_.getInt64(j)});
+          CallStub<TupleSetStub>({tuple, b_.getInt64(out_index++), TagOfValue(item), BitsOfValue(item)});
         }
       } else {
-        CallRt("kura_rt_tuple_set", void_ty_, {tuple, b_.getInt64(out_index++), As(input, CompileType::Any())});
+        llvm::Value* packed = As(input, CompileType::Any());
+        CallStub<TupleSetStub>({tuple, b_.getInt64(out_index++), TagOfValue(packed), BitsOfValue(packed)});
       }
     }
 
     return Define(instr, tuple, instr->GetCompileType());
+  }
+
+  LOWER_FN(Phi) {
+    const auto node = b_.CreatePHI(Lower(instr->GetCompileType()), instr->GetNumberOfIncoming());
+    fn_->values[instr] = node;
+    fn_->phis.push_back({instr, node});
+    return;
+  }
+
+  LOWER_FN(LoadFunction) {
+    const auto graph = graphs_->GetGraphFor(instr->GetFunction());
+    const auto thunk = graph ? thunks_[graph] : nullptr;
+    // a closure's thunk is given the closure where an entry point's is given the view
+    if (graph && HasThis(graph))
+      return Fail("`" + graph->GetName() + "` is run by the host, in its view: it can't be used as a value");
+
+    if (!thunk)
+      return Fail("internal error: no code for function `" + std::string(instr->GetFunction()->GetName()->GetData()) +
+                  "`");
+
+    const auto closure =
+        CallStub<ClosureNewStub>({thunk, b_.getInt64(graph->GetParameterTypes().size()), b_.getInt64(0)});
+    return Define(instr, closure, instr->GetCompileType());
+  }
+
+  LOWER_FN(NewClosure) {
+    const auto graph = instr->GetTarget();
+    const auto thunk = thunks_[graph];
+    if (!thunk)
+      return Fail("internal error: no code for " + graph->GetName());
+
+    const auto arity = graph->GetNumberOfParameters() - graph->GetCaptures().size();
+    llvm::Value* closure = nullptr;
+    if (instr->IsStackAllocated()) {
+      closure = StackBlock(heap::ClosureObj::PayloadSize(instr->GetCaptures().size()));
+      CallStub<StackClosureStub>({closure, thunk, b_.getInt64(arity), b_.getInt64(instr->GetCaptures().size())});
+    } else {
+      closure = CallStub<ClosureNewStub>({thunk, b_.getInt64(arity), b_.getInt64(instr->GetCaptures().size())});
+    }
+
+    uint64_t index = 0;
+    for (const auto capture : instr->GetCaptures()) {
+      llvm::Value* cap = As(capture, CompileType::Any());
+      CallStub<ClosureCaptureStub>({closure, b_.getInt64(index++), TagOfValue(cap), BitsOfValue(cap)});
+    }
+
+    return Define(instr, closure, instr->GetCompileType());
+  }
+
+  LOWER_FN(LoadLocal) {
+    const auto global = GlobalFor(instr->GetLocal());
+    return Define(
+        instr, b_.CreateLoad(global->getValueType(), global),
+        graphs_->GetGlobalType(instr->GetLocal()) ? graphs_->GetGlobalType(instr->GetLocal()) : CompileType::Any());
+  }
+
+  LOWER_FN(StoreLocal) {
+    const auto global = GlobalFor(instr->GetLocal());
+    auto type = graphs_->GetGlobalType(instr->GetLocal());
+    if (!type)
+      type = CompileType::Any();
+    b_.CreateStore(As(instr->GetValue(), type), global);
+  }
+
+  LOWER_FN(StoreIndex) {
+    const auto object = ObjectPtr(Val(instr->GetInstance()), Type(instr->GetInstance()));
+    CallRt("kura_rt_store_index", void_ty_,
+           {object, As(instr->GetIndex(), CompileType::Int()), As(instr->GetValue(), CompileType::Any())});
+  }
+
+  template <typename S>
+  inline auto CallStub(const std::vector<llvm::Value*>& args) -> llvm::Value* {
+    return b_.CreateCall(Stub::Get<S>(*module_), args);
+  }
+
+  LOWER_FN(LoadIndex) {
+    const auto inst_ty = Type(instr->GetInstance());
+    const auto object = ObjectPtr(Val(instr->GetInstance()), inst_ty);
+    const auto index = As(instr->GetIndex(), CompileType::Int());
+    CompileType* elem_ty = instr->GetCompileType();
+
+    if (inst_ty->IsTuple() && elem_ty) {
+      llvm::Value* tuple_idx = index;
+      if (const auto c_instr =
+              instr->GetIndex()->GetDefinition() ? instr->GetIndex()->GetDefinition()->AsConstant() : nullptr) {
+        if (const auto c_int = c_instr->AsConstantInt(); c_int && c_int->GetValue() < 0) {
+          const int64_t resolved = static_cast<int64_t>(inst_ty->GetMembers().size()) + c_int->GetValue();
+          tuple_idx = b_.getInt64(static_cast<uint64_t>(resolved));
+        }
+      }
+
+      const Rep elem_rep = RepOf(elem_ty);
+      llvm::Value* item = CallStub<TupleGetStub>({object, tuple_idx});
+      if (elem_rep == Rep::kPtr)
+        return Define(instr, b_.CreateIntToPtr(BitsOfValue(item), ptr_ty_), elem_ty);
+      if (elem_rep == Rep::kInt || elem_rep == Rep::kFloat || elem_rep == Rep::kBool)
+        return Define(instr, FromBits(BitsOfValue(item), elem_ty), elem_ty);
+      if (elem_rep == Rep::kNone)
+        return Define(instr, b_.getInt8(0), elem_ty);
+      return Define(instr, item, elem_ty);
+    }
+
+    llvm::Value* item = CallStub<SeqGetStub>({object, index});
+    if (inst_ty->IsSeq() && elem_ty && RepOf(elem_ty) != Rep::kTagged && RepOf(elem_ty) != Rep::kNone) {
+      if (RepOf(elem_ty) == Rep::kPtr)
+        return Define(instr, b_.CreateIntToPtr(BitsOfValue(item), ptr_ty_), elem_ty);
+
+      if (RepOf(elem_ty) == Rep::kInt || RepOf(elem_ty) == Rep::kFloat || RepOf(elem_ty) == Rep::kBool)
+        return Define(instr, FromBits(BitsOfValue(item), elem_ty), elem_ty);
+    }
+
+    return Define(instr, item, CompileType::Any());
+  }
+
+  LOWER_FN(Parameter) {
+    if (fn_->is_coro) {
+      llvm::Value* arg_ptr =
+          b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 2 + static_cast<uint32_t>(instr->GetIndex()));
+      return Define(instr, b_.CreateLoad(Lower(instr->GetCompileType()), arg_ptr), instr->GetCompileType());
+    }
+
+    return Define(instr, fn_->native->getArg(instr->GetIndex()), instr->GetCompileType());
+  }
+
+  LOWER_FN(NewVariant) {
+    if (instr->GetVariantName() == "Some")
+      return Define(instr, Val(instr->GetPayload()), Type(instr->GetPayload()));
+
+    variants_.insert(instr->GetVariantName());
+    llvm::Value* box = llvm::ConstantPointerNull::get(ptr_ty_);
+    if (instr->HasPayload()) {
+      if (const auto c = instr->GetPayload()->GetDefinition()->AsConstant()) {
+        Object* obj = c->GetValue();
+        uint64_t p_tag = rt::kTagNone;
+        uint64_t p_bits = 0;
+        std::string p_str{};
+        bool is_str = false;
+        bool hoistable = true;
+
+        switch (obj->GetType()) {
+          case kIntType:
+            p_tag = rt::kTagInt;
+            p_bits = static_cast<uint64_t>(static_cast<Int*>(obj)->GetValue());
+            break;
+          case kFloatType:
+            p_tag = rt::kTagFloat;
+            p_bits = std::bit_cast<uint64_t>(static_cast<Float*>(obj)->GetValue());
+            break;
+          case kPxType:
+            p_tag = rt::kTagPx;
+            p_bits = std::bit_cast<uint64_t>(static_cast<Px*>(obj)->GetValue());
+            break;
+          case kPctType:
+            p_tag = rt::kTagPct;
+            p_bits = std::bit_cast<uint64_t>(static_cast<Pct*>(obj)->GetValue());
+            break;
+          case kFrType:
+            p_tag = rt::kTagFr;
+            p_bits = std::bit_cast<uint64_t>(static_cast<Fr*>(obj)->GetValue());
+            break;
+          case kBoolType:
+            p_tag = rt::kTagBool;
+            p_bits = static_cast<Bool*>(obj)->GetValue() ? 1 : 0;
+            break;
+          case kNoneType:
+            p_tag = rt::kTagNone;
+            p_bits = 0;
+            break;
+          case kStringType:
+            p_tag = rt::kTagString;
+            p_str = static_cast<String*>(obj)->GetValue();
+            is_str = true;
+            break;
+          default:
+            hoistable = false;
+            break;
+        }
+
+        if (hoistable) {
+          const std::string key =
+              is_str ? ("S:" + p_str) : ("B:" + std::to_string(p_tag) + ":" + std::to_string(p_bits));
+          auto it = const_box_index_.find(key);
+          if (it == const_box_index_.end()) {
+            auto* global = new llvm::GlobalVariable(*module_, ptr_ty_, false, llvm::GlobalValue::InternalLinkage,
+                                                    llvm::ConstantPointerNull::get(ptr_ty_),
+                                                    "kura.box." + std::to_string(const_boxes_.size()));
+            const_boxes_.push_back(ConstBoxInit{p_tag, p_bits, std::move(p_str), is_str, global});
+            it = const_box_index_.emplace(key, global).first;
+          }
+          auto* load = b_.CreateLoad(ptr_ty_, it->second);
+          load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(ctx_, {}));
+          box = load;
+          return Define(instr, Pack(b_.getInt64(rt::VariantTag(instr->GetVariantName())), b_.CreatePtrToInt(box, i64_)),
+                        CompileType::Any());
+        }
+      }
+
+      if (instr->IsStackAllocated()) {
+        box = StackBlock(heap::BoxObj::PayloadSize());
+        llvm::Value* payload = As(instr->GetPayload(), CompileType::Any());
+        CallStub<StackBoxStub>({box, TagOfValue(payload), BitsOfValue(payload)});
+      } else {
+        const auto payload = As(instr->GetPayload(), CompileType::Any());
+        box = CallStub<BoxNewStub>({TagOfValue(payload), BitsOfValue(payload)});
+      }
+    }
+
+    return Define(instr, Pack(b_.getInt64(rt::VariantTag(instr->GetVariantName())), b_.CreatePtrToInt(box, i64_)),
+                  CompileType::Any());
+  }
+
+  LOWER_FN(NewRecord) {
+    if (instr->IsStackAllocated()) {
+      const auto record = StackBlock(heap::RecordObj::PayloadSize(static_cast<uint32_t>(instr->GetProperties())));
+      CallStub<StackRecordStub>({record, b_.getInt64(instr->GetProperties())});
+      return Define(instr, record, instr->GetCompileType());
+    }
+
+    // its room: the entries it is given, and as many fields as each record that is spread into it has
+    llvm::Value* capacity = b_.getInt64(instr->GetProperties());
+    for (const auto spread : instr->GetInputs()) {
+      const auto count = CallStub<RecordCountStub>({ObjectPtr(Val(spread), Type(spread))});
+      capacity = b_.CreateAdd(capacity, count);
+    }
+
+    return Define(instr, CallStub<RecordNewStub>({capacity}), instr->GetCompileType());
+  }
+
+  LOWER_FN(LoadVariantPayload) {
+    const auto type = Type(instr->GetValue());
+    const auto value = Val(instr->GetValue());
+    if (instr->GetVariantName() == "Some")
+      return Define(instr, value, type);  // `Some(x)` is x
+                                          //
+    if (RepOf(type) != Rep::kTagged)
+      return Define(instr, b_.getInt8(0), CompileType::None());
+
+    const auto box = b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_);
+    return Define(instr, CallStub<UnboxStub>({box}), CompileType::Any());
+  }
+
+  LOWER_FN(LoadLength) {
+    const auto object = ObjectPtr(Val(instr->GetInstance()), Type(instr->GetInstance()));
+    return Define(instr, CallStub<LenStub>({object}), CompileType::Int());
+  }
+
+  LOWER_FN(StoreProperty) {
+    const auto object = ObjectPtr(Val(instr->GetInstance()), Type(instr->GetInstance()));
+    const auto name = std::string(instr->GetProperty()->GetPropertyName()->GetData());
+    CallRt("kura_rt_record_set", void_ty_,
+           {object, b_.getInt64(rt::HashName(name)), NameConstant(name), As(instr->GetValue(), CompileType::Any())});
+  }
+
+  LOWER_FN(Spread) {
+    CallRt("kura_rt_record_spread", void_ty_,
+           {ObjectPtr(Val(instr->GetInstance()), Type(instr->GetInstance())),
+            ObjectPtr(Val(instr->GetValue()), Type(instr->GetValue()))});
+  }
+
+  LOWER_FN(NewNode) {
+    std::string kind = "node";
+    switch (instr->GetKind()) {
+#define DEFINE_CASE(Name, Tag)      \
+  case NewNodeInstr::Kind::k##Name: \
+    kind = ToLower(#Name);          \
+    break;
+      FOR_EACH_ELEMENT_NODE(DEFINE_CASE)
+#undef DEFINE_CASE
+      default:
+        break;
+    }
+    return Define(instr, CallStub<NodeNewStub>({NameConstant(kind)}), instr->GetCompileType());
+  }
+
+  LOWER_FN(LoadProperty) {
+    return EmitLoadProperty(instr, instr->GetInstance(), instr->GetProperty(), false);
+  }
+
+  LOWER_FN(LoadPropertySafely) {
+    return EmitLoadProperty(instr, instr->GetInstance(), instr->GetProperty(), true);
+  }
+
+  LOWER_FN(TestVariant) {
+    const auto type = Type(instr->GetValue());
+    const auto value = Val(instr->GetValue());
+    if (RepOf(type) != Rep::kTagged) {
+      // a value of a concrete type is `Some` unless it is None
+      return Define(instr, b_.getInt1(instr->GetVariantName() == "Some" && !type->IsNone()), CompileType::Bool());
+    }
+
+    if (instr->GetVariantName() == "Some")
+      return Define(instr, b_.CreateICmpNE(TagOfValue(value), b_.getInt64(rt::kTagNone)), CompileType::Bool());
+
+    variants_.insert(instr->GetVariantName());
+    return Define(instr, b_.CreateICmpEQ(TagOfValue(value), b_.getInt64(rt::VariantTag(instr->GetVariantName()))),
+                  CompileType::Bool());
   }
 
   void EmitInstruction(Instruction* instr) {
@@ -2273,16 +2592,7 @@ class Generator {
   if (const auto i = instr->As##Name()) \
     return Emit##Name(i);
 
-    if (const auto p = instr->AsParameter()) {
-      if (fn_->is_coro) {
-        llvm::Value* arg_ptr =
-            b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 2 + static_cast<uint32_t>(p->GetIndex()));
-        return Define(p, b_.CreateLoad(Lower(p->GetCompileType()), arg_ptr), p->GetCompileType());
-      }
-
-      return Define(p, fn_->native->getArg(p->GetIndex()), p->GetCompileType());
-    }
-
+    CHECK(Parameter);
     CHECK(Perform);
     CHECK(PushHandler);
     CHECK(StoreFrame);
@@ -2335,290 +2645,25 @@ class Generator {
     CHECK(BenchmarkTimer);
     CHECK(BenchmarkStart);
     CHECK(BenchmarkStop);
-
+    CHECK(NewList);
+    CHECK(Phi);
+    CHECK(LoadFunction);
+    CHECK(NewClosure);
+    CHECK(LoadLocal);
+    CHECK(StoreLocal);
+    CHECK(StoreIndex);
+    CHECK(LoadIndex);
+    CHECK(NewVariant);
+    CHECK(NewRecord);
+    CHECK(LoadVariantPayload);
+    CHECK(LoadLength);
+    CHECK(StoreProperty);
+    CHECK(Spread);
+    CHECK(NewNode);
+    CHECK(TestVariant);
+    CHECK(LoadProperty);
+    CHECK(LoadPropertySafely);
 #undef CHECK
-
-    if (const auto phi = instr->AsPhi()) {
-      const auto node = b_.CreatePHI(Lower(phi->GetCompileType()), phi->GetNumberOfIncoming());
-      fn_->values[phi] = node;
-      fn_->phis.push_back({phi, node});
-      return;
-    }
-
-    if (const auto l = instr->AsLoadFunction()) {
-      const auto graph = graphs_->GetGraphFor(l->GetFunction());
-      const auto thunk = graph ? thunks_[graph] : nullptr;
-      // a closure's thunk is given the closure where an entry point's is given the view
-      if (graph && HasThis(graph))
-        return Fail("`" + graph->GetName() + "` is run by the host, in its view: it can't be used as a value");
-      if (!thunk)
-        return Fail("internal error: no code for function `" + std::string(l->GetFunction()->GetName()->GetData()) +
-                    "`");
-      const auto closure = CallRt("kura_rt_closure_new", ptr_ty_,
-                                  {thunk, b_.getInt64(graph->GetParameterTypes().size()), b_.getInt64(0)});
-      return Define(l, closure, l->GetCompileType());
-    }
-
-    if (const auto n = instr->AsNewClosure()) {
-      const auto graph = n->GetTarget();
-      const auto thunk = thunks_[graph];
-      if (!thunk)
-        return Fail("internal error: no code for " + graph->GetName());
-      const auto arity = graph->GetNumberOfParameters() - graph->GetCaptures().size();
-      llvm::Value* closure = nullptr;
-      if (n->IsStackAllocated()) {
-        closure = StackBlock(heap::ClosureObj::PayloadSize(n->GetCaptures().size()));
-        CallRt("kura_rt_stack_closure", void_ty_,
-               {closure, thunk, b_.getInt64(arity), b_.getInt64(n->GetCaptures().size())});
-      } else {
-        closure =
-            CallRt("kura_rt_closure_new", ptr_ty_, {thunk, b_.getInt64(arity), b_.getInt64(n->GetCaptures().size())});
-      }
-      uint64_t index = 0;
-      for (const auto capture : n->GetCaptures())
-        CallRt("kura_rt_closure_capture", void_ty_, {closure, b_.getInt64(index++), As(capture, CompileType::Any())});
-      return Define(n, closure, n->GetCompileType());
-    }
-
-    if (const auto l = instr->AsLoadLocal()) {
-      const auto global = GlobalFor(l->GetLocal());
-      return Define(l, b_.CreateLoad(global->getValueType(), global),
-                    graphs_->GetGlobalType(l->GetLocal()) ? graphs_->GetGlobalType(l->GetLocal()) : CompileType::Any());
-    }
-    if (const auto s = instr->AsStoreLocal()) {
-      const auto global = GlobalFor(s->GetLocal());
-      auto type = graphs_->GetGlobalType(s->GetLocal());
-      if (!type)
-        type = CompileType::Any();
-      b_.CreateStore(As(s->GetValue(), type), global);
-      return;
-    }
-
-    if (const auto l = instr->AsNewList()) {
-      llvm::Value* seq = nullptr;
-      if (l->IsStackAllocated()) {
-        seq = StackBlock(heap::SeqObj::PayloadSize(l->GetInputs().size()));
-        CallRt("kura_rt_stack_seq", void_ty_, {seq, b_.getInt64(l->GetInputs().size())});
-      } else {
-        seq = CallRt("kura_rt_seq_new", ptr_ty_, {b_.getInt64(l->GetInputs().size())});
-      }
-      uint64_t index = 0;
-      for (const auto input : l->GetInputs())
-        CallRt("kura_rt_store_index", void_ty_, {seq, b_.getInt64(index++), As(input, CompileType::Any())});
-      return Define(l, seq, l->GetCompileType());
-    }
-
-    if (const auto s = instr->AsStoreIndex()) {
-      const auto object = ObjectPtr(Val(s->GetInstance()), Type(s->GetInstance()));
-      CallRt("kura_rt_store_index", void_ty_,
-             {object, As(s->GetIndex(), CompileType::Int()), As(s->GetValue(), CompileType::Any())});
-      return;
-    }
-
-    if (const auto l = instr->AsLoadIndex()) {
-      const auto inst_ty = Type(l->GetInstance());
-      const auto object = ObjectPtr(Val(l->GetInstance()), inst_ty);
-      const auto index = As(l->GetIndex(), CompileType::Int());
-      CompileType* elem_ty = l->GetCompileType();
-
-      if (inst_ty->IsTuple() && elem_ty) {
-        llvm::Value* tuple_idx = index;
-        if (const auto c_instr =
-                l->GetIndex()->GetDefinition() ? l->GetIndex()->GetDefinition()->AsConstant() : nullptr) {
-          if (const auto c_int = c_instr->AsConstantInt(); c_int && c_int->GetValue() < 0) {
-            const int64_t resolved = static_cast<int64_t>(inst_ty->GetMembers().size()) + c_int->GetValue();
-            tuple_idx = b_.getInt64(static_cast<uint64_t>(resolved));
-          }
-        }
-
-        const Rep elem_rep = RepOf(elem_ty);
-        if (elem_rep == Rep::kPtr)
-          return Define(l, CallRt("kura_rt_tuple_get_ptr", ptr_ty_, {object, tuple_idx}), elem_ty);
-        if (elem_rep == Rep::kInt || elem_rep == Rep::kFloat || elem_rep == Rep::kBool)
-          return Define(l, FromBits(CallRt("kura_rt_tuple_get_bits", i64_, {object, tuple_idx}), elem_ty), elem_ty);
-        if (elem_rep == Rep::kNone)
-          return Define(l, b_.getInt8(0), elem_ty);
-        return Define(l, CallRt("kura_rt_tuple_get", value_ty_, {object, tuple_idx}), elem_ty);
-      }
-
-      if (inst_ty->IsSeq() && elem_ty && RepOf(elem_ty) != Rep::kTagged && RepOf(elem_ty) != Rep::kNone) {
-        if (RepOf(elem_ty) == Rep::kPtr)
-          return Define(l, CallRt("kura_rt_seq_get_ptr", ptr_ty_, {object, index}), elem_ty);
-        if (RepOf(elem_ty) == Rep::kInt || RepOf(elem_ty) == Rep::kFloat || RepOf(elem_ty) == Rep::kBool)
-          return Define(l, FromBits(CallRt("kura_rt_seq_get_bits", i64_, {object, index}), elem_ty), elem_ty);
-      }
-
-      return Define(l, CallRt("kura_rt_seq_get", value_ty_, {object, index}), CompileType::Any());
-    }
-
-    if (const auto l = instr->AsLoadLength()) {
-      const auto object = ObjectPtr(Val(l->GetInstance()), Type(l->GetInstance()));
-      return Define(l, CallRt("kura_rt_len", i64_, {object}), CompileType::Int());
-    }
-
-    if (const auto r = instr->AsNewRecord()) {
-      if (r->IsStackAllocated()) {
-        const auto record = StackBlock(heap::RecordObj::PayloadSize(static_cast<uint32_t>(r->GetProperties())));
-        CallRt("kura_rt_stack_record", void_ty_, {record, b_.getInt64(r->GetProperties())});
-        return Define(r, record, r->GetCompileType());
-      }
-      // its room: the entries it is given, and as many fields as each record that is spread into it has
-      llvm::Value* capacity = b_.getInt64(r->GetProperties());
-      for (const auto spread : r->GetInputs()) {
-        const auto count = CallRt("kura_rt_record_count", i64_, {ObjectPtr(Val(spread), Type(spread))});
-        capacity = b_.CreateAdd(capacity, count);
-      }
-      return Define(r, CallRt("kura_rt_record_new", ptr_ty_, {capacity}), r->GetCompileType());
-    }
-
-    if (const auto s = instr->AsStoreProperty()) {
-      const auto object = ObjectPtr(Val(s->GetInstance()), Type(s->GetInstance()));
-      const auto name = std::string(s->GetProperty()->GetPropertyName()->GetData());
-      CallRt("kura_rt_record_set", void_ty_,
-             {object, b_.getInt64(rt::HashName(name)), NameConstant(name), As(s->GetValue(), CompileType::Any())});
-      return;
-    }
-
-    if (const auto s = instr->AsSpread()) {
-      CallRt("kura_rt_record_spread", void_ty_,
-             {ObjectPtr(Val(s->GetInstance()), Type(s->GetInstance())),
-              ObjectPtr(Val(s->GetValue()), Type(s->GetValue()))});
-      return;
-    }
-
-    if (const auto n = instr->AsNewNode()) {
-      std::string kind = "node";
-      switch (n->GetKind()) {
-#define DEFINE_CASE(Name, Tag)      \
-  case NewNodeInstr::Kind::k##Name: \
-    kind = ToLower(#Name);          \
-    break;
-        FOR_EACH_ELEMENT_NODE(DEFINE_CASE)
-#undef DEFINE_CASE
-        default:
-          break;
-      }
-      return Define(n, CallRt("kura_rt_node_new", ptr_ty_, {NameConstant(kind)}), n->GetCompileType());
-    }
-
-    if (const auto l = instr->AsLoadProperty())
-      return EmitLoadProperty(l, l->GetInstance(), l->GetProperty(), false);
-
-    if (const auto l = instr->AsLoadPropertySafely())
-      return EmitLoadProperty(l, l->GetInstance(), l->GetProperty(), true);
-
-    if (const auto v = instr->AsNewVariant()) {
-      if (v->GetVariantName() == "Some")
-        return Define(v, Val(v->GetPayload()), Type(v->GetPayload()));
-      variants_.insert(v->GetVariantName());
-      llvm::Value* box = llvm::ConstantPointerNull::get(ptr_ty_);
-      if (v->HasPayload()) {
-        if (const auto c = v->GetPayload()->GetDefinition()->AsConstant()) {
-          Object* obj = c->GetValue();
-          uint64_t p_tag = rt::kTagNone;
-          uint64_t p_bits = 0;
-          std::string p_str{};
-          bool is_str = false;
-          bool hoistable = true;
-
-          switch (obj->GetType()) {
-            case kIntType:
-              p_tag = rt::kTagInt;
-              p_bits = static_cast<uint64_t>(static_cast<Int*>(obj)->GetValue());
-              break;
-            case kFloatType:
-              p_tag = rt::kTagFloat;
-              p_bits = std::bit_cast<uint64_t>(static_cast<Float*>(obj)->GetValue());
-              break;
-            case kPxType:
-              p_tag = rt::kTagPx;
-              p_bits = std::bit_cast<uint64_t>(static_cast<Px*>(obj)->GetValue());
-              break;
-            case kPctType:
-              p_tag = rt::kTagPct;
-              p_bits = std::bit_cast<uint64_t>(static_cast<Pct*>(obj)->GetValue());
-              break;
-            case kFrType:
-              p_tag = rt::kTagFr;
-              p_bits = std::bit_cast<uint64_t>(static_cast<Fr*>(obj)->GetValue());
-              break;
-            case kBoolType:
-              p_tag = rt::kTagBool;
-              p_bits = static_cast<Bool*>(obj)->GetValue() ? 1 : 0;
-              break;
-            case kNoneType:
-              p_tag = rt::kTagNone;
-              p_bits = 0;
-              break;
-            case kStringType:
-              p_tag = rt::kTagString;
-              p_str = static_cast<String*>(obj)->GetValue();
-              is_str = true;
-              break;
-            default:
-              hoistable = false;
-              break;
-          }
-
-          if (hoistable) {
-            const std::string key =
-                is_str ? ("S:" + p_str) : ("B:" + std::to_string(p_tag) + ":" + std::to_string(p_bits));
-            auto it = const_box_index_.find(key);
-            if (it == const_box_index_.end()) {
-              auto* global = new llvm::GlobalVariable(*module_, ptr_ty_, false, llvm::GlobalValue::InternalLinkage,
-                                                      llvm::ConstantPointerNull::get(ptr_ty_),
-                                                      "kura.box." + std::to_string(const_boxes_.size()));
-              const_boxes_.push_back(ConstBoxInit{p_tag, p_bits, std::move(p_str), is_str, global});
-              it = const_box_index_.emplace(key, global).first;
-            }
-            auto* load = b_.CreateLoad(ptr_ty_, it->second);
-            load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(ctx_, {}));
-            box = load;
-            return Define(v, Pack(b_.getInt64(rt::VariantTag(v->GetVariantName())), b_.CreatePtrToInt(box, i64_)),
-                          CompileType::Any());
-          }
-        }
-
-        if (v->IsStackAllocated()) {
-          box = StackBlock(heap::BoxObj::PayloadSize());
-          CallRt("kura_rt_stack_box", void_ty_, {box, As(v->GetPayload(), CompileType::Any())});
-        } else {
-          box = CallRt("kura_rt_box", ptr_ty_, {As(v->GetPayload(), CompileType::Any())});
-        }
-      }
-
-      return Define(v, Pack(b_.getInt64(rt::VariantTag(v->GetVariantName())), b_.CreatePtrToInt(box, i64_)),
-                    CompileType::Any());
-    }
-
-    if (const auto t = instr->AsTestVariant()) {
-      const auto type = Type(t->GetValue());
-      const auto value = Val(t->GetValue());
-      if (RepOf(type) != Rep::kTagged) {
-        // a value of a concrete type is `Some` unless it is None
-        return Define(t, b_.getInt1(t->GetVariantName() == "Some" && !type->IsNone()), CompileType::Bool());
-      }
-
-      if (t->GetVariantName() == "Some")
-        return Define(t, b_.CreateICmpNE(TagOfValue(value), b_.getInt64(rt::kTagNone)), CompileType::Bool());
-
-      variants_.insert(t->GetVariantName());
-      return Define(t, b_.CreateICmpEQ(TagOfValue(value), b_.getInt64(rt::VariantTag(t->GetVariantName()))),
-                    CompileType::Bool());
-    }
-
-    if (const auto p = instr->AsLoadVariantPayload()) {
-      const auto type = Type(p->GetValue());
-      const auto value = Val(p->GetValue());
-      if (p->GetVariantName() == "Some")
-        return Define(p, value, type);  // `Some(x)` is x
-                                        //
-      if (RepOf(type) != Rep::kTagged)
-        return Define(p, b_.getInt8(0), CompileType::None());
-
-      const auto box = b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_);
-      return Define(p, CallRt("kura_rt_unbox", value_ty_, {box}), CompileType::Any());
-    }
 
     if (instr->IsDefer() || instr->IsGraphEntry() || instr->IsTargetEntry() || instr->IsJoinEntry() || instr->IsLabel())
       return;
@@ -2626,9 +2671,10 @@ class Generator {
     Fail("internal error: can't generate " + instr->ToString());
   }
 
-  static auto ToLower(std::string text) -> std::string {
+  static inline auto ToLower(std::string text) -> std::string {
     for (auto& c : text)
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
     return text;
   }
 
@@ -2679,10 +2725,12 @@ class Generator {
 
     // Fallback for tagged / Node properties
     if (RepOf(type) == Rep::kTagged) {
-      return Define(def, CallRt(safe ? "kura_rt_get_safe" : "kura_rt_get_dyn", value_ty_, {value, b_.getInt64(hash)}),
-                    CompileType::Any());
+      llvm::Value* item = safe ? CallStub<GetSafeStub>({TagOfValue(value), BitsOfValue(value), b_.getInt64(hash)})
+                               : CallStub<GetDynStub>({TagOfValue(value), BitsOfValue(value), b_.getInt64(hash)});
+      return Define(def, item, CompileType::Any());
     }
-    Define(def, CallRt("kura_rt_record_get", value_ty_, {value, b_.getInt64(hash)}), CompileType::Any());
+
+    Define(def, CallStub<RecordGetStub>({value, b_.getInt64(hash)}), CompileType::Any());
   }
 
   // ── blocks and functions ─────────────────────────────────────────────────
@@ -2938,7 +2986,7 @@ class Generator {
   // Copies a record's fields into C memory, laid out as the struct is.
   void StoreCRecord(llvm::Value* record, const CRecord& rec, llvm::Value* dst, const std::string& what) {
     for (const auto& field : rec.fields) {
-      const auto tagged = CallRt("kura_rt_record_get", value_ty_, {record, b_.getInt64(rt::HashName(field.name))});
+      const auto tagged = CallStub<RecordGetStub>({record, b_.getInt64(rt::HashName(field.name))});
       const auto kura = field.type.ToKuraType();
       const auto value = Convert(tagged, CompileType::Any(), kura);
       const auto where = FieldPtr(dst, field.offset);
@@ -2952,7 +3000,7 @@ class Generator {
 
   // Builds a record from the fields of a struct in C memory.
   auto LoadCRecord(const CRecord& rec, llvm::Value* src, const std::string& what) -> llvm::Value* {
-    const auto record = CallRt("kura_rt_record_new", ptr_ty_, {b_.getInt64(rec.fields.size())});
+    const auto record = CallStub<RecordNewStub>({b_.getInt64(rec.fields.size())});
     for (const auto& field : rec.fields) {
       const auto where = FieldPtr(src, field.offset);
       const auto kura = field.type.ToKuraType();
@@ -3154,7 +3202,7 @@ class Generator {
       return result;
 
     // the result, and every parameter that is an out
-    const auto record = CallRt("kura_rt_record_new", ptr_ty_, {b_.getInt64(c.params.size() + 1)});
+    const auto record = CallStub<RecordNewStub>({b_.getInt64(c.params.size() + 1)});
     const auto set = [&](const std::string& field, llvm::Value* value, CompileType* type) {
       CallRt("kura_rt_record_set", void_ty_,
              {record, b_.getInt64(rt::HashName(field)), NameConstant(field), Convert(value, type, CompileType::Any())});
@@ -3543,19 +3591,23 @@ class Generator {
       const auto bits = thunk->getArg(2 + 2 * idx);
       args.push_back(Convert(Pack(tag, bits), CompileType::Any(), types[idx]));
     }
+
     for (size_t idx = 0; idx < graph->GetCaptures().size(); idx++) {
-      const auto captured = CallRt("kura_rt_closure_get_capture", value_ty_, {thunk->getArg(0), b_.getInt64(idx)});
+      const auto captured = CallStub<ClosureGetCaptureStub>({thunk->getArg(0), b_.getInt64(idx)});
       args.push_back(Convert(captured, CompileType::Any(), types[declared + idx]));
     }
+
     // The host's call into the program: the first argument is the view the program runs in (where a closure's thunk
     // is given the closure), and the function runs inside it.
     if (HasThis(graph)) {
       CallRt("kura_rt_view_enter", void_ty_, {thunk->getArg(0)});
       args.push_back(thunk->getArg(0));
     }
+
     const auto result = b_.CreateCall(native, args);
     if (HasThis(graph))
       CallRt("kura_rt_view_leave", void_ty_, {});
+
     b_.CreateRet(Convert(result, graph->GetReturnType(), CompileType::Any()));
   }
 
@@ -3622,24 +3674,29 @@ class Generator {
     for (const auto& name : variants_) {
       CallRt("kura_rt_register_variant", void_ty_, {b_.getInt64(rt::HashName(name)), NameConstant(name)});
     }
+
     for (const auto& [value, global] : strings_) {
       const auto data = b_.CreateGlobalString(value, "kura.data");
-      b_.CreateStore(CallRt("kura_rt_string_new", ptr_ty_, {data, b_.getInt64(value.size())}), global);
+      b_.CreateStore(CallStub<StringNewStub>({data, b_.getInt64(value.size())}), global);
     }
+
     for (const auto& entry : const_boxes_) {
       if (entry.global->use_empty())
         continue;
+
       llvm::Value* bits =
           entry.is_string ? b_.CreatePtrToInt(StringLiteral(entry.payload_str), i64_) : b_.getInt64(entry.payload_bits);
-      llvm::Value* box = CallRt("kura_rt_box", ptr_ty_, {b_.getInt64(entry.payload_tag), bits});
+      llvm::Value* box = CallStub<BoxNewStub>({b_.getInt64(entry.payload_tag), bits});
       // Mark header refcount as immortal (0x3FFF at bits 31..18) so Retain/Release are no-ops
       llvm::Value* hdr = b_.CreateLoad(i64_, box);
       llvm::Value* immortal_hdr = b_.CreateOr(hdr, b_.getInt64(0x3FFFULL << 18));
       b_.CreateStore(immortal_hdr, box);
       b_.CreateStore(box, entry.global);
     }
+
     if (graphs_->GetInit() && natives_.contains(graphs_->GetInit()))
       b_.CreateCall(natives_[graphs_->GetInit()], {});
+
     b_.CreateRetVoid();
   }
 
@@ -3770,6 +3827,7 @@ class Generator {
         DefineNative(graph);
         if (thunks_.contains(graph))
           DefineThunk(graph);
+
         if (graph->GetFunction() && graph->GetFunction()->IsCExport())
           DefineCExport(graph);
       }
@@ -3787,11 +3845,14 @@ class Generator {
       if (llvm::verifyModule(*module_, &stream))
         error_ = "internal error: generated invalid LLVM IR:\n" + problems;
     }
+
     if (!error_.empty()) {
       if (error)
         *error = error_;
+
       return nullptr;
     }
+
     return std::move(module_);
   }
 };
@@ -3810,26 +3871,35 @@ auto GenerateLLVM(llvm::LLVMContext& context, Module* module, ModuleGraph* graph
   for (const auto function : module->functions) {
     if (!function->IsExtern() || function->GetCSignature()->shim_source.empty())
       continue;
+
     headers.insert(function->GetCSignature()->header);
     text += function->GetCSignature()->shim_source;
   }
+
   if (text.empty())
     return result;
+
   std::string source{};
   for (const auto& header : headers)
     source += "#include \"" + header + "\"\n";
+
   auto shims = CompileCSource(context, source + text, error);
   if (!shims)
     return nullptr;
+
   if (result->getDataLayoutStr().empty())
     result->setDataLayout(shims->getDataLayout());
+
   if (result->getTargetTriple().empty())
     result->setTargetTriple(shims->getTargetTriple());
+
   if (llvm::Linker::linkModules(*result, std::move(shims))) {
     if (error)
       *error = "can't link the C shims into the module";
+
     return nullptr;
   }
+
   return result;
 }
 
@@ -3837,19 +3907,23 @@ auto EmitObjectFile(llvm::Module& module, const std::string& path, std::string* 
   llvm::InitializeNativeTarget();
   llvm::InitializeNativeTargetAsmPrinter();
   const auto name = llvm::sys::getDefaultTargetTriple();
+
   // LLVM 21 passes triples around as llvm::Triple rather than strings.
 #if LLVM_VERSION_MAJOR >= 21
   const llvm::Triple triple(name);
 #else
   const auto& triple = name;
 #endif
+
   std::string problem{};
   const auto target = llvm::TargetRegistry::lookupTarget(triple, problem);
   if (!target) {
     if (error)
       *error = "no target for " + name + ": " + problem;
+
     return false;
   }
+
   llvm::TargetOptions options{};
   const auto machine = std::unique_ptr<llvm::TargetMachine>(
       target->createTargetMachine(triple, "generic", "", options, llvm::Reloc::PIC_));
@@ -3860,14 +3934,18 @@ auto EmitObjectFile(llvm::Module& module, const std::string& path, std::string* 
   if (code) {
     if (error)
       *error = "can't write " + path + ": " + code.message();
+
     return false;
   }
+
   llvm::legacy::PassManager passes;
   if (machine->addPassesToEmitFile(passes, out, nullptr, llvm::CodeGenFileType::ObjectFile)) {
     if (error)
       *error = "the target can't emit object files";
+
     return false;
   }
+
   passes.run(module);
   out.flush();
   return true;

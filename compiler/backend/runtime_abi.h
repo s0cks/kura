@@ -12,6 +12,7 @@
 #include "compiler/frontend/source.h"
 #include "compiler/frontend/span.h"
 #include "djot.h"
+#include "heap/objects.h"
 #include "renderer/renderer_abi.h"
 #include "runtime/test_suite.h"
 
@@ -165,19 +166,22 @@ enum SlidePhase : int {
 inline constexpr double kSliderInset = 8.0;
 
 auto MakeString(std::string_view value) -> KuraValue;
+
+auto NewRecordObj(const uint64_t capacity) -> kura::heap::RecordObj*;
 }  // namespace kura::rt
 
 // clang-format off
 #define KURA_RUNTIME_FUNCTIONS(V) \
   V(kura_rt_panic)                \
+  V(kura_rt_panic_expected_tag)   \
+  V(kura_rt_panic_unop)           \
+  V(kura_rt_panic_seq_oob)        \
+  V(kura_rt_panic_arity)          \
+  V(kura_rt_panic_tuple_oob)      \
+  V(kura_rt_panic_store_oob)      \
+  V(kura_rt_alloc)                \
   V(kura_rt_set_source)           \
-  V(kura_rt_expect_tag)           \
   V(kura_rt_register_variant)     \
-  V(kura_rt_string_new)           \
-  V(kura_rt_string_concat)        \
-  V(kura_rt_string_cmp)           \
-  V(kura_rt_seq_new)              \
-  V(kura_rt_seq_get)              \
   V(kura_rt_coro_alloc)           \
   V(kura_rt_coro_free)            \
   V(kura_rt_coro_suspend)         \
@@ -189,42 +193,18 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_handler_set_arm)      \
   V(kura_rt_handler_push_scope)   \
   V(kura_rt_handler_pop)          \
-  V(kura_rt_tuple_new)            \
-  V(kura_rt_stack_tuple)          \
-  V(kura_rt_tuple_get_ptr)        \
-  V(kura_rt_tuple_get_bits)       \
-  V(kura_rt_tuple_set)            \
-  V(kura_rt_tuple_get)            \
   V(kura_rt_vec_from)             \
-  V(kura_rt_seq_from_vec)         \
-  V(kura_rt_seq_concat)           \
-  V(kura_rt_len)                  \
   V(kura_rt_store_index)          \
-  V(kura_rt_record_new)           \
-  V(kura_rt_record_count)         \
   V(kura_rt_record_set)           \
   V(kura_rt_record_get)           \
   V(kura_rt_record_spread)        \
-  V(kura_rt_record_merge)         \
-  V(kura_rt_get_dyn)              \
-  V(kura_rt_get_safe)             \
-  V(kura_rt_node_new)             \
-  V(kura_rt_closure_new)          \
-  V(kura_rt_closure_capture)      \
-  V(kura_rt_closure_get_capture)  \
   V(kura_rt_closure_fn)           \
-  V(kura_rt_box)                  \
-  V(kura_rt_stack_seq)            \
-  V(kura_rt_stack_record)         \
-  V(kura_rt_stack_closure)        \
-  V(kura_rt_stack_box)            \
-  V(kura_rt_unbox)                \
   V(kura_rt_binop)                \
   V(kura_rt_unop)                 \
   V(kura_rt_eq)                   \
-  V(kura_rt_sdiv)                 \
-  V(kura_rt_srem)                 \
-  V(kura_rt_string_join)          \
+  V(kura_rt_node_store_child)     \
+  V(kura_rt_string_to_int)        \
+  V(kura_rt_string_to_float)      \
   V(kura_rt_string_cstr)          \
   V(kura_rt_string_from_cstr)     \
   V(kura_rt_string_from_cstr_opt) \
@@ -255,11 +235,8 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_layout_rect)          \
   V(kura_rt_register_event)       \
   V(kura_rt_seq_append)           \
-  V(kura_rt_seq_get_ptr)          \
-  V(kura_rt_seq_get_bits)         \
   V(kura_rt_destroy)              \
   V(kura_rt_record_clone)         \
-  V(kura_rt_color_new)            \
   V(kura_rt_color_unbox)          \
   V(kura_rt_view_enter)           \
   V(kura_rt_view_leave)           \
@@ -283,8 +260,6 @@ auto MakeString(std::string_view value) -> KuraValue;
   V(kura_rt_bench_invoke)         \
   V(kura_rt_bench_end)            \
   V(kura_rt_bench_suite_end)      \
-  V(kura_rt_string_to_int)        \
-  V(kura_rt_string_to_float)      \
   V(kura_rt_init)
 // clang-format on
 
@@ -294,33 +269,21 @@ using kura::rt::KuraValue;
 void kura_rt_init();
 
 [[noreturn]] void kura_rt_panic(const char* message);
-void kura_rt_expect_tag(uint64_t tag, uint64_t expected);
 void kura_rt_register_variant(uint64_t hash, const char* name);
 
-void* kura_rt_string_new(const char* data, uint64_t length);
-void* kura_rt_string_concat(void* a, void* b);
-int64_t kura_rt_string_cmp(void* a, void* b);
+[[noreturn]] void kura_rt_panic_expected_tag(uint64_t actual, uint64_t expected);
+[[noreturn]] void kura_rt_panic_unop(uint64_t op, uint64_t actual);
+[[noreturn]] void kura_rt_panic_seq_oob(const int64_t index, const uint64_t length);
+[[noreturn]] void kura_rt_panic_arity(const uint64_t expected, const uint64_t got);
+[[noreturn]] void kura_rt_panic_tuple_oob(const uint64_t index, const uint64_t count);
+[[noreturn]] void kura_rt_panic_store_oob(const int64_t index, const uint64_t length, const uint64_t capacity);
 
-void* kura_rt_color_new(const float* components, uint64_t model);
+[[nodiscard]] void* kura_rt_alloc(const uint64_t kind, const uint64_t payload);
+
 void kura_rt_color_unbox(const void* color_obj, uint64_t target_model, float* out);
 
-void kura_rt_stack_tuple(void* memory, const uint64_t count);
-void kura_rt_tuple_set(void* tuple_ptr, const uint64_t index, const uint64_t tag, const uint64_t bits);
-auto kura_rt_tuple_get(void* tuple_ptr, const uint64_t index) -> KuraValue;
-auto kura_rt_tuple_get_bits(void* tuple_ptr, const uint64_t index) -> uint64_t;
-auto kura_rt_tuple_get_ptr(void* tuple_ptr, const uint64_t index) -> void*;
-void* kura_rt_tuple_new(const uint64_t count);
-
-void* kura_rt_seq_new(uint64_t capacity);
-KuraValue kura_rt_seq_get(void* seq, int64_t index);
-// Geometry from a list: `lanes` is 2 for a Vec2, 3 for a Vec3 and 4 for a Rect, and `out` is that many floats.
-// The value is a list of exactly that many numbers, all Int or all Float; anything else is a panic.
 void kura_rt_vec_from(uint64_t tag, uint64_t bits, uint64_t lanes, float* out);
-// And back: geometry as a value of any type is a list of its floats, `lanes` of them from `values`.
-void* kura_rt_seq_from_vec(const float* values, uint64_t lanes);
-void* kura_rt_seq_concat(void* a, void* b);
 
-int64_t kura_rt_len(void* object);
 void kura_rt_store_index(void* object, int64_t index, uint64_t tag, uint64_t bits);
 void kura_rt_destroy(void* ptr);
 void* kura_rt_record_clone(void* src_ptr);
@@ -329,6 +292,8 @@ int64_t kura_rt_string_to_int(void* ptr);
 double kura_rt_string_to_float(void* ptr);
 
 void kura_rt_set_source(const kura::cst::SourceFile* source);
+
+void kura_rt_node_store_child(void* node_ptr, const uint64_t tag, const uint64_t bits);
 
 // ── rendering ──────────────────────────────────────────────────────────────
 // The draw calls compiled code makes. They forward to the renderer the host gave this thread (see
@@ -379,8 +344,6 @@ int kura_rt_tracy_enabled();
 #endif  // KURA_TRACING_ENABLED
 
 void* kura_rt_seq_append(void* seq, uint64_t item_tag, uint64_t item_bits);
-void* kura_rt_seq_get_ptr(void* seq, int64_t index);
-uint64_t kura_rt_seq_get_bits(void* seq, int64_t index);
 
 // Called by the host, not by compiled code. Sets the renderer this thread draws with; the host
 // creates it, owns it and destroys it, and the runtime keeps only a copy of the handle. The
@@ -460,18 +423,10 @@ void kura_rt_layout_slot_end(const void* table, uint64_t count, uint64_t slot);
 void kura_rt_layout_rect(const void* table, uint64_t count, uint64_t node, KuraRect* out);
 
 // A record with room for `capacity` fields: a record is as big as it is made, and a field set past that is an error.
-void* kura_rt_record_new(uint64_t capacity);
-uint64_t kura_rt_record_count(void* object);
 void kura_rt_record_set(void* object, uint64_t hash, const char* name, uint64_t tag, uint64_t bits);
 KuraValue kura_rt_record_get(void* object, uint64_t hash);
 void kura_rt_record_spread(void* dst, void* src);
-void* kura_rt_record_merge(void* a, void* b);
-KuraValue kura_rt_get_dyn(uint64_t tag, uint64_t bits, uint64_t hash);
-KuraValue kura_rt_get_safe(uint64_t tag, uint64_t bits, uint64_t hash);
 
-void* kura_rt_node_new(const char* kind);
-
-void* kura_rt_closure_new(void* function, uint64_t arity, uint64_t captures);
 // Objects in a block of the caller's stack, where the escape analysis found they don't outlive the call: `memory` is
 // the block, which the code generator made as big as the object is, and these make it one (a header that says it isn't
 // the heap's, and the fixed fields) and zero the rest.
@@ -479,19 +434,12 @@ void kura_rt_stack_seq(void* memory, uint64_t capacity);
 void kura_rt_stack_record(void* memory, uint64_t capacity);
 void kura_rt_stack_closure(void* memory, void* function, uint64_t arity, uint64_t captures);
 void kura_rt_stack_box(void* memory, uint64_t tag, uint64_t bits);
-void kura_rt_closure_capture(void* closure, uint64_t index, uint64_t tag, uint64_t bits);
-KuraValue kura_rt_closure_get_capture(void* closure, uint64_t index);
 void* kura_rt_closure_fn(void* closure, uint64_t arguments);
-void* kura_rt_box(uint64_t tag, uint64_t bits);
-KuraValue kura_rt_unbox(void* box);
 
 KuraValue kura_rt_binop(uint64_t op, uint64_t a_tag, uint64_t a_bits, uint64_t b_tag, uint64_t b_bits);
 KuraValue kura_rt_unop(uint64_t op, uint64_t tag, uint64_t bits);
 uint64_t kura_rt_eq(uint64_t a_tag, uint64_t a_bits, uint64_t b_tag, uint64_t b_bits);
-int64_t kura_rt_sdiv(int64_t a, int64_t b);
-int64_t kura_rt_srem(int64_t a, int64_t b);
 
-void* kura_rt_string_join(void* const* parts, const uint64_t count);
 const char* kura_rt_string_cstr(void* string);
 void* kura_rt_string_from_cstr(const char* data, const char* what);
 void* kura_rt_string_from_cstr_opt(const char* data);

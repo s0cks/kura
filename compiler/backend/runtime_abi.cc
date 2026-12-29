@@ -24,9 +24,6 @@
 
 namespace kura::rt {
 namespace {
-// The objects of a running program are the heap's (heap/objects.h): flat blocks with their elements inline, in the
-// space of the phase that allocates them. A frame's are in the frame's arena, and what `init` and `update` make is in
-// the model space (see Phase in runtime_abi.h).
 using heap::BoxObj;
 using heap::ClosureObj;
 using heap::ColorObj;
@@ -59,6 +56,16 @@ auto AllocationSpace() -> heap::Space {
       return heap::Space::kModel;
   }
 }
+}  // namespace
+
+auto NewRecordObj(const uint64_t capacity) -> RecordObj* {
+  return heap::NewRecord(TheHeap(), AllocationSpace(), static_cast<uint32_t>(capacity));
+}
+
+namespace {
+// The objects of a running program are the heap's (heap/objects.h): flat blocks with their elements inline, in the
+// space of the phase that allocates them. A frame's are in the frame's arena, and what `init` and `update` make is in
+// the model space (see Phase in runtime_abi.h).
 
 inline auto ToHeap(const KuraValue& value) -> heap::Value {
   return {value.tag, value.bits};
@@ -82,10 +89,6 @@ auto NewSeqObj(const uint64_t capacity) -> SeqObj* {
 
 auto NewTupleObj(const uint64_t count) -> TupleObj* {
   return heap::NewTuple(TheHeap(), AllocationSpace(), count);
-}
-
-auto NewRecordObj(const uint64_t capacity) -> RecordObj* {
-  return heap::NewRecord(TheHeap(), AllocationSpace(), static_cast<uint32_t>(capacity));
 }
 
 auto NewBoxObj(const KuraValue& value) -> BoxObj* {
@@ -478,7 +481,7 @@ auto MakeBool(const bool value) -> KuraValue {
 }
 
 auto MakeSize(const double width, const double height) -> KuraValue {
-  const auto record = kura_rt_record_new(2);
+  const auto record = NewRecordObj(2);
   const auto w = MakeFloat(width);
   const auto h = MakeFloat(height);
   kura_rt_record_set(record, HashName("width"), "width", w.tag, w.bits);
@@ -662,35 +665,46 @@ extern "C" {
   kura_rt_panic(message.c_str());
 }
 
+[[noreturn]] void kura_rt_panic_expected_tag(uint64_t actual, uint64_t expected) {
+  Panic(std::format("expected {}, but got {}", TagName(expected), TagName(actual)));
+}
+
+[[noreturn]] void kura_rt_panic_store_oob(const int64_t index, const uint64_t length, const uint64_t capacity) {
+  Panic(std::format("index {} is out of range for a Seq of {} (room for {})", index, length, capacity));
+}
+
+[[noreturn]] void kura_rt_panic_unop(uint64_t code, uint64_t actual) {
+  const auto op = static_cast<kura::UnaryOp>(code);
+  if (op == kura::UnaryOp::kBang)
+    Panic("`!` needs a Bool, not " + TagName(actual));
+  if (op == kura::UnaryOp::kPlus)
+    Panic("can't apply `+` to " + TagName(actual));
+  Panic("can't negate " + TagName(actual));
+}
+
+[[noreturn]] void kura_rt_panic_seq_oob(const int64_t index, const uint64_t length) {
+  Panic("index " + std::to_string(index) + " is out of range for a Seq of " + std::to_string(length));
+}
+
+[[noreturn]] void kura_rt_panic_arity(const uint64_t expected, const uint64_t got) {
+  Panic("expected " + std::to_string(expected) + " argument(s) but got " + std::to_string(got));
+}
+
+[[noreturn]] void kura_rt_panic_tuple_oob(const uint64_t index, const uint64_t count) {
+  Panic("tuple index " + std::to_string(index) + " out of bounds (count=" + std::to_string(count) + ")");
+}
+
+[[nodiscard]] void* kura_rt_alloc(const uint64_t kind, const uint64_t payload) {
+  return TheHeap().AllocateObject(AllocationSpace(), static_cast<kura::heap::ObjKind>(kind), payload);
+}
+
 const char* kura_rt_string_cstr(void* string) {
   return string ? static_cast<StringObj*>(string)->data() : nullptr;
 }
 
-void* kura_rt_string_join(void* const* parts, const uint64_t count) {
-  uint64_t total = 0;
-  for (uint64_t i = 0; i < count; i++) {
-    if (parts[i])
-      total += static_cast<const StringObj*>(parts[i])->length;
-  }
-
-  auto* out = static_cast<StringObj*>(
-      TheHeap().AllocateObject(AllocationSpace(), ObjKind::kString, StringObj::PayloadSize(total)));
-  if (!out)
-    return nullptr;
-
-  out->length = total;
-  char* dst = out->data();
-  for (uint64_t i = 0; i < count; i++) {
-    if (const auto* s = static_cast<const StringObj*>(parts[i]); s && s->length > 0) {
-      std::memcpy(dst, s->data(), s->length);
-      dst += s->length;
-    }
-  }
-  *dst = '\0';
-  return out;
+void kura_rt_destroy(void* ptr) {
+  // TODO(@s0cks): implement
 }
-
-void kura_rt_destroy(void* ptr) {}
 
 static void InitStackObject(void* memory, const kura::heap::ObjKind kind, const uint64_t payload) {
   const auto total = (sizeof(kura::heap::HeapObject) + payload + kura::kObjectAlignment - 1) &
@@ -698,39 +712,6 @@ static void InitStackObject(void* memory, const kura::heap::ObjKind kind, const 
   std::memset(memory, 0, total);
   static_cast<kura::heap::HeapObject*>(memory)->header =
       kura::heap::ObjectHeader::Make(kind, kura::heap::Space::kStatic, total);
-}
-
-void kura_rt_stack_tuple(void* memory, const uint64_t count) {
-  InitStackObject(memory, kura::heap::ObjKind::kTuple, kura::heap::TupleObj::PayloadSize(count));
-  static_cast<TupleObj*>(memory)->count = count;
-}
-
-void kura_rt_tuple_set(void* tuple_ptr, const uint64_t index, const uint64_t tag, const uint64_t bits) {
-  auto* tuple = static_cast<TupleObj*>(tuple_ptr);
-  KURA_HEAP_CHECK(tuple != nullptr && index < tuple->count, "tuple index %llu out of bounds (count=%llu)",
-                  static_cast<unsigned long long>(index), static_cast<unsigned long long>(tuple->count));
-  tuple->items()[index] = kura::heap::Value{tag, bits};
-}
-
-auto kura_rt_tuple_get(void* tuple_ptr, const uint64_t index) -> KuraValue {
-  auto* tuple = static_cast<TupleObj*>(tuple_ptr);
-  KURA_HEAP_CHECK(tuple != nullptr && index < tuple->count, "tuple index %llu out of bounds (count=%llu)",
-                  static_cast<unsigned long long>(index), static_cast<unsigned long long>(tuple->count));
-  return FromHeap(tuple->items()[index]);
-}
-
-auto kura_rt_tuple_get_bits(void* tuple_ptr, const uint64_t index) -> uint64_t {
-  auto* tuple = static_cast<TupleObj*>(tuple_ptr);
-  KURA_HEAP_CHECK(tuple != nullptr && index < tuple->count, "tuple index %llu out of bounds (count=%llu)",
-                  static_cast<unsigned long long>(index), static_cast<unsigned long long>(tuple->count));
-  return tuple->items()[index].bits;
-}
-
-auto kura_rt_tuple_get_ptr(void* tuple_ptr, const uint64_t index) -> void* {
-  auto* tuple = static_cast<TupleObj*>(tuple_ptr);
-  KURA_HEAP_CHECK(tuple != nullptr && index < tuple->count, "tuple index %llu out of bounds (count=%llu)",
-                  static_cast<unsigned long long>(index), static_cast<unsigned long long>(tuple->count));
-  return reinterpret_cast<void*>(tuple->items()[index].bits);
 }
 
 void kura_rt_init() {
@@ -743,22 +724,6 @@ void kura_rt_init() {
   KASSERT(heap);
   kura::heap::Heap::SetCurrent(heap);
   kura::Type::Init();
-}
-
-void* kura_rt_seq_get_ptr(void* seq, const int64_t index) {
-  const auto s = static_cast<SeqObj*>(seq);
-  if (index < 0 || static_cast<uint64_t>(index) >= s->length)
-    Panic("index " + std::to_string(index) + " is out of range for a Seq of " + std::to_string(s->length));
-
-  return reinterpret_cast<void*>(s->items()[index].bits);
-}
-
-uint64_t kura_rt_seq_get_bits(void* seq, const int64_t index) {
-  const auto s = static_cast<SeqObj*>(seq);
-  if (index < 0 || static_cast<uint64_t>(index) >= s->length)
-    Panic("index " + std::to_string(index) + " is out of range for a Seq of " + std::to_string(s->length));
-
-  return s->items()[index].bits;
 }
 
 void* kura_rt_seq_append(void* seq_ptr, const uint64_t item_tag, const uint64_t item_bits) {
@@ -865,11 +830,6 @@ void kura_rt_ffi_error(const char* message) {
   Panic(message);
 }
 
-void kura_rt_expect_tag(const uint64_t tag, const uint64_t expected) {
-  if (tag != expected)
-    Panic("expected " + TagName(expected) + " but got " + TagName(tag));
-}
-
 void kura_rt_register_variant(const uint64_t hash, const char* name) {
   VariantNames()[hash | kVariantBit] = name;
 }
@@ -943,14 +903,7 @@ void kura_rt_vec_from(const uint64_t tag, const uint64_t bits, const uint64_t la
   }
 }
 
-void* kura_rt_seq_from_vec(const float* values, const uint64_t lanes) {
-  const auto seq = NewSeqObj(lanes);
-  for (uint64_t i = 0; i < lanes; i++)
-    seq->Push(ToHeap(MakeFloat(static_cast<double>(values[i]))));
-  return seq;
-}
-
-void* kura_rt_seq_concat(void* a, void* b) {
+static inline void* kura_rt_seq_concat(void* a, void* b) {
   const auto x = static_cast<SeqObj*>(a);
   const auto y = static_cast<SeqObj*>(b);
   const auto result = NewSeqObj(x->length + y->length);
@@ -963,19 +916,6 @@ void* kura_rt_seq_concat(void* a, void* b) {
 
 void kura_rt_draw_rect() {
   NOT_IMPLEMENTED;
-}
-
-int64_t kura_rt_len(void* object) {
-  if (KindOf(object) == ObjKind::kSeq)
-    return static_cast<int64_t>(static_cast<SeqObj*>(object)->length);
-
-  if (KindOf(object) == ObjKind::kNode) {
-    const auto children = static_cast<NodeObj*>(object)->children;
-    return children ? static_cast<int64_t>(children->length) : 0;
-  }
-
-  Panic("can't take the length of this value");
-  return 0;
 }
 
 void kura_rt_store_index(void* object, const int64_t index, const uint64_t tag, const uint64_t bits) {
@@ -1020,7 +960,7 @@ void* kura_rt_record_new(const uint64_t capacity) {
   return NewRecordObj(capacity);
 }
 
-uint64_t kura_rt_record_count(void* object) {
+static inline uint64_t kura_rt_record_count(void* object) {
   if (KindOf(object) == ObjKind::kRecord)
     return static_cast<RecordObj*>(object)->count;
 
@@ -1079,28 +1019,11 @@ void kura_rt_record_spread(void* dst, void* src) {
   }
 }
 
-void* kura_rt_record_merge(void* a, void* b) {
+static inline void* kura_rt_record_merge(void* a, void* b) {
   const auto result = NewRecordObj(kura_rt_record_count(a) + kura_rt_record_count(b));
   kura_rt_record_spread(result, a);
   kura_rt_record_spread(result, b);
   return result;
-}
-
-KuraValue kura_rt_get_dyn(const uint64_t tag, const uint64_t bits, const uint64_t hash) {
-  if (tag == kTagNone)
-    Panic("can't read a property of None; use `?.`");
-
-  if (tag != kTagRecord && tag != kTagNode)
-    Panic("can't read a property of a " + TagName(tag));
-
-  return kura_rt_record_get(reinterpret_cast<void*>(bits), hash);
-}
-
-KuraValue kura_rt_get_safe(const uint64_t tag, const uint64_t bits, const uint64_t hash) {
-  if (tag == kTagNone)
-    return {kTagNone, 0};
-
-  return kura_rt_get_dyn(tag, bits, hash);
 }
 
 void* kura_rt_node_new(const char* kind) {
@@ -1111,14 +1034,6 @@ void* kura_rt_closure_new(void* function, const uint64_t arity, const uint64_t c
   return kura::heap::NewClosure(TheHeap(), AllocationSpace(), function, arity, captures);
 }
 
-void kura_rt_closure_capture(void* closure, const uint64_t index, const uint64_t tag, const uint64_t bits) {
-  static_cast<ClosureObj*>(closure)->captures()[index] = {tag, bits};
-}
-
-KuraValue kura_rt_closure_get_capture(void* closure, const uint64_t index) {
-  return FromHeap(static_cast<ClosureObj*>(closure)->captures()[index]);
-}
-
 void* kura_rt_closure_fn(void* closure, const uint64_t arguments) {
   const auto c = static_cast<ClosureObj*>(closure);
   if (c->arity != arguments)
@@ -1127,42 +1042,7 @@ void* kura_rt_closure_fn(void* closure, const uint64_t arguments) {
   return c->function;
 }
 
-void kura_rt_stack_seq(void* memory, const uint64_t capacity) {
-  InitStackObject(memory, kura::heap::ObjKind::kSeq, kura::heap::SeqObj::PayloadSize(capacity));
-  static_cast<kura::heap::SeqObj*>(memory)->capacity = capacity;
-}
-
-void kura_rt_stack_record(void* memory, const uint64_t capacity) {
-  InitStackObject(memory, kura::heap::ObjKind::kRecord,
-                  kura::heap::RecordObj::PayloadSize(static_cast<uint32_t>(capacity)));
-  static_cast<kura::heap::RecordObj*>(memory)->capacity = static_cast<uint32_t>(capacity);
-}
-
-void kura_rt_stack_closure(void* memory, void* function, const uint64_t arity, const uint64_t captures) {
-  InitStackObject(memory, kura::heap::ObjKind::kClosure, kura::heap::ClosureObj::PayloadSize(captures));
-  const auto closure = static_cast<kura::heap::ClosureObj*>(memory);
-  closure->function = function;
-  closure->arity = arity;
-  closure->count = captures;
-}
-
-void kura_rt_stack_box(void* memory, const uint64_t tag, const uint64_t bits) {
-  InitStackObject(memory, kura::heap::ObjKind::kBox, kura::heap::BoxObj::PayloadSize());
-  static_cast<kura::heap::BoxObj*>(memory)->value = {tag, bits};
-}
-
-void* kura_rt_box(const uint64_t tag, const uint64_t bits) {
-  return NewBoxObj({tag, bits});
-}
-
-KuraValue kura_rt_unbox(void* box) {
-  if (!box)
-    return {kTagNone, 0};
-
-  return FromHeap(static_cast<BoxObj*>(box)->value);
-}
-
-int64_t kura_rt_sdiv(const int64_t a, const int64_t b) {
+static int64_t kura_rt_sdiv(const int64_t a, const int64_t b) {
   if (b == 0)
     Panic("division by zero");
 
@@ -1172,7 +1052,7 @@ int64_t kura_rt_sdiv(const int64_t a, const int64_t b) {
   return a / b;
 }
 
-int64_t kura_rt_srem(const int64_t a, const int64_t b) {
+static int64_t kura_rt_srem(const int64_t a, const int64_t b) {
   if (b == 0)
     Panic("division by zero");
 
@@ -1439,5 +1319,21 @@ KuraValue kura_rt_unop(const uint64_t op_code, const uint64_t tag, const uint64_
       Panic("can't negate " + TagName(tag));
       return {};
   }
+}
+
+void kura_rt_node_store_child(void* node_ptr, const uint64_t tag, const uint64_t bits) {
+  auto* node = static_cast<NodeObj*>(node_ptr);
+  if (tag == kTagNone)
+    return;
+  if (tag == kTagSeq) {
+    const auto* from = reinterpret_cast<const SeqObj*>(bits);
+    for (uint64_t idx = 0; idx < from->length; idx++) {
+      const auto item = from->items()[idx];
+      if (item.tag != kTagNone)
+        NodeChildren(node, 1)->Push(item);
+    }
+    return;
+  }
+  NodeChildren(node, 1)->Push({tag, bits});
 }
 }

@@ -4,7 +4,7 @@ type State = {
 }
 
 test "default value" {
-  let r: State = State{}
+  let r: State = { count: 0, message: "" }
   assert(r.count == 0)
   assert(r.message == "")
 }

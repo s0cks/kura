@@ -1,0 +1,14 @@
+type State = {
+  message?: String,
+}
+
+test "test elvis" {
+  let r: State = { message: None }
+  assert((r.message ?? "Hello World") == "Hello World")
+
+  let r2: State = {
+    message: "This is a test",
+  }
+
+  assert((r2.message ?? "Hello World") == "This is a test")
+}
