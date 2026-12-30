@@ -4,6 +4,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "channel.h"
 #include "heap/color_model.h"
 
 namespace kura {
@@ -35,6 +36,26 @@ auto CompileType::Intern(CompileType* proto) -> CompileType* {
     case kAny:
       ss << "Any";
       break;
+    case kChan: {
+      switch (proto->dir_) {
+        case ChanDir::kSend:
+          ss << "chan<- ";
+          break;
+
+        case ChanDir::kRecv:
+          ss << "<-chan ";
+          break;
+
+        case ChanDir::kBoth:
+        default:
+          ss << "chan ";
+          break;
+      }
+
+      ss << proto->element_->ToString();
+      break;
+    }
+
     case kDistinct:
       ss << proto->name_;
       break;
@@ -226,6 +247,13 @@ auto CompileType::Function(std::vector<CompileType*> params, CompileType* result
   return Intern(type);
 }
 
+auto CompileType::Chan(ChanDir dir, CompileType* element) -> CompileType* {
+  const auto type = new CompileType(kChan);
+  type->dir_ = dir;
+  type->element_ = element;
+  return Intern(type);
+}
+
 auto CompileType::Union(std::vector<CompileType*> members) -> CompileType* {
   // flatten, drop Never, and let Any absorb everything
   std::vector<CompileType*> flat{};
@@ -373,6 +401,17 @@ auto CompileType::IsAssignable(CompileType* from, CompileType* to) -> bool {
       }
       return true;
     }
+
+    case kChan: {
+      if (!from->IsChan() || from->element_ != to->element_)
+        return false;
+
+      if (to->dir_ == ChanDir::kBoth)
+        return from->dir_ == ChanDir::kBoth;
+
+      return from->dir_ == ChanDir::kBoth || from->dir_ == to->dir_;
+    }
+
     case kVariant: {
       if (!from->IsVariant() || from->name_ != to->name_)
         return false;

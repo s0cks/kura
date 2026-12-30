@@ -703,6 +703,12 @@ const char* kura_rt_string_cstr(void* string) {
 }
 
 void kura_rt_destroy(void* ptr) {
+  if (!ptr)
+    return;
+
+  if (KindOf(ptr) == ObjKind::kChan)
+    return kura::rt::DestroyChannelObj(ptr);
+
   // TODO(@s0cks): implement
 }
 

@@ -1621,6 +1621,13 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     });
   }
 
+  if (const auto* chan = node->As<cst::ChanType>()) {
+    const auto dir = chan->dir == ChanDir::kSend ? ChanDir::kSend
+                   : chan->dir == ChanDir::kRecv ? ChanDir::kRecv
+                                                 : ChanDir::kBoth;
+    return new ChanTypeExpr(dir, BuildType(chan->inner));
+  }
+
   if (const auto* onion = node->As<cst::UnionType>()) {
     std::vector<TypeExpr*> members{};
     for (const auto* member : onion->members) {
@@ -1764,10 +1771,90 @@ auto ExprBuilder::BuildTypeDecl(const cst::TypeDecl* ctx) -> TypeDecl* {
   return decl;
 }
 
+void ExprBuilder::CheckCanSuspendChannel(const cst::Node* where, std::string_view what) const {
+  if (effect_scopes_.empty())
+    Error(where, std::string(what) + " cannot be used at top level");
+
+  const auto& eff = effect_scopes_.back();
+  if (!eff.is_co)
+    Error(where, std::string(what) + " suspends and can only be used inside a `co fn` (use `<?-` for non-blocking)");
+
+  if (eff.in_defer)
+    Error(where, std::string(what) + " cannot be used inside a `defer` block");
+
+  if (current_function_name_ == "view")
+    Error(where, "`view` must be pure and cannot perform channel operations");
+}
+
+auto ExprBuilder::BuildSelect(const cst::Select* rhs) -> SelectExpr* {
+  SelectArmList arms{};
+  bool has_default = false;
+
+  for (const auto* arm_node : rhs->arms) {
+    const auto* arm = arm_node->As<cst::SelectArm>();
+    if (arm->mode == cst::SelectArm::kDefault) {
+      if (has_default)
+        Error(arm, "a `select` expression can have at most one `default` arm");
+      has_default = true;
+      arms.push_back(SelectArmExpr::NewDefault(nullptr, nullptr, nullptr, BuildSeq(arm->body)));
+      continue;
+    }
+
+    LocalsScope arm_scope(this);
+    LocalVariable* bound = nullptr;
+    if (!arm->binding.missing && !arm->binding.text.empty()) {
+      bound = CreateLocal(arm->binding.span, arm->binding.text);
+      unused_tracker_.TrackLocal(bound, arm->binding);
+    }
+
+    if (arm->mode == cst::SelectArm::kRecv) {
+      const auto* recv = arm->op->As<cst::ChannelRecv>();
+      arms.push_back(SelectArmExpr::NewRecv(bound, Build(recv->value), nullptr, BuildSeq(arm->body)));
+    } else {
+      const auto* send = arm->op->As<cst::ChannelSend>();
+      arms.push_back(SelectArmExpr::NewSend(bound, Build(send->channel), Build(send->value), BuildSeq(arm->body)));
+    }
+  }
+
+  if (!has_default)
+    CheckCanSuspendChannel(rhs, "blocking `select` without `default`");
+  else if (current_function_name_ == "view")
+    Error(rhs, "`view` must be pure and cannot use `select`");
+
+  return SelectExpr::New(std::move(arms));
+}
+
+auto ExprBuilder::BuildSend(const cst::ChannelSend* rhs) -> SendExpr* {
+  if (rhs->is_blocking)
+    CheckCanSuspendChannel(rhs, "`<-` channel send");
+  else if (current_function_name_ == "view")
+    Error(rhs, "`view` must be pure and cannot send to channels");
+
+  return SendExpr::New(Build(rhs->channel), Build(rhs->value), rhs->is_blocking);
+}
+
+auto ExprBuilder::BuildRecv(const cst::ChannelRecv* rhs) -> RecvExpr* {
+  if (rhs->is_blocking)
+    CheckCanSuspendChannel(rhs, "`<-` channel receive");
+  else if (current_function_name_ == "view")
+    Error(rhs, "`view` must be pure and cannot receive from channels");
+
+  return RecvExpr::New(Build(rhs->value), rhs->is_blocking);
+}
+
 auto ExprBuilder::Build(const Node* node) -> Expr* {
   switch (node->GetKind()) {
     case Node::kNumberLit:
       return Literal(NumberLiteral(node->span, node->As<cst::NumberLit>()->text, false));
+
+    case Node::kSelect:
+      return BuildSelect(node->As<cst::Select>());
+
+    case Node::kChannelSend:
+      return BuildSend(node->As<cst::ChannelSend>());
+
+    case Node::kChannelRecv:
+      return BuildRecv(node->As<cst::ChannelRecv>());
 
     case Node::kStringLit:
       return Literal(String::New(node->As<cst::StringLit>()->value));
@@ -2344,6 +2431,28 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
   if (const auto* var = ctx->callee->As<cst::VarRef>()) {
     const auto& name = var->name.text;
 
+    if (name == "channel") {
+      if (current_function_name_ == "view")
+        Error(ctx, "`view` must be pure and cannot create channels");
+
+      if (ctx->args.size() > 1)
+        Error(ctx, std::format("`channel` takes at most 1 argument (capacity), got {}", ctx->args.size()));
+
+      Expr* cap = ctx->args.empty() ? Literal(Int::New(0)) : Build(ctx->args[0]);
+      return ChanNewExpr::New(new NamedTypeExpr("Any"), cap);
+    }
+
+    // `close(ch)` -> `None!`
+    if (name == "close") {
+      if (current_function_name_ == "view")
+        Error(ctx, "`view` must be pure and cannot close channels");
+
+      if (ctx->args.size() != 1)
+        Error(ctx, std::format("`close` takes exactly 1 channel argument, got {}", ctx->args.size()));
+
+      return CloseExpr::New(Build(ctx->args[0]));
+    }
+
     if (name == "hex") {
       const auto args = BuildArgs(ctx->args);
       if (args.size() != 1)
@@ -2670,9 +2779,10 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
                                     ": MyConcept<T> = ...`)");
 
     auto value = Build(binding->value);
-    if (binding->annotation != nullptr && !InTest() && IsExternalSealedTypeNode(binding->annotation)) {
-      if (binding->value->Is<cst::RecordLit>() || binding->value->Is<cst::RecordUpdate>())
-        Error(binding->value, "cannot construct or mutate a `sealed` record type outside its defining module");
+    if (auto* chan_new = value->AsChanNew(); chan_new && binding->annotation != nullptr) {
+      if (const auto* chan_annot = binding->annotation->As<cst::ChanType>()) {
+        chan_new->SetElement(BuildType(chan_annot->inner));
+      }
     }
 
     if (binding->annotation != nullptr)
@@ -2735,6 +2845,10 @@ auto ExprBuilder::SubstituteTypeParams(TypeExpr* type, const std::unordered_map<
       fields.push_back({f.name, SubstituteTypeParams(f.type, sub), f.optional});
 
     return new RecordTypeExpr(std::move(fields));
+  }
+
+  if (const auto* chan = type->AsChan()) {
+    return new ChanTypeExpr(chan->GetDirection(), SubstituteTypeParams(chan->GetElement(), sub));
   }
 
   if (const auto* onion = type->AsUnion()) {

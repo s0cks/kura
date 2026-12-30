@@ -42,6 +42,7 @@ enum Tag : uint64_t {
   kTagHandle = 14,
   kTagVoid = 15,
   kTagTuple = 16,
+  kTagChan = 17,
 };
 
 static constexpr const uint64_t kVariantBit = 1ULL << 63;
@@ -168,6 +169,8 @@ inline constexpr double kSliderInset = 8.0;
 auto MakeString(std::string_view value) -> KuraValue;
 
 auto NewRecordObj(const uint64_t capacity) -> kura::heap::RecordObj*;
+
+void DestroyChannelObj(void* chan_ptr);
 }  // namespace kura::rt
 
 // clang-format off
@@ -260,7 +263,15 @@ auto NewRecordObj(const uint64_t capacity) -> kura::heap::RecordObj*;
   V(kura_rt_bench_invoke)         \
   V(kura_rt_bench_end)            \
   V(kura_rt_bench_suite_end)      \
-  V(kura_rt_init)
+  V(kura_rt_init)                 \
+  V(kura_rt_chan_new)             \
+  V(kura_rt_chan_try_send)        \
+  V(kura_rt_chan_try_recv)        \
+  V(kura_rt_chan_close)           \
+  V(kura_rt_chan_send_suspend)    \
+  V(kura_rt_chan_recv_suspend)    \
+  V(kura_rt_chan_select_suspend)  \
+  V(kura_rt_chan_select_poll)
 // clang-format on
 
 extern "C" {
@@ -624,6 +635,23 @@ int kura_rt_event_slide(int phase, double x, double y, KuraValue* message);
 int kura_rt_event_outside(double x, double y, uint64_t index, KuraValue* message);
 // The containers a frame's drawing registered, forgotten with the places.
 void kura_rt_scrollers_clear();
+}
+
+extern "C" {
+typedef struct KuraSelectCase {
+  void* chan;
+  bool is_send;
+  KuraValue value;
+} KuraSelectCase;
+
+void* kura_rt_chan_new(int64_t capacity);
+int64_t kura_rt_chan_try_send(void* chan, uint64_t tag, uint64_t bits);
+int64_t kura_rt_chan_try_recv(void* chan, KuraValue* out_val);
+bool kura_rt_chan_close(void* chan);
+void kura_rt_chan_send_suspend(void* frame, void* chan, uint64_t tag, uint64_t bits);
+void kura_rt_chan_recv_suspend(void* frame, void* chan);
+int64_t kura_rt_chan_select_poll(const KuraSelectCase* cases, uint64_t count, KuraValue* out_payload);
+void kura_rt_chan_select_suspend(void* frame, const KuraSelectCase* cases, uint64_t count);
 }
 
 #endif  // KURA_RUNTIME_ABI_H

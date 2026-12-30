@@ -140,6 +140,36 @@ LOWER_FN(FailibleType) {
   return parts;
 }
 
+LOWER_FN(SelectArm) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(Select) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(ChanType) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(ChannelSend) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(ChannelRecv) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
 LOWER_FN(LawDecl) {
   Parts parts{};
   parts.push_back(rhs.is_static ? "static-law " : "law ");

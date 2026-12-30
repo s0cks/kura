@@ -13,6 +13,7 @@
 #include "compiler/frontend/cst/token.h"
 #include "compiler/frontend/source.h"
 #include "runtime/assert_op.h"
+#include "runtime/channel.h"
 
 namespace kura::cst {
 // The syntax tree is *only* syntax: it mirrors what was written, keeps a Span
@@ -51,6 +52,7 @@ namespace kura::cst {
   V(FunctionType)        \
   V(UnionType)           \
   V(IntersectionType)    \
+  V(ChanType)            \
   V(NumberLit)           \
   V(StringLit)           \
   V(BoolLit)             \
@@ -108,6 +110,10 @@ namespace kura::cst {
   V(Ensures)             \
   V(Uses)                \
   V(GivenExpr)           \
+  V(SelectArm)           \
+  V(Select)              \
+  V(ChannelSend)         \
+  V(ChannelRecv)         \
   V(LawDecl)             \
   V(Defer)
 // clang-format on
@@ -1210,10 +1216,12 @@ struct Call : Node {
   Node* callee = nullptr;
   bool optional = false;
   std::vector<Node*> args{};
+  std::vector<Node*> type_args{};
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, callee);
     detail::VisitAll(fn, args);
+    detail::VisitAll(fn, type_args);
   }
 
   auto HasPlaceholder() const -> bool;
@@ -1472,6 +1480,67 @@ struct FailibleType : Node {
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, inner);
+  }
+};
+
+struct ChanType : Node {
+  DEFINE_NODE(ChanType);
+  ChanDir dir = ChanDir::kBoth;
+  Node* inner = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, inner);
+  }
+};
+
+struct ChannelSend : Node {
+  DEFINE_NODE(ChannelSend);
+  Node* channel = nullptr;
+  Node* value = nullptr;
+  bool is_blocking = true;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, channel);
+    detail::Visit(fn, value);
+  }
+};
+
+struct ChannelRecv : Node {
+  DEFINE_NODE(ChannelRecv);
+  Node* value = nullptr;
+  bool is_blocking = true;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, value);
+  }
+};
+
+struct SelectArm : Node {
+  enum Mode : uint8_t {
+    kDefault,
+    kRecv,
+    kSend,
+  };
+
+  DEFINE_NODE(SelectArm);
+  Mode mode = kRecv;
+  Name binding{};
+  Node* op = nullptr;
+  Node* body = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, op);
+    detail::Visit(fn, body);
+  }
+};
+static_assert(HasBody<SelectArm>);
+
+struct Select : Node {
+  DEFINE_NODE(Select);
+  std::vector<Node*> arms{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, arms);
   }
 };
 

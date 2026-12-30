@@ -1,12 +1,14 @@
 #ifndef KURA_IR_H
 #define KURA_IR_H
 
+#include <clang/Basic/TypeTraits.h>
 #include <functional>
 #include <string>
 
 #include "compiler/dom/kind.h"
 #include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/math_op.h"
+#include "frontend/expr/type_expr.h"
 #include "runtime/binary_op.h"
 #include "runtime/color.h"
 #include "runtime/object.h"
@@ -118,7 +120,13 @@ class Inserter;
   V(BenchmarkKeep)              \
   V(BenchmarkTimer)             \
   V(BenchmarkStart)             \
-  V(BenchmarkStop)
+  V(BenchmarkStop)              \
+  V(NewChan)                    \
+  V(TrySend)                    \
+  V(TryRecv)                    \
+  V(Close)                      \
+  V(SuspendChan)                \
+  V(Select)
 
 class Instruction;
 class EntryInstr;
@@ -449,7 +457,7 @@ using ValueList = std::vector<Value*>;
   }
 
 #define HAS_INPUT_LIST                                           \
- private:                                                        \
+ protected:                                                      \
   ValueList inputs_{};                                           \
                                                                  \
  protected:                                                      \
@@ -2613,6 +2621,184 @@ class UnwrapErrorInstr : public TemplateDefinition<1> {
  public:
   static inline auto New(Value* rhs) -> UnwrapErrorInstr* {
     return new UnwrapErrorInstr(rhs);
+  }
+};
+
+class NewChanInstr : public TemplateDefinition<1> {
+ private:
+  expr::TypeExpr* element_ = nullptr;
+
+ public:
+  NewChanInstr(expr::TypeExpr* element, Value* cap) :
+    element_(element) {
+    SetCapacity(cap);
+  }
+  ~NewChanInstr() override = default;
+
+  auto GetElement() const -> expr::TypeExpr* {
+    return element_;
+  }
+
+  void SetElement(expr::TypeExpr* rhs) {
+    element_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(Capacity, 0);
+  DECLARE_INSTRUCTION_TYPE(NewChan);
+
+ public:
+  static inline auto New(expr::TypeExpr* element, Value* cap) -> NewChanInstr* {
+    return new NewChanInstr(element, cap);
+  }
+};
+
+class TrySendInstr : public TemplateDefinition<2> {
+ public:
+  TrySendInstr(Value* target, Value* value) {
+    SetTarget(target);
+    SetValue(value);
+  }
+  ~TrySendInstr() override = default;
+
+  HAS_NAMED_INPUT(Target, 0);
+  HAS_NAMED_INPUT(Value, 1);
+  DECLARE_INSTRUCTION_TYPE(TrySend);
+
+ public:
+  static inline auto New(Value* target, Value* value) -> TrySendInstr* {
+    return new TrySendInstr(target, value);
+  }
+};
+
+class TryRecvInstr : public TemplateDefinition<1> {
+ public:
+  explicit TryRecvInstr(Value* target) {
+    SetTarget(target);
+  }
+  ~TryRecvInstr() override = default;
+
+  HAS_NAMED_INPUT(Target, 0);
+  DECLARE_INSTRUCTION_TYPE(TryRecv);
+
+ public:
+  static inline auto New(Value* target) -> TryRecvInstr* {
+    return new TryRecvInstr(target);
+  }
+};
+
+class CloseInstr : public TemplateDefinition<1> {
+ public:
+  explicit CloseInstr(Value* target) {
+    SetTarget(target);
+  }
+  ~CloseInstr() override = default;
+
+  HAS_NAMED_INPUT(Target, 0);
+  DECLARE_INSTRUCTION_TYPE(Close);
+
+ public:
+  static inline auto New(Value* target) -> CloseInstr* {
+    return new CloseInstr(target);
+  }
+};
+
+class SuspendChanInstr : public DynamicTemplateInstruction {
+ private:
+  bool is_send_;
+  TargetEntryInstr* target_;
+  uint32_t step_;
+
+ public:
+  SuspendChanInstr(bool is_send, Value* channel, Value* value, TargetEntryInstr* target, uint32_t step) :
+    is_send_(is_send),
+    target_(target),
+    step_(step) {
+    inputs_.push_back(channel);
+    if (is_send && value)
+      inputs_.push_back(value);
+  }
+  ~SuspendChanInstr() override = default;
+
+  auto IsSend() const -> bool {
+    return is_send_;
+  }
+
+  auto GetChannel() const -> Value* {
+    return GetInputAt(0);
+  }
+
+  auto GetValue() const -> Value* {
+    return is_send_ ? GetInputAt(1) : nullptr;
+  }
+
+  auto GetTarget() const -> TargetEntryInstr* {
+    return target_;
+  }
+
+  auto GetStep() const -> uint32_t {
+    return step_;
+  }
+
+  DECLARE_INSTRUCTION_TYPE(SuspendChan);
+
+ public:
+  static inline auto New(bool is_send, Value* channel, Value* value, TargetEntryInstr* target, uint32_t step)
+      -> SuspendChanInstr* {
+    return new SuspendChanInstr(is_send, channel, value, target, step);
+  }
+};
+
+class SelectInstr : public DynamicTemplateDefinition {
+ public:
+  struct CaseMeta {
+    bool is_send;
+    uint32_t chan_input_idx;
+    uint32_t val_input_idx;  // UINT32_MAX if !is_send
+  };
+
+ private:
+  std::vector<CaseMeta> cases_{};
+  bool has_default_ = false;
+  TargetEntryInstr* target_ = nullptr;
+  uint32_t step_ = 0;
+
+ public:
+  SelectInstr(ValueList inputs, std::vector<CaseMeta> cases, bool has_default, TargetEntryInstr* target = nullptr,
+              uint32_t step = 0) :
+    cases_(std::move(cases)),
+    has_default_(has_default),
+    target_(target),
+    step_(step) {
+    inputs_ = std::move(inputs);
+  }
+  ~SelectInstr() override = default;
+
+  auto GetCases() const -> const std::vector<CaseMeta>& {
+    return cases_;
+  }
+
+  auto HasDefault() const -> bool {
+    return has_default_;
+  }
+
+  auto IsBlocking() const -> bool {
+    return !has_default_;
+  }
+
+  auto GetTarget() const -> TargetEntryInstr* {
+    return target_;
+  }
+
+  auto GetStep() const -> uint32_t {
+    return step_;
+  }
+
+  DECLARE_INSTRUCTION_TYPE(Select);
+
+ public:
+  static inline auto New(ValueList inputs, std::vector<CaseMeta> cases, bool has_default,
+                         TargetEntryInstr* target = nullptr, uint32_t step = 0) -> SelectInstr* {
+    return new SelectInstr(std::move(inputs), std::move(cases), has_default, target, step);
   }
 };
 

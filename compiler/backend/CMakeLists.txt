@@ -45,6 +45,7 @@ target_sources(kura-compiler
          runtime_layout.cc
          session.cc
          runtime_coro.cc
+         runtime_channel.cc
          runtime_renderer.cc
          runtime_tooltip.cc
          type_analysis.cc

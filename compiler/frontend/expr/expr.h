@@ -69,7 +69,13 @@ namespace kura::expr {
   V(Defer)               \
   V(BenchmarkKeep)       \
   V(BenchmarkLoop)       \
-  V(BenchmarkTimer)
+  V(BenchmarkTimer)      \
+  V(ChanNew)             \
+  V(Send)                \
+  V(Recv)                \
+  V(Close)               \
+  V(Select)              \
+  V(SelectArm)
 
 class Expr;
 // clang-format off
@@ -96,6 +102,22 @@ class ExprVisitor {
   // clang-format off
 #define DEFINE_VISIT(Name) \
   virtual auto Visit##Name(Name##Expr*) -> VisitResult = 0;
+  FOR_EACH_EXPR(DEFINE_VISIT)
+#undef DEFINE_VISIT
+  // clang-format on
+};
+
+class BaseExprVisitor : public ExprVisitor {
+ protected:
+  BaseExprVisitor() = default;
+
+ public:
+  ~BaseExprVisitor() override = default;
+
+  // clang-format off
+#define DEFINE_VISIT(Name) \
+   auto Visit##Name(Name##Expr*) -> VisitResult override { return Continue(); }
+
   FOR_EACH_EXPR(DEFINE_VISIT)
 #undef DEFINE_VISIT
   // clang-format on
@@ -2090,6 +2112,276 @@ class CoalesceErrorExpr : public TemplateExpr<2> {
  public:
   static inline auto New(Expr* lhs, Expr* rhs, const bool pass) -> CoalesceErrorExpr* {
     return new CoalesceErrorExpr(lhs, rhs, pass);
+  }
+};
+
+class ChanNewExpr : public TemplateExpr<1> {
+ private:
+  TypeExpr* element_;
+
+ public:
+  ChanNewExpr(TypeExpr* element, Expr* capacity) :
+    element_(element) {
+    SetCapacity(capacity);
+  }
+  ~ChanNewExpr() override = default;
+
+  auto GetElement() const -> TypeExpr* {
+    return element_;
+  }
+
+  auto SetElement(TypeExpr* rhs) {
+    element_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(Capacity, 0);
+  DECLARE_EXPR_TYPE(ChanNew);
+
+ public:
+  static inline auto New(TypeExpr* element, Expr* capacity) -> ChanNewExpr* {
+    return new ChanNewExpr(element, capacity);
+  }
+};
+
+class SendExpr : public TemplateExpr<2> {
+ private:
+  bool is_blocking_;
+
+ public:
+  SendExpr(Expr* channel, Expr* value, const bool is_blocking) :
+    is_blocking_(is_blocking) {
+    SetChannel(channel);
+    SetValue(value);
+  }
+  ~SendExpr() override = default;
+
+  auto IsBlocking() const -> bool {
+    return is_blocking_;
+  }
+
+  void SetBlocking(const bool rhs) {
+    is_blocking_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(Channel, 0);
+  HAS_NAMED_INPUT(Value, 1);
+  DECLARE_EXPR_TYPE(Send);
+
+ public:
+  static inline auto New(Expr* channel, Expr* value, const bool is_blocking) -> SendExpr* {
+    return new SendExpr(channel, value, is_blocking);
+  }
+
+  static inline auto NewUnblocking(Expr* channel, Expr* value) -> SendExpr* {
+    return New(channel, value, false);
+  }
+
+  static inline auto NewBlocking(Expr* channel, Expr* value) -> SendExpr* {
+    return New(channel, value, true);
+  }
+};
+
+class RecvExpr : public TemplateExpr<1> {
+ private:
+  bool is_blocking_;
+
+ public:
+  RecvExpr(Expr* channel, const bool is_blocking) :
+    is_blocking_(is_blocking) {
+    SetChannel(channel);
+  }
+  ~RecvExpr() override = default;
+
+  auto IsBlocking() const -> bool {
+    return is_blocking_;
+  }
+
+  void SetBlocking(const bool rhs) {
+    is_blocking_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(Channel, 0);
+  DECLARE_EXPR_TYPE(Recv);
+
+ public:
+  static inline auto New(Expr* channel, const bool is_blocking) -> RecvExpr* {
+    return new RecvExpr(channel, is_blocking);
+  }
+
+  static inline auto NewUnblocking(Expr* channel) -> RecvExpr* {
+    return New(channel, false);
+  }
+
+  static inline auto NewBlocking(Expr* channel) -> RecvExpr* {
+    return New(channel, true);
+  }
+};
+
+class CloseExpr : public TemplateExpr<1> {
+ public:
+  explicit CloseExpr(Expr* target) {
+    SetTarget(target);
+  }
+  ~CloseExpr() override = default;
+
+  HAS_NAMED_INPUT(Target, 0);
+  DECLARE_EXPR_TYPE(Close);
+
+ public:
+  static inline auto New(Expr* target) -> CloseExpr* {
+    return new CloseExpr(target);
+  }
+};
+
+class SelectArmExpr : public TemplateExpr<3> {
+ public:
+  enum Kind : uint8_t {
+    kRecv,
+    kSend,
+    kDefault,
+  };
+
+ private:
+  Kind kind_;
+  LocalVariable* binding_;
+
+ public:
+  SelectArmExpr(Kind kind, LocalVariable* binding, Expr* channel, Expr* value, Expr* body) :
+    kind_(kind),
+    binding_(binding) {
+    SetChannel(channel);
+    SetValue(value);
+    SetBody(body);
+  }
+  ~SelectArmExpr() override = default;
+
+  auto GetBinding() const -> LocalVariable* {
+    return binding_;
+  }
+
+  void SetBinding(LocalVariable* rhs) {
+    binding_ = rhs;
+  }
+
+  void SetKind(Kind rhs) {
+    kind_ = rhs;
+  }
+
+  inline void SetRecv() {
+    return SetKind(kRecv);
+  }
+
+  inline void SetSend() {
+    return SetKind(kSend);
+  }
+
+  inline void SetDefault() {
+    return SetKind(kDefault);
+  }
+
+  auto GetKind() const -> Kind {
+    return kind_;
+  }
+
+  inline auto IsRecv() const -> bool {
+    return kind_ == kRecv;
+  }
+
+  inline auto IsSend() const -> bool {
+    return kind_ == kSend;
+  }
+
+  inline auto IsDefault() const -> bool {
+    return kind_ == kDefault;
+  }
+
+  HAS_NAMED_INPUT(Channel, 0);
+  HAS_NAMED_INPUT(Value, 1);
+  HAS_NAMED_INPUT(Body, 2);
+  DECLARE_EXPR_TYPE(SelectArm);
+
+ public:
+  static inline auto New(Kind kind, LocalVariable* binding, Expr* channel, Expr* value, Expr* body) -> SelectArmExpr* {
+    return new SelectArmExpr(kind, binding, channel, value, body);
+  }
+
+  static inline auto NewDefault(LocalVariable* binding, Expr* channel, Expr* value, Expr* body) -> SelectArmExpr* {
+    return New(kDefault, binding, channel, value, body);
+  }
+
+  static inline auto NewSend(LocalVariable* binding, Expr* channel, Expr* value, Expr* body) -> SelectArmExpr* {
+    return New(kSend, binding, channel, value, body);
+  }
+
+  static inline auto NewRecv(LocalVariable* binding, Expr* channel, Expr* value, Expr* body) -> SelectArmExpr* {
+    return New(kRecv, binding, channel, value, body);
+  }
+};
+
+using SelectArmList = std::vector<SelectArmExpr*>;
+
+class SelectExpr : public Expr {
+ public:
+  explicit SelectExpr(SelectArmList arms) :
+    arms_(std::move(arms)) {}
+  ~SelectExpr() override = default;
+
+  void AddArm(SelectArmExpr* rhs) {
+    arms_.push_back(rhs);
+  }
+
+  auto HasDefault() const -> bool {
+    for (const auto& arm : arms_) {
+      if (arm->IsDefault())
+        return true;
+    }
+
+    return false;
+  }
+
+  auto GetNumberOfChildren() const -> uint64_t override {
+    return GetNumberOfArms();
+  }
+
+  auto GetChildAt(const uint64_t idx) const -> Expr* override {
+    return GetArmAt(idx);
+  }
+
+  auto HasChildren() const -> bool override {
+    return !arms_.empty();
+  }
+
+  auto HasChildAt(const uint64_t idx) const -> bool override {
+    return GetChildAt(idx) != nullptr;
+  }
+
+  auto VisitChildren(ExprVisitor* vis) -> VisitResult override {
+    if (!vis)
+      return false;
+
+    for (const auto& arm : arms_) {
+      if (!arm->Accept(vis))
+        return false;
+    }
+
+    return true;
+  }
+
+  auto VisitChildren(std::function<VisitResult(Expr*)> vis) -> VisitResult override {
+    for (const auto& arm : arms_) {
+      if (!vis(arm))
+        return false;
+    }
+
+    return true;
+  }
+
+  _HAS_NAMED_INPUT_LIST(Arm, Arms, SelectArmExpr, arms_);
+  DECLARE_EXPR_TYPE(Select);
+
+ public:
+  static inline auto New(ArmList arms) -> SelectExpr* {
+    return new SelectExpr(std::move(arms));
   }
 };
 

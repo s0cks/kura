@@ -204,6 +204,182 @@ auto EffectVisitor::VisitDefer(expr::DeferExpr* expr) -> VisitResult {
   return true;
 }
 
+auto EffectVisitor::VisitChanNew(expr::ChanNewExpr* expr) -> VisitResult {
+  const auto cap = Eval(expr->GetCapacity());
+  if (!cap)
+    return false;
+
+  ReturnDefinition(NewChanInstr::New(expr->GetElement(), cap));
+  return true;
+}
+
+auto EffectVisitor::VisitSelectArm(expr::SelectArmExpr* expr) -> VisitResult {
+  return false;
+}
+
+auto EffectVisitor::VisitSelect(expr::SelectExpr* expr) -> VisitResult {
+  const auto& arms = expr->GetArms();
+  const bool has_default = expr->HasDefault();
+
+  ValueList inputs{};
+  std::vector<SelectInstr::CaseMeta> cases{};
+  std::vector<size_t> arm_to_case_idx(arms.size(), SIZE_MAX);
+
+  for (size_t i = 0; i < arms.size(); i++) {
+    const auto* arm = arms[i];
+    if (arm->IsDefault())
+      continue;
+
+    const auto ch = Eval(arm->GetChannel());
+    if (!ch)
+      return false;
+
+    const uint32_t chan_idx = static_cast<uint32_t>(inputs.size());
+    inputs.push_back(ch);
+
+    uint32_t val_idx = UINT32_MAX;
+    if (arm->IsSend()) {
+      const auto val = Eval(arm->GetValue());
+      if (!val)
+        return false;
+      val_idx = static_cast<uint32_t>(inputs.size());
+      inputs.push_back(val);
+    }
+
+    arm_to_case_idx[i] = cases.size();
+    cases.push_back(SelectInstr::CaseMeta{
+        .is_send = arm->IsSend(),
+        .chan_input_idx = chan_idx,
+        .val_input_idx = val_idx,
+    });
+  }
+
+  // `select_res` is a 2-tuple `(winning_case_index: Int, payload: Any)`
+  Value* select_res = nullptr;
+  if (has_default) {
+    select_res = Bind(SelectInstr::New(std::move(inputs), std::move(cases), /*has_default=*/true));
+  } else {
+    const uint32_t step = owner_->NextSuspendStep();
+    const auto resume_target = owner_->NewTarget("select.resume." + std::to_string(step));
+    owner_->Terminate(
+        SelectInstr::New(std::move(inputs), std::move(cases), /*has_default=*/false, resume_target, step));
+    owner_->Enter(resume_target);
+    select_res = Bind(ResumeValueInstr::New(step));
+  }
+
+  const auto zero = Bind(ConstantInstr::New(Int::New(0)));
+  const auto one = Bind(ConstantInstr::New(Int::New(1)));
+  const auto win_idx = Bind(LoadIndexInstr::New(select_res, zero));
+  const auto raw_payload = Bind(LoadIndexInstr::New(select_res, one));
+
+  struct Incoming {
+    EntryInstr* block;
+    Value* value;
+  };
+  std::vector<Incoming> incoming{};
+  const auto join = owner_->NewJoin("select.join");
+
+  size_t default_arm_idx = SIZE_MAX;
+  for (size_t i = 0; i < arms.size(); i++) {
+    if (arms[i]->IsDefault()) {
+      default_arm_idx = i;
+      continue;
+    }
+
+    const auto arm_bb = owner_->NewTarget("select.arm." + std::to_string(i));
+    const auto next_bb = owner_->NewTarget("select.next." + std::to_string(i));
+    const auto case_const = Bind(ConstantInstr::New(Int::New(static_cast<int64_t>(arm_to_case_idx[i]))));
+    const auto matches = Bind(BinaryOpInstr::New(BinaryOp::kEq, win_idx, case_const));
+    owner_->Terminate(BranchInstr::New(matches, arm_bb, next_bb, nullptr));
+
+    owner_->Enter(arm_bb);
+    if (LocalVariable* binding = arms[i]->GetBinding()) {
+      // Narrow `raw_payload` (`Any`) to `T!` (for recv) or `None!` (for send) via `CastInstr` or `UnwrapSelect`
+      owner_->Define(binding, raw_payload->GetDefinition());
+    }
+
+    Value* arm_val = nullptr;
+    if (!EvalArm(arms[i]->GetBody(), &arm_val))
+      return false;
+
+    incoming.push_back({owner_->block_, arm_val});
+    owner_->Terminate(GotoInstr::New(join));
+    owner_->Enter(next_bb);
+  }
+
+  // Fallback / default block (reached when `win_idx == -1` if `has_default`, or unreachable if `!has_default`)
+  if (default_arm_idx != SIZE_MAX) {
+    Value* def_val = nullptr;
+    if (!EvalArm(arms[default_arm_idx]->GetBody(), &def_val))
+      return false;
+    incoming.push_back({owner_->block_, def_val});
+    owner_->Terminate(GotoInstr::New(join));
+  } else {
+    // All cases covered; jump to join with `None` on unreachable fallthrough
+    incoming.push_back({owner_->block_, WantsValue() ? NoneValue() : nullptr});
+    owner_->Terminate(GotoInstr::New(join));
+  }
+
+  owner_->Enter(join);
+  if (WantsValue()) {
+    const auto phi = join->NewPhi();
+    for (const auto& in : incoming)
+      phi->AddIncoming(in.block, in.value);
+    ReturnValue(Bind(phi));
+  }
+
+  return true;
+}
+
+auto EffectVisitor::VisitSend(expr::SendExpr* expr) -> VisitResult {
+  const auto ch = Eval(expr->GetChannel());
+  if (!ch)
+    return false;
+
+  const auto val = Eval(expr->GetValue());
+  if (!val)
+    return false;
+
+  if (!expr->IsBlocking()) {
+    ReturnDefinition(TrySendInstr::New(ch, val));
+    return true;
+  }
+
+  const uint32_t step = owner_->NextSuspendStep();
+  const auto resume_target = owner_->NewTarget("chan.send.resume." + std::to_string(step));
+  owner_->Terminate(SuspendChanInstr::New(/*is_send=*/true, ch, val, resume_target, step));
+  owner_->Enter(resume_target);
+  ReturnDefinition(ResumeValueInstr::New(step));
+  return true;
+}
+
+auto EffectVisitor::VisitRecv(expr::RecvExpr* expr) -> VisitResult {
+  const auto ch = Eval(expr->GetChannel());
+  if (!ch)
+    return false;
+
+  if (!expr->IsBlocking()) {
+    ReturnDefinition(TryRecvInstr::New(ch));
+    return true;
+  }
+
+  const uint32_t step = owner_->NextSuspendStep();
+  const auto resume_target = owner_->NewTarget("chan.recv.resume." + std::to_string(step));
+  owner_->Terminate(SuspendChanInstr::New(/*is_send=*/false, ch, nullptr, resume_target, step));
+  owner_->Enter(resume_target);
+  ReturnDefinition(ResumeValueInstr::New(step));
+  return true;
+}
+
+auto EffectVisitor::VisitClose(expr::CloseExpr* expr) -> VisitResult {
+  const auto ch = Eval(expr->GetTarget());
+  if (!ch)
+    return false;
+
+  ReturnDefinition(CloseInstr::New(ch));
+  return true;
+}
+
 auto EffectVisitor::VisitAssert(expr::AssertExpr* expr) -> VisitResult {
   Value* cond = nullptr;
   Value* left = nullptr;

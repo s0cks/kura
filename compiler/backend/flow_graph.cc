@@ -151,7 +151,12 @@ void FlowGraph::Finalize() {
       result.push_back(go->GetTarget());
     } else if (const auto suspend = last->AsSuspend()) {
       result.push_back(suspend->GetTarget());
+    } else if (const auto susp_chan = last->AsSuspendChan()) {
+      result.push_back(susp_chan->GetTarget());
+    } else if (const auto sel = last->AsSelect(); sel && sel->IsBlocking()) {
+      result.push_back(sel->GetTarget());
     }
+
     return result;
   };
 
@@ -219,6 +224,10 @@ void FlowGraph::RebuildCFG() {
       result.push_back(go->GetTarget());
     } else if (const auto suspend = last->AsSuspend()) {
       result.push_back(suspend->GetTarget());
+    } else if (const auto susp_chan = last->AsSuspendChan()) {
+      result.push_back(susp_chan->GetTarget());
+    } else if (const auto sel = last->AsSelect(); sel && sel->IsBlocking()) {
+      result.push_back(sel->GetTarget());
     }
     return result;
   };

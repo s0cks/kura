@@ -9,13 +9,13 @@
 namespace kura::expr {
 // Prints an Expr tree as a single-line s-expression, e.g.
 //   (seq (set x 1) (binary + x 2))
-class ExprPrinter : Printer, public ExprVisitor {
+class ExprPrinter : Printer, public BaseExprVisitor {
   static constexpr const auto kDefaultIndent = 0;
 
  public:
   explicit ExprPrinter(std::ostream& stream, const Indent indent = {}) :
     Printer(stream, std::move(indent)),
-    ExprVisitor() {}
+    BaseExprVisitor() {}
   ~ExprPrinter() override = default;
 
   // clang-format off

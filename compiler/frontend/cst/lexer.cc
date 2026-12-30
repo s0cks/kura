@@ -344,7 +344,16 @@ class Lexer {
       case '<':
         if (n == '|')
           return two(Token::kPipeBack);
-        return n == '=' ? two(Token::kLe) : one(Token::kLt);
+        if (n == '=')
+          return two(Token::kLe);
+        if (n == '-')
+          return two(Token::kArrayLeft);
+        if (n == '?') {
+          if (Peek(2) == '-')
+            return three(Token::kTryArrayLeft);
+        }
+
+        return one(Token::kLt);
       case '>':
         return n == '=' ? two(Token::kGe) : one(Token::kGt);
       case '.':

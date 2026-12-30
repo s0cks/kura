@@ -203,10 +203,10 @@ static inline auto IsPascalCase(const std::string& str) -> bool {
 using K = Token;
 
 const auto kExpressionStart = K::Set({
-    K::kColorLit, K::kIdent, K::kUpperIdent, K::kLBrack, K::kLBrace,   K::kIf,     K::kMatch,  K::kFor,
-    K::kGhost,    K::kTilde, K::kAmp,        K::kGiven,  K::kCo,       K::kNumber, K::kString, K::kTrue,
-    K::kFalse,    K::kNone,  K::kPxLit,      K::kPctLit, K::kFrLit,    K::kWhen,   K::kHash,   K::kDirective,
-    K::kLParen,   K::kMinus, K::kBang,       K::kDotDot, K::kDotDotEq,
+    K::kColorLit, K::kIdent, K::kUpperIdent, K::kLBrack, K::kLBrace,   K::kIf,        K::kMatch,        K::kFor,
+    K::kGhost,    K::kTilde, K::kAmp,        K::kGiven,  K::kCo,       K::kNumber,    K::kString,       K::kTrue,
+    K::kFalse,    K::kNone,  K::kPxLit,      K::kPctLit, K::kFrLit,    K::kWhen,      K::kHash,         K::kDirective,
+    K::kLParen,   K::kMinus, K::kBang,       K::kDotDot, K::kDotDotEq, K::kArrayLeft, K::kTryArrayLeft, K::kSelect,
 });
 
 // Where parsing of a top level item can safely start again.
@@ -1237,6 +1237,23 @@ class TreeBuilder {
       return ref;
     }
 
+    if (Accept(K::kArrayLeft)) {
+      Expect(K::kChan);
+      auto* chan = New<ChanType>(begin);
+      chan->dir = ChanDir::kRecv;
+      chan->inner = ParseTypeMember();
+      chan->span = SpanFrom(begin);
+      return chan;
+    }
+
+    if (Accept(K::kChan)) {
+      auto* chan = New<ChanType>(begin);
+      chan->dir = Accept(K::kArrayLeft) ? ChanDir::kSend : ChanDir::kBoth;
+      chan->inner = ParseTypeMember();
+      chan->span = SpanFrom(begin);
+      return chan;
+    }
+
     Node* type = nullptr;
     const auto token = Peek();
     switch (token.kind) {
@@ -1688,6 +1705,74 @@ class TreeBuilder {
     return range;
   }
 
+  auto ParseSelect() -> Node* {
+    const auto begin = Here();
+    const auto select_token = Next();  // `select`
+    auto* node = New<Select>(begin);
+    const auto open = Peek();
+    if (!Expect(K::kLBrace)) {
+      node->span = SpanFrom(begin);
+      return node;
+    }
+
+    const auto kSelectArmStart = K::Set({K::kLet, K::kArrayLeft, K::kIdent, K::kUpperIdent, K::kLParen});
+    ParseDelimited(
+        K::kRBrace, open.span,
+        [&] {
+          const auto arm_begin = Here();
+          auto* arm = SelectArm::New(Span(arm_begin, arm_begin));
+
+          // `default => body` (`default` is a contextual identifier)
+          if (Is(K::kUnderscore) && PeekKind(1) == K::kFatArrow) {
+            Next();  // consume `default`
+            arm->mode = SelectArm::kDefault;
+          } else if (Accept(K::kLet)) {
+            // `let x = <-ch => body` or `let res = ch <- val => body`
+            arm->binding = ParseName("a binding name");
+            Expect(K::kAssign);
+            auto* op_expr = ParseOperation(4);
+            if (auto* recv = op_expr->As<ChannelRecv>(); recv && recv->is_blocking) {
+              arm->mode = SelectArm::kRecv;
+              arm->op = recv;
+            } else if (auto* send = op_expr->As<ChannelSend>(); send && send->is_blocking) {
+              arm->mode = SelectArm::kSend;
+              arm->op = send;
+            } else {
+              Report(DiagnosticCodes::kUnexpectedToken, op_expr->span,
+                     "expected a channel operation (`<-ch` or `ch <- val`) in `select` arm", "not a channel operation");
+              arm->op = NewError(op_expr->span.begin);
+            }
+          } else {
+            // Bare `<-ch => body` or `ch <- val => body`
+            auto* op_expr = ParseOperation(4);
+            if (auto* recv = op_expr->As<ChannelRecv>(); recv && recv->is_blocking) {
+              arm->mode = SelectArm::kRecv;
+              arm->op = recv;
+            } else if (auto* send = op_expr->As<ChannelSend>(); send && send->is_blocking) {
+              arm->mode = SelectArm::kSend;
+              arm->op = send;
+            } else {
+              Report(DiagnosticCodes::kUnexpectedToken, op_expr->span,
+                     "expected `let x = <-ch`, `<-ch`, `ch <- val`, or `default` in `select` arm",
+                     "invalid `select` arm");
+              arm->op = NewError(op_expr->span.begin);
+            }
+          }
+
+          Expect(K::kFatArrow);
+          arm->body = ParseExpression();
+          arm->span = SpanFrom(arm_begin);
+          node->arms.push_back(arm);
+        },
+        &kSelectArmStart);
+
+    if (node->arms.empty())
+      Report(DiagnosticCodes::kUnexpectedToken, select_token.span, "this `select` has no arms", "add at least one arm");
+
+    node->span = SpanFrom(begin);
+    return node;
+  }
+
   auto ParseOperation(const int min_precedence) -> Node* {
     // no NestingGuard: each recursive call here has a higher precedence, so
     // this can't nest deeper than the number of precedence levels
@@ -1713,6 +1798,17 @@ class TreeBuilder {
       if ((Is(K::kDotDot) || Is(K::kDotDotEq)) && min_precedence <= 2 && !had_range && !AtLineStart()) {
         lhs = ParseRange(begin, lhs);
         had_range = true;
+        continue;
+      }
+
+      if ((Is(K::kArrayLeft) || Is(K::kTryArrayLeft)) && min_precedence <= 4 && !AtLineStart()) {
+        const auto op = Next();  // consume `<-` or `<?-`
+        auto* send = New<ChannelSend>(begin);
+        send->channel = lhs;
+        send->is_blocking = (op.kind == K::kArrayLeft);
+        send->value = ParseOperation(5);
+        send->span = SpanFrom(begin);
+        lhs = send;
         continue;
       }
 
@@ -1774,6 +1870,18 @@ class TreeBuilder {
       unary->operand = ParseUnary();
       unary->span = SpanFrom(begin);
       return unary;
+    } else if (Is(K::kArrayLeft)) {
+      Next();
+      auto* recv = New<ChannelRecv>(begin);
+      recv->value = ParsePrimary();
+      recv->is_blocking = true;
+      return recv;
+    } else if (Is(K::kTryArrayLeft)) {
+      Next();
+      auto* recv = New<ChannelRecv>(begin);
+      recv->value = ParsePrimary();
+      recv->is_blocking = false;
+      return recv;
     }
 
     return ParsePostfix();
@@ -1826,7 +1934,7 @@ class TreeBuilder {
           member->span = SpanFrom(begin);
           expr = member;
         }
-      } else if (Is(K::kLParen)) {
+      } else if (Is(K::kLParen) && !AtLineStart()) {
         const auto open = Next();
         auto* call = New<Call>(begin);
         call->callee = expr;
@@ -2772,10 +2880,13 @@ class TreeBuilder {
         number->text = Text(token.span);
         return number;
       }
+
       case K::kGiven:
         return ParseGiven();
+
       case K::kString:
         return ParseStringExpr();
+
       case K::kUnderscore: {
         Next();
         if (pipe_depth_ == 0 && contract_ensures_depth_ == 0) {
@@ -2783,8 +2894,10 @@ class TreeBuilder {
                  "`_` can only be used as a whole argument of a call, or inside a `|>` stage", "not allowed here")
               .WithHelp("`add(_, 10)` is a function waiting for its first argument, and `x |> add(_, 10)` fills it in");
         }
+
         return New<Placeholder>(begin);
       }
+
       case K::kTrue:
       case K::kFalse: {
         Next();
@@ -2792,6 +2905,7 @@ class TreeBuilder {
         boolean->value = token.kind == K::kTrue;
         return boolean;
       }
+
       case K::kGhost:
       case K::kTilde: {
         Next();  // consume `ghost` or `~`
@@ -2819,21 +2933,25 @@ class TreeBuilder {
                    "expected `(...)` or `{ ... }` here");
         return NewError(begin);
       }
+
       case K::kNone:
         Next();
         return New<NoneLit>(begin);
+
       case K::kPxLit:
       case K::kPctLit:
       case K::kFrLit:
       case K::kColorLit:
         Next();
         return MakeUnit(token);
+
       case K::kIdent: {
         Next();
         auto* ref = New<VarRef>(begin);
         ref->name = MakeName(token.span, Text(token.span));
         return ref;
       }
+
       case K::kUpperIdent: {
         const auto name_text = Text(token.span);
         if (IsCastTarget(name_text) && PeekKind(1) == K::kLParen) {
@@ -2849,6 +2967,7 @@ class TreeBuilder {
               ReportHere(DiagnosticCodes::kUnexpectedToken, "`" + name_text + "()` requires 1 argument",
                          "expected an expression here");
             }
+
             cast->value = NewMissing();
           } else {
             cast->value = ParseExpression();
@@ -2858,6 +2977,7 @@ class TreeBuilder {
               SkipUntil(K::Set({K::kRParen}));
             }
           }
+
           ExpectClosing(K::kRParen, open.span);
           cast->span = SpanFrom(begin);
           return cast;
@@ -2868,18 +2988,25 @@ class TreeBuilder {
         ref->name = MakeName(token.span, name_text);
         return ref;
       }
+
       case K::kLBrack:
         return ParseSeqLiteral();
+
       case K::kLBrace:
         return ParseBraced();
+
       case K::kIf:
         return ParseIf();
+
       case K::kWhen:
         return ParseWhen();
+
       case K::kMatch:
         return ParseMatch();
+
       case K::kFor:
         return ParseFor();
+
       case K::kDirective: {
         auto directives = ParseDirectives();
         if (!Is(K::kHash)) {
@@ -2888,13 +3015,17 @@ class TreeBuilder {
               .WithLabel(directives.back()->span, "directives in an expression apply to the element after them");
           return NewError(begin);
         }
+
         return ParseUiElement(std::move(directives));
       }
+
       case K::kHash:
         return ParseUiElement({});
+
       case K::kLParen: {
         if (!in_guard_ && !in_contract_clause_ && LooksLikeLambda())
           return ParseLambda();
+
         const auto open = Next();
         FlagScope no_guard(in_guard_, false);
         FlagScope no_condition(no_brace_pattern_, false);
@@ -2915,6 +3046,7 @@ class TreeBuilder {
             arg->span = SpanFrom(spread_tok.span.begin);
             return arg;
           }
+
           return ParseExpression();
         };
 
@@ -2925,6 +3057,7 @@ class TreeBuilder {
                    "spread `...` is only valid inside a tuple, record, list, or call", "unexpected `...`");
             return NewError(begin);
           }
+
           auto* paren = New<Paren>(begin);
           paren->inner = first;
           ExpectClosing(K::kRParen, open.span);
@@ -2940,15 +3073,18 @@ class TreeBuilder {
         tuple->span = SpanFrom(begin);
         return tuple;
       }
+
       case K::kElse:
         ReportHere(DiagnosticCodes::kDuplicateElse, "this `else` has no `if` to belong to", "no matching `if`")
             .WithHelp("an `else` must directly follow the closing `}` of an `if` block");
         return NewMissing();
+
       case K::kBinMinus:
         ReportHere(DiagnosticCodes::kUnexpectedToken, "expected an expression, found `-`",
                    "expected an expression here")
             .WithHelp("a negative number is written without a space, like `-1`");
         return NewMissing();
+
       case K::kCo: {
         Next();  // `co`
         if (!Is(K::kLParen) || !LooksLikeLambda()) {
@@ -2956,10 +3092,15 @@ class TreeBuilder {
                      "expected a coroutine lambda here");
           return NewError(begin);
         }
+
         auto* lam = static_cast<Lambda*>(ParseLambda(/*is_co=*/true));
         lam->span = SpanFrom(begin);
         return lam;
       }
+
+      case K::kSelect:
+        return ParseSelect();
+
       default:
         ExpectedHere("an expression");
         return NewMissing();

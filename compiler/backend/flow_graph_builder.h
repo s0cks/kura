@@ -86,8 +86,37 @@ class FreeLocals : public expr::ExprVisitor {
     return true;
   }
 
+  auto VisitSelectArm(expr::SelectArmExpr* expr) -> VisitResult override {
+    return Walk(expr->GetChannel()) && Walk(expr->GetValue()) && Walk(expr->GetBody());
+  }
+
+  auto VisitSelect(expr::SelectExpr* expr) -> VisitResult override {
+    for (const auto arm : expr->GetArms()) {
+      if (!Walk(arm))
+        return false;
+    }
+
+    return true;
+  }
+
   auto VisitResume(expr::ResumeExpr* expr) -> VisitResult override {
     return Walk(expr->GetValue());
+  }
+
+  auto VisitSend(expr::SendExpr* expr) -> VisitResult override {
+    return Walk(expr->GetChannel()) && Walk(expr->GetValue());
+  }
+
+  auto VisitRecv(expr::RecvExpr* expr) -> VisitResult override {
+    return Walk(expr->GetChannel());
+  }
+
+  auto VisitChanNew(expr::ChanNewExpr* expr) -> VisitResult override {
+    return Walk(expr->GetCapacity());
+  }
+
+  auto VisitClose(expr::CloseExpr* expr) -> VisitResult override {
+    return Walk(expr->GetTarget());
   }
 
   auto VisitWith(expr::WithExpr* expr) -> VisitResult override {

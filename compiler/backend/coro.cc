@@ -7,12 +7,28 @@ namespace kura {
 using DefSet = std::unordered_set<Definition*>;
 
 SIMPLE_PASS_FN(CoroLayoutBuilder) {
-  std::vector<std::pair<EntryInstr*, SuspendInstr*>> suspends{};
+  struct SuspendPoint {
+    EntryInstr* block;
+    Instruction* instr;
+    TargetEntryInstr* target;
+    uint32_t step;
+  };
+
+  std::vector<SuspendPoint> suspends{};
   for (EntryInstr* blk : GetOwner()->GetReversePostorder()) {
     if (GetOwner()->IsDead(blk))
       continue;
-    if (Instruction* last = GetOwner()->GetTerminator(blk); last && last->IsSuspend())
-      suspends.emplace_back(blk, last->AsSuspend());
+
+    Instruction* last = GetOwner()->GetTerminator(blk);
+    if (!last)
+      continue;
+
+    if (const auto* s = last->AsSuspend())
+      suspends.push_back({blk, last, s->GetTarget(), s->GetStep()});
+    else if (const auto* sc = last->AsSuspendChan())
+      suspends.push_back({blk, last, sc->GetTarget(), sc->GetStep()});
+    else if (const auto* sel = last->AsSelect(); sel && sel->IsBlocking())
+      suspends.push_back({blk, last, sel->GetTarget(), sel->GetStep()});
   }
 
   if (suspends.empty())
@@ -114,9 +130,9 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
     return slot_idx;
   };
 
-  for (const auto& [suspend_blk, suspend] : suspends) {
-    TargetEntryInstr* resume_blk = suspend->GetTarget();
-    const uint32_t step = suspend->GetStep();
+  for (const auto& sp : suspends) {
+    TargetEntryInstr* resume_blk = sp.target;
+    const uint32_t step = sp.step;
 
     // Locate ResumeValueInstr at the top of resume_blk
     ResumeValueInstr* resume_val = nullptr;
@@ -133,7 +149,7 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
         .step = step,
         .resume_block = resume_blk,
         .resume_value = resume_val,
-        .active_defers = active_defers_at_end[suspend_blk],
+        .active_defers = active_defers_at_end[sp.block],
     };
 
     // Sort live_in definitions by InstructionId for deterministic frame layout
@@ -151,7 +167,7 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
         step_info.live_arc_slots.push_back(slot);
 
       // Spill right before SuspendInstr
-      Instruction::InsertBefore(suspend, StoreFrameInstr::New(slot, Value::New(def)));
+      Instruction::InsertBefore(sp.instr, StoreFrameInstr::New(slot, Value::New(def)));
 
       // Reload at start of resume_blk
       auto* reload = LoadFrameInstr::New(slot);

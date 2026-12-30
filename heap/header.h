@@ -78,6 +78,7 @@ enum class ObjKind : uint8_t {
   kNode,
   kClosure,
   kBox,
+  kChan,
 
 #define DEFINE_KIND(Name) k##Name,
   FOR_EACH_SYNTAX_NODE(DEFINE_KIND)

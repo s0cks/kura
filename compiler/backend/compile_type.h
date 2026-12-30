@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "heap/color_model.h"
+#include "runtime/channel.h"
 
 namespace kura {
 class CompileType {
@@ -34,6 +35,7 @@ class CompileType {
     kHandle,
     kTuple,
     kDistinct,
+    kChan,
 
 #define DEFINE_KIND(Name) k##Name,
     FOR_EACH_COLOR_MODEL(DEFINE_KIND)
@@ -57,6 +59,7 @@ class CompileType {
   CompileType* result_ = nullptr;        // Function
   std::vector<CompileType*> members_{};  // Union, sorted, flattened
   CompileType* underlying_ = nullptr;
+  ChanDir dir_ = ChanDir::kBoth;
 
   explicit CompileType(const Kind kind) :
     kind_(kind) {}
@@ -99,6 +102,7 @@ class CompileType {
   DEFINE_KIND_CHECK(Record)
   DEFINE_KIND_CHECK(Variant)
   DEFINE_KIND_CHECK(Function)
+  DEFINE_KIND_CHECK(Chan);
   DEFINE_KIND_CHECK(Union)
   DEFINE_KIND_CHECK(Handle)
   DEFINE_KIND_CHECK(Tuple)
@@ -131,6 +135,22 @@ class CompileType {
 
   auto GetHandleName() const -> const std::string& {
     return name_;
+  }
+
+  auto GetChanDir() const -> ChanDir {
+    return dir_;
+  }
+
+  auto IsBothChanDir() const -> bool {
+    return dir_ == ChanDir::kBoth;
+  }
+
+  auto IsSendChanDir() const -> bool {
+    return dir_ == ChanDir::kSend;
+  }
+
+  auto IsRecvChanDir() const -> bool {
+    return dir_ == ChanDir::kRecv;
   }
 
   auto GetPayload() const -> CompileType* {
@@ -225,6 +245,7 @@ class CompileType {
   static auto Variant(const std::string& name, CompileType* payload = nullptr) -> CompileType*;
   static auto Function(std::vector<CompileType*> params, CompileType* result) -> CompileType*;
   static auto Union(std::vector<CompileType*> members) -> CompileType*;
+  static auto Chan(ChanDir dir, CompileType* element) -> CompileType*;
 };
 
 static inline auto VectorPropertyLane(CompileType* obj_ty, std::string_view prop) -> std::optional<uint32_t> {

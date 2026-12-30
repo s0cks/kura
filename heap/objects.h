@@ -275,6 +275,15 @@ struct ColorObj : HeapObject {
 };
 static_assert(sizeof(ColorObj) == 32);
 
+struct ChanObj : HeapObject {
+  void* state;  // Pointer to `kura::rt::ChannelState` (freed on `kura_rt_destroy`)
+
+  static constexpr auto PayloadSize() -> uword {
+    return sizeof(void*);
+  }
+};
+static_assert(sizeof(ChanObj) == 16);
+
 auto NewColor(Heap& heap, Space space, ColorModel model, const float* components) -> ColorObj*;
 
 // Allocation helpers. Each allocates in `space`, fills in the object's fixed fields and returns it (null only if a

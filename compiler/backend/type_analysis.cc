@@ -226,6 +226,11 @@ class Analyzer {
       return CompileType::Any();
     }
 
+    if (const auto chan = te->AsChan()) {
+      const auto elem = Resolve(chan->GetElement(), params, where);
+      return CompileType::Chan(chan->GetDirection(), elem);
+    }
+
     if (const auto variant = te->AsVariant())
       return CompileType::Variant(variant->GetTypeName(), Resolve(variant->GetPayload(), params, where));
 
@@ -1180,6 +1185,35 @@ class Analyzer {
 
     auto& ctx = *stack_.back();
 
+    if (const auto sc = instr->AsSuspendChan()) {
+      const auto ch_ty = TypeOf(sc->GetChannel());
+      if (ch_ty->IsNever())
+        return false;
+
+      if (!ch_ty->IsChan() && !ch_ty->IsAny()) {
+        Report(instr, "expected a channel (`chan T`), got " + ch_ty->ToString());
+        return false;
+      }
+
+      if (sc->IsSend()) {
+        if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kRecv)
+          Report(instr, "cannot send on a receive-only channel `" + ch_ty->ToString() + "`");
+
+        const auto val_ty = TypeOf(sc->GetValue());
+        const auto elem_ty = ch_ty->IsChan() ? ch_ty->GetElementType() : CompileType::Any();
+        if (CanImplicitlyCast(val_ty, elem_ty)) {
+          CoerceIfNeeded(const_cast<SuspendChanInstr*>(sc), 1, val_ty, elem_ty);
+        } else if (!CompileType::IsAssignable(val_ty, elem_ty)) {
+          Report(instr, "cannot send " + val_ty->ToString() + " on `" + ch_ty->ToString() + "`");
+        }
+      } else {
+        if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kSend)
+          Report(instr, "cannot receive from a send-only channel `" + ch_ty->ToString() + "`");
+      }
+
+      return false;
+    }
+
     if (const auto branch = instr->AsBranch()) {
       const auto condition = TypeOf(branch->GetCondition());
       if (!(condition->IsBool() || condition->IsAny() || condition->IsNever()))
@@ -1260,6 +1294,96 @@ class Analyzer {
     if (!def)
       return false;
 
+    if (const auto ts = instr->AsTrySend()) {
+      const auto ch_ty = TypeOf(ts->GetTarget());
+      const auto val_ty = TypeOf(ts->GetValue());
+      if (ch_ty->IsNever() || val_ty->IsNever())
+        return Set(def, CompileType::Never());
+
+      if (!ch_ty->IsChan() && !ch_ty->IsAny()) {
+        Report(instr, "expected a channel (`chan T`), got " + ch_ty->ToString());
+        return Set(def, CompileType::Union({CompileType::Bool(), ErrorCompileType()}));
+      }
+
+      if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kRecv)
+        Report(instr, "cannot send on a receive-only channel `" + ch_ty->ToString() + "`");
+
+      const auto elem_ty = ch_ty->IsChan() ? ch_ty->GetElementType() : CompileType::Any();
+      if (CanImplicitlyCast(val_ty, elem_ty)) {
+        CoerceIfNeeded(const_cast<TrySendInstr*>(ts), TrySendInstr::kValuePos, val_ty, elem_ty);
+      } else if (!CompileType::IsAssignable(val_ty, elem_ty)) {
+        Report(instr, "cannot send " + val_ty->ToString() + " on `" + ch_ty->ToString() + "`");
+      }
+
+      return Set(def, CompileType::Union({CompileType::Bool(), ErrorCompileType()}));
+    }
+
+    if (const auto tr = instr->AsTryRecv()) {
+      const auto ch_ty = TypeOf(tr->GetTarget());
+      if (ch_ty->IsNever())
+        return Set(def, CompileType::Never());
+
+      if (!ch_ty->IsChan() && !ch_ty->IsAny()) {
+        Report(instr, "expected a channel (`chan T`), got " + ch_ty->ToString());
+        return Set(def, CompileType::Any());
+      }
+
+      if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kSend)
+        Report(instr, "cannot receive from a send-only channel `" + ch_ty->ToString() + "`");
+
+      const auto elem_ty = ch_ty->IsChan() ? ch_ty->GetElementType() : CompileType::Any();
+      return Set(def, CompileType::Union({elem_ty, CompileType::None(), ErrorCompileType()}));
+    }
+
+    if (const auto cl = instr->AsClose()) {
+      const auto ch_ty = TypeOf(cl->GetTarget());
+      if (ch_ty->IsNever())
+        return Set(def, CompileType::Never());
+
+      if (!ch_ty->IsChan() && !ch_ty->IsAny()) {
+        Report(instr, "`close` expects a channel (`chan T`), got " + ch_ty->ToString());
+        return Set(def, CompileType::Union({CompileType::None(), ErrorCompileType()}));
+      }
+
+      if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kRecv)
+        Report(instr, "cannot close a receive-only channel `" + ch_ty->ToString() + "`");
+
+      return Set(def, CompileType::Union({CompileType::None(), ErrorCompileType()}));
+    }
+
+    if (const auto sel = instr->AsSelect()) {
+      for (const auto& c : sel->GetCases()) {
+        const auto ch_ty = TypeOf(sel->GetInputAt(c.chan_input_idx));
+        if (!ch_ty->IsChan() && !ch_ty->IsAny() && !ch_ty->IsNever()) {
+          Report(instr, "`select` case expects a channel, got " + ch_ty->ToString());
+          continue;
+        }
+        if (c.is_send) {
+          if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kRecv)
+            Report(instr, "cannot send on a receive-only channel `" + ch_ty->ToString() + "`");
+          const auto val_ty = TypeOf(sel->GetInputAt(c.val_input_idx));
+          const auto elem_ty = ch_ty->IsChan() ? ch_ty->GetElementType() : CompileType::Any();
+          if (CanImplicitlyCast(val_ty, elem_ty)) {
+            CoerceIfNeeded(const_cast<SelectInstr*>(sel), c.val_input_idx, val_ty, elem_ty);
+          } else if (!CompileType::IsAssignable(val_ty, elem_ty)) {
+            Report(instr, "cannot send " + val_ty->ToString() + " on `" + ch_ty->ToString() + "`");
+          }
+        } else if (ch_ty->IsChan() && ch_ty->GetChanDir() == ChanDir::kSend) {
+          Report(instr, "cannot receive from a send-only channel `" + ch_ty->ToString() + "`");
+        }
+      }
+      return Set(def, CompileType::Tuple({CompileType::Int(), CompileType::Any()}));
+    }
+
+    if (const auto nc = instr->AsNewChan()) {
+      const auto cap_ty = TypeOf(nc->GetCapacity());
+      if (!(cap_ty->IsInt() || cap_ty->IsAny() || cap_ty->IsNever()))
+        Report(instr, "channel capacity must be an Int, not " + cap_ty->ToString());
+
+      const auto elem_ty = Resolve(nc->GetElement(), {}, "channel");
+      return Set(def, CompileType::Chan(ChanDir::kBoth, elem_ty));
+    }
+
     if (const auto* u = instr->AsUnwrapError()) {
       const auto src = TypeOf(u->GetValue());
       if (src->IsNever() || src->IsAny())
@@ -1305,8 +1429,11 @@ class Analyzer {
 
     if (const auto rv = instr->AsResumeValue()) {
       for (const auto blk : ctx.graph->GetReversePostorder()) {
-        if (const auto last = FlowGraph::GetTerminator(blk); last && last->IsSuspend()) {
-          const auto* susp = last->AsSuspend();
+        const auto last = FlowGraph::GetTerminator(blk);
+        if (!last)
+          continue;
+
+        if (const auto* susp = last->AsSuspend(); susp && susp->GetStep() == rv->GetStep()) {
           if (susp->GetStep() == rv->GetStep()) {
             // Also type-check the arguments passed to `SuspendInstr`!
             const auto it = cmd_ops_.find(susp->GetOpName());
@@ -1327,7 +1454,21 @@ class Analyzer {
             }
           }
         }
+
+        if (const auto* sc = last->AsSuspendChan(); sc && sc->GetStep() == rv->GetStep()) {
+          if (sc->IsSend())
+            return Set(def, CompileType::Union({CompileType::None(), ErrorCompileType()}));
+
+          const auto ch_ty = TypeOf(sc->GetChannel());
+          const auto elem_ty = ch_ty->IsChan() ? ch_ty->GetElementType() : CompileType::Any();
+          return Set(def, CompileType::Union({elem_ty, ErrorCompileType()}));
+        }
+
+        if (const auto* sel = last->AsSelect(); sel && sel->IsBlocking() && sel->GetStep() == rv->GetStep()) {
+          return Set(def, CompileType::Tuple({CompileType::Int(), CompileType::Any()}));
+        }
       }
+
       return Set(def, CompileType::Any());
     }
 
@@ -1668,6 +1809,10 @@ class Analyzer {
     }
 
     return false;
+  }
+
+  inline auto ErrorCompileType() -> CompileType* {
+    return GetOrCreateDistinctType("Error", CompileType::String());
   }
 
  public:

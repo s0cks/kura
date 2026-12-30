@@ -5,7 +5,7 @@
 #include "runtime/common.h"
 
 namespace kura {
-class BBCodeExpander : public expr::ExprVisitor {
+class BBCodeExpander : public expr::BaseExprVisitor {
  private:
   expr::Expr* result_ = nullptr;
 

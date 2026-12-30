@@ -16,6 +16,7 @@ add_library(kurart STATIC
   type.cc
   view.cc
   log.cc
+  channel.cc
 )
 
 target_compile_definitions(kurart

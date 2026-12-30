@@ -31,6 +31,7 @@ static constexpr uint64_t kRecord = 12;
 static constexpr uint64_t kFunction = 13;
 static constexpr uint64_t kHandle = 14;
 static constexpr uint64_t kVoid = 15;
+static constexpr uint64_t kChan = 17;
 static constexpr uint64_t kVariantBit = 1ULL << 63;
 }  // namespace tag
 
@@ -54,6 +55,7 @@ constexpr auto TagMayHoldHeapPointer(const uint64_t t) -> bool {
     case tag::kSeq:
     case tag::kRecord:
     case tag::kFunction:
+    case tag::kChan:
       return true;
     default:
       return IsVariantTag(t);

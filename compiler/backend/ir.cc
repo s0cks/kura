@@ -609,4 +609,33 @@ auto UnwrapErrorInstr::ToString() const -> std::string {
   ss << ")";
   return ss.str();
 }
+
+auto NewChanInstr::ToString() const -> std::string {
+  return "NewChan(cap=" + Value::Name(GetCapacity()) + ")";
+}
+
+auto TrySendInstr::ToString() const -> std::string {
+  return "TrySend(" + Value::Name(GetTarget()) + ", " + Value::Name(GetValue()) + ")";
+}
+
+auto TryRecvInstr::ToString() const -> std::string {
+  return "TryRecv(" + Value::Name(GetTarget()) + ")";
+}
+
+auto CloseInstr::ToString() const -> std::string {
+  return "Close(" + Value::Name(GetTarget()) + ")";
+}
+
+auto SuspendChanInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "SuspendChan(" << (is_send_ ? "send" : "recv") << ", " << Value::Name(GetChannel());
+  if (is_send_ && GetValue())
+    ss << ", " << Value::Name(GetValue());
+  ss << ", step=" << step_ << ")";
+  return ss.str();
+}
+
+auto SelectInstr::ToString() const -> std::string {
+  return "Select(cases=" + std::to_string(cases_.size()) + ", default=" + (has_default_ ? "true" : "false") + ")";
+}
 }  // namespace kura

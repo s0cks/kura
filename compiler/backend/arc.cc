@@ -337,8 +337,23 @@ auto Inserter::InputIsConsumed(Instruction* instr, uint64_t idx) const -> bool {
   if (instr->IsReturn() || instr->IsSeqAppend() || instr->IsUpdateRecord() || instr->IsNewList() ||
       instr->IsNewRecord() || instr->IsNewVariant() || instr->IsNewClosure() || instr->IsStoreLocal() ||
       instr->IsRegisterEvent() || instr->IsNewTuple() || instr->IsPerform() || instr->IsSuspend() ||
-      instr->IsResume() || instr->IsUnwrapError() || instr->IsDecayError()) {
+      instr->IsResume() || instr->IsUnwrapError() || instr->IsDecayError() || instr->IsTrySend() ||
+      instr->IsSuspendChan() || instr->IsSelect()) {
     return true;
+  }
+
+  if (instr->IsTrySend())
+    return idx == TrySendInstr::kValuePos;
+
+  if (const auto* sc = instr->AsSuspendChan())
+    return sc->IsSend() && idx == 1;
+
+  if (const auto* sel = instr->AsSelect()) {
+    for (const auto& c : sel->GetCases()) {
+      if (c.is_send && c.val_input_idx == idx)
+        return true;
+    }
+    return false;
   }
 
   if (instr->IsStoreProperty())

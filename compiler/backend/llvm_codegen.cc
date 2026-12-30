@@ -79,6 +79,7 @@ check:
     case CompileType::kTuple:
     case CompileType::kRecord:
     case CompileType::kFunction:
+    case CompileType::kChan:
       return Rep::kPtr;
     case CompileType::kVec2:
     case CompileType::kVec3:
@@ -120,6 +121,8 @@ check:
       return rt::kTagBool;
     case CompileType::kString:
       return rt::kTagString;
+    case CompileType::kChan:
+      return rt::kTagChan;
     case CompileType::kPx:
       return rt::kTagPx;
     case CompileType::kPct:
@@ -468,6 +471,15 @@ class Generator {
       it = string_index_.emplace(value, global).first;
     }
 
+    llvm::Function* cur_fn = b_.GetInsertBlock()->getParent();
+    if (cur_fn && cur_fn->getName() != "kura_module_init") {
+      auto& entry = cur_fn->getEntryBlock();
+      llvm::IRBuilder<> at_entry(&entry, entry.getFirstInsertionPt());
+      auto* load = at_entry.CreateLoad(ptr_ty_, it->second);
+      load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(ctx_, {}));
+      return load;
+    }
+
     auto* load = b_.CreateLoad(ptr_ty_, it->second);
     load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(ctx_, {}));
     return load;
@@ -548,6 +560,110 @@ class Generator {
     return CallRt("kura_rt_binop", value_ty_,
                   {b_.getInt64(static_cast<uint64_t>(op)), Convert(a, ta, CompileType::Any()),
                    Convert(b, tb, CompileType::Any())});
+  }
+
+  auto MakeErrorTagged(const std::string& msg) -> llvm::Value* {
+    variants_.insert("Error");
+    llvm::Value* str_ptr = StringLiteral(msg);
+    return Pack(b_.getInt64(rt::VariantTag("Error")), b_.CreatePtrToInt(str_ptr, i64_));
+  }
+
+  auto BuildSelectCasesArray(SelectInstr* instr) -> llvm::Value* {
+    const auto& cases = instr->GetCases();
+    if (cases.empty())
+      return llvm::ConstantPointerNull::get(ptr_ty_);
+
+    // KuraSelectCase = { ptr chan, i1 is_send, { i64 tag, i64 bits } send_val }
+    auto* case_ty = llvm::StructType::get(ctx_, {ptr_ty_, i1_, value_ty_});
+    auto* arr_ty = llvm::ArrayType::get(case_ty, cases.size());
+    llvm::Value* arr_ptr = EntryAlloca(arr_ty);
+
+    for (size_t i = 0; i < cases.size(); i++) {
+      const auto& c = cases[i];
+      llvm::Value* slot = b_.CreateConstInBoundsGEP2_64(arr_ty, arr_ptr, 0, i);
+
+      llvm::Value* ch_ptr =
+          ObjectPtr(Val(instr->GetInputAt(c.chan_input_idx)), Type(instr->GetInputAt(c.chan_input_idx)));
+      b_.CreateStore(ch_ptr, b_.CreateStructGEP(case_ty, slot, 0));
+      b_.CreateStore(b_.getInt1(c.is_send), b_.CreateStructGEP(case_ty, slot, 1));
+
+      llvm::Value* send_val = c.is_send ? As(instr->GetInputAt(c.val_input_idx), CompileType::Any())
+                                        : Pack(b_.getInt64(rt::kTagNone), b_.getInt64(0));
+      b_.CreateStore(send_val, b_.CreateStructGEP(case_ty, slot, 2));
+    }
+
+    return arr_ptr;
+  }
+
+  LOWER_FN(NewChan) {
+    llvm::Value* cap = As(instr->GetCapacity(), CompileType::Int());
+    llvm::Value* ch = CallRt("kura_rt_chan_new", ptr_ty_, {cap});
+    Define(instr, ch, instr->GetCompileType());
+  }
+
+  LOWER_FN(TrySend) {
+    llvm::Value* ch = ObjectPtr(Val(instr->GetTarget()), Type(instr->GetTarget()));
+    llvm::Value* val = As(instr->GetValue(), CompileType::Any());
+    llvm::Value* status = CallRt("kura_rt_chan_try_send", i64_, {ch, val});
+
+    llvm::Value* is_closed = b_.CreateICmpEQ(status, b_.getInt64(2));
+    llvm::Value* is_ok = b_.CreateICmpEQ(status, b_.getInt64(0));
+    llvm::Value* bool_tagged = b_.CreateSelect(is_ok, Pack(b_.getInt64(rt::kTagBool), b_.getInt64(1)),
+                                               Pack(b_.getInt64(rt::kTagBool), b_.getInt64(0)));
+    llvm::Value* res = b_.CreateSelect(is_closed, MakeErrorTagged("closed"), bool_tagged);
+    Define(instr, res, instr->GetCompileType());
+  }
+
+  LOWER_FN(TryRecv) {
+    llvm::Value* ch = ObjectPtr(Val(instr->GetTarget()), Type(instr->GetTarget()));
+    llvm::Value* out_slot = EntryAlloca(value_ty_);
+    llvm::Value* status = CallRt("kura_rt_chan_try_recv", i64_, {ch, out_slot});
+
+    llvm::Function* fn = b_.GetInsertBlock()->getParent();
+    auto* ok_bb = llvm::BasicBlock::Create(ctx_, "try_recv.ok", fn);
+    auto* non_ok_bb = llvm::BasicBlock::Create(ctx_, "try_recv.non_ok", fn);
+    auto* merge_bb = llvm::BasicBlock::Create(ctx_, "try_recv.done", fn);
+
+    llvm::Value* is_ok = b_.CreateICmpEQ(status, b_.getInt64(0));
+    b_.CreateCondBr(is_ok, ok_bb, non_ok_bb);
+
+    b_.SetInsertPoint(ok_bb);
+    llvm::Value* loaded = b_.CreateLoad(value_ty_, out_slot);
+    b_.CreateBr(merge_bb);
+
+    b_.SetInsertPoint(non_ok_bb);
+    llvm::Value* is_closed = b_.CreateICmpEQ(status, b_.getInt64(2));
+    llvm::Value* fallback =
+        b_.CreateSelect(is_closed, MakeErrorTagged("closed"), Pack(b_.getInt64(rt::kTagNone), b_.getInt64(0)));
+    b_.CreateBr(merge_bb);
+
+    b_.SetInsertPoint(merge_bb);
+    llvm::PHINode* phi = b_.CreatePHI(value_ty_, 2);
+    phi->addIncoming(loaded, ok_bb);
+    phi->addIncoming(fallback, non_ok_bb);
+    Define(instr, phi, instr->GetCompileType());
+  }
+
+  LOWER_FN(Close) {
+    llvm::Value* ch = ObjectPtr(Val(instr->GetTarget()), Type(instr->GetTarget()));
+    llvm::Value* closed_ok = CallRt("kura_rt_chan_close", i1_, {ch});
+    llvm::Value* none_tagged = Pack(b_.getInt64(rt::kTagNone), b_.getInt64(0));
+    llvm::Value* res = b_.CreateSelect(closed_ok, none_tagged, MakeErrorTagged("already closed"));
+    Define(instr, res, instr->GetCompileType());
+  }
+
+  LOWER_FN(Select) {
+    // Non-blocking `select` with `default` arm
+    llvm::Value* cases_ptr = BuildSelectCasesArray(instr);
+    llvm::Value* out_payload = EntryAlloca(value_ty_);
+    llvm::Value* win_idx =
+        CallRt("kura_rt_chan_select_poll", i64_, {cases_ptr, b_.getInt64(instr->GetCases().size()), out_payload});
+
+    llvm::Value* tuple = CallStub<TupleNewStub>({b_.getInt64(2)});
+    CallStub<TupleSetStub>({tuple, b_.getInt64(0), b_.getInt64(rt::kTagInt), win_idx});
+    llvm::Value* payload = b_.CreateLoad(value_ty_, out_payload);
+    CallStub<TupleSetStub>({tuple, b_.getInt64(1), TagOfValue(payload), BitsOfValue(payload)});
+    Define(instr, tuple, instr->GetCompileType());
   }
 
   LOWER_FN(Perform) {
@@ -1738,7 +1854,7 @@ class Generator {
     // Fast bitmask test for tags 0..15: (1 << 5) | (1 << 6) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) = 0x3C60
     constexpr uint64_t kHeapTagMask = (1ULL << rt::kTagString) | (1ULL << rt::kTagColor) | (1ULL << rt::kTagNode) |
                                       (1ULL << rt::kTagSeq) | (1ULL << rt::kTagRecord) | (1ULL << rt::kTagFunction) |
-                                      (1ULL << rt::kTagTuple);
+                                      (1ULL << rt::kTagTuple) | (1ULL << rt::kTagChan);
 
     llvm::Value* in_range = b_.CreateICmpULT(tag, b_.getInt64(32), "tag.u32");
     llvm::Value* safe_shift = b_.CreateSelect(in_range, tag, b_.getInt64(0));
@@ -2712,6 +2828,12 @@ class Generator {
     CHECK(LoadPropertySafely);
     CHECK(UnwrapError);
     CHECK(DecayError);
+    CHECK(NewChan);
+    CHECK(TrySend);
+    CHECK(TryRecv);
+    CHECK(Close);
+    CHECK(Select);
+
 #undef CHECK
 
     if (instr->IsDefer() || instr->IsGraphEntry() || instr->IsTargetEntry() || instr->IsJoinEntry() || instr->IsLabel())
@@ -2838,6 +2960,34 @@ class Generator {
                {fn_->frame_ptr, b_.getInt64(rt::HashName(suspend->GetCmdName())),
                 b_.getInt64(rt::HashName(suspend->GetOpName())), b_.getInt1(suspend->IsExtern()), args_ptr,
                 b_.getInt64(packed_args.size())});
+        b_.CreateRetVoid();
+        return;
+      }
+
+      if (const auto susp_chan = instr->AsSuspendChan()) {
+        llvm::Value* step_ptr = b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 1);
+        b_.CreateStore(llvm::ConstantInt::get(i32_, susp_chan->GetStep()), step_ptr);
+
+        llvm::Value* ch = ObjectPtr(Val(susp_chan->GetChannel()), Type(susp_chan->GetChannel()));
+        fn_->ends[block] = b_.GetInsertBlock();
+        if (susp_chan->IsSend()) {
+          llvm::Value* val = As(susp_chan->GetValue(), CompileType::Any());
+          CallRt("kura_rt_chan_send_suspend", void_ty_, {fn_->frame_ptr, ch, val});
+        } else {
+          CallRt("kura_rt_chan_recv_suspend", void_ty_, {fn_->frame_ptr, ch});
+        }
+        b_.CreateRetVoid();
+        return;
+      }
+
+      if (const auto sel = instr->AsSelect(); sel && sel->IsBlocking()) {
+        llvm::Value* step_ptr = b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 1);
+        b_.CreateStore(llvm::ConstantInt::get(i32_, sel->GetStep()), step_ptr);
+
+        llvm::Value* cases_ptr = BuildSelectCasesArray(sel);
+        fn_->ends[block] = b_.GetInsertBlock();
+        CallRt("kura_rt_chan_select_suspend", void_ty_,
+               {fn_->frame_ptr, cases_ptr, b_.getInt64(sel->GetCases().size())});
         b_.CreateRetVoid();
         return;
       }

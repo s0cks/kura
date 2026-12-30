@@ -355,6 +355,11 @@ class ExprBuilder {
   auto BuildBinary(const cst::Binary* binary) -> Expr*;
   auto LoadName(const cst::Node* where, const std::string& name) -> Expr*;
   auto ToSeq(Expr* expr) -> SeqExpr*;
+  auto BuildSelect(const cst::Select* rhs) -> SelectExpr*;
+  auto BuildSend(const cst::ChannelSend* rhs) -> SendExpr*;
+  auto BuildRecv(const cst::ChannelRecv* rhs) -> RecvExpr*;
+
+  void CheckCanSuspendChannel(const cst::Node* where, std::string_view what) const;
 
   // `let x = ...` / `x = ...`. Redefinition inside the same block reuses the
   // local; redefinition from a nested block shadows it for that block only.

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "runtime/channel.h"
 #include "runtime/common.h"
 
 namespace kura::expr {
@@ -23,7 +24,8 @@ class StorePropertyExpr;
   V(Record)                   \
   V(Function)                 \
   V(Union)                    \
-  V(Tuple)
+  V(Tuple)                    \
+  V(Chan)
 
 #define FORWARD_DECLARE(Name) class Name##TypeExpr;
 FOR_EACH_TYPE_EXPR(FORWARD_DECLARE)
@@ -247,6 +249,64 @@ class UnionTypeExpr : public TypeExpr {
 
   DECLARE_TYPE_EXPR(Union);
 };
+
+class ChanTypeExpr : public TypeExpr {
+ private:
+  ChanDir dir_;
+  TypeExpr* element_;
+
+ public:
+  ChanTypeExpr(const ChanDir dir, TypeExpr* element) :
+    dir_(dir),
+    element_(element) {}
+  ~ChanTypeExpr() override = default;
+
+  auto GetDirection() const -> ChanDir {
+    return dir_;
+  }
+
+#define DIR_CHECK(Name)                        \
+  inline auto Is##Name() const -> bool {       \
+    return GetDirection() == ChanDir::k##Name; \
+  }
+
+  FOR_EACH_CHAN_DIR(DIR_CHECK)
+#undef DIR_CHECK
+
+  auto GetElement() const -> TypeExpr* {
+    return element_;
+  }
+
+  auto ToString() const -> std::string override {
+    switch (dir_) {
+      case ChanDir::kSend:
+        return std::format("chan<- {}", element_->ToString());
+
+      case ChanDir::kRecv:
+        return std::format("<-chan {}", element_->ToString());
+
+      case ChanDir::kBoth:
+      default:
+        return std::format("chan {}", element_->ToString());
+    }
+  }
+
+  DECLARE_TYPE_EXPR(Chan);
+
+ public:
+  static inline auto New(const ChanDir dir, TypeExpr* element) -> ChanTypeExpr* {
+    return new ChanTypeExpr(dir, element);
+  }
+
+#define DEFINE_NEW(Name)                                             \
+  static inline auto New##Name(TypeExpr* element) -> ChanTypeExpr* { \
+    return New(ChanDir::k##Name, element);                           \
+  }
+
+  FOR_EACH_CHAN_DIR(DEFINE_NEW)
+#undef DEFINE_NEW
+};
+
 #undef DECLARE_TYPE_EXPR
 
 // `type Optional<T> = Some(T) | None`

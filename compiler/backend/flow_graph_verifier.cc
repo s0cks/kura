@@ -8,7 +8,8 @@
 
 namespace kura {
 static inline auto IsTerminator(Instruction* rhs) -> bool {
-  return rhs->IsBranch() || rhs->IsGoto() || rhs->IsReturn() || rhs->IsSuspend() || rhs->IsCancel();
+  return rhs->IsBranch() || rhs->IsGoto() || rhs->IsReturn() || rhs->IsSuspend() || rhs->IsCancel() ||
+         rhs->IsSuspendChan() || (rhs->IsSelect() && rhs->AsSelect()->IsBlocking());
 }
 
 auto FlowGraphVerifier::Run() -> bool {

@@ -53,6 +53,8 @@ namespace kura::cst {
   V(StaticEnsures, "static-ensures")   \
   V(Concept, "concept")                \
   V(Law, "law")                        \
+  V(Chan, "chan")                      \
+  V(Select, "select")                  \
   V(Distinct, "distinct")              \
   V(Pub, "pub")                        \
   V(Sealed, "sealed")                  \
@@ -102,9 +104,11 @@ namespace kura::cst {
   V(RBrace,   "}")                    \
   V(LBrack,   "[")                    \
   V(RBrack,   "]")                    \
-  V(TODO, "???")                      \
-  V(Amp, "&")                         \
-  V(Tilde, "~")
+  V(TODO,     "???")                  \
+  V(Amp,      "&")                    \
+  V(Tilde,    "~")                    \
+  V(ArrayLeft, "<-")                  \
+  V(TryArrayLeft, "<?-")
 
 #define FOR_EACH_VALUE_TOKEN(V)     \
   V(PxLit,      "<px>")             \

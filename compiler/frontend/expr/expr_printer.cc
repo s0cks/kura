@@ -121,6 +121,36 @@ auto ExprPrinter::VisitDefer(DeferExpr* expr) -> VisitResult {
   return true;
 }
 
+auto ExprPrinter::VisitSelectArm(SelectArmExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitSelect(SelectExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitClose(CloseExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitRecv(RecvExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitSend(SendExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitChanNew(ChanNewExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
 auto ExprPrinter::VisitTuplePattern(TuplePatternExpr* expr) -> VisitResult {
   NOT_IMPLEMENTED;
   return true;

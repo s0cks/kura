@@ -1,0 +1,60 @@
+co fn push-pair(tx: chan<- Int, a: Int, b: Int): None! => {
+  (tx <- a)!
+  (tx <- b)!
+  None
+}
+
+co fn pop-sum(rx: <-chan Int): Int! => {
+  let first = (<-rx)!
+  let second = (<-rx)!
+  first + second
+}
+
+co fn run-pipeline(): Int! => {
+  let ch: chan Int = channel(2)
+  push-pair(ch, 10, 32)!
+  let total = pop-sum(ch)!
+  close(ch)!
+  total
+}
+
+test "co fn channel send, recv, directional coercion, and close" {
+  let res = run-pipeline() !! -1
+  assert(res == 42)
+}
+
+test "double close returns Error" {
+  let ch: chan Int = channel(1)
+  let first = close(ch) !! Error("unexpected")
+  assert(first == None)
+
+  let second = close(ch) !! (err) => Error("already-closed")
+  assert(second == Error("already-closed"))
+}
+
+// 3. `select` expression (non-blocking with `default` and blocking in `co fn`)
+co fn select-ready(a: chan String, b: chan String): String! => {
+  (a <?- "from-a")!
+  select {
+    <-a => "got-a",
+    <-b => "got-b",
+    _   => "none",
+  }
+}
+
+test "select picks ready channel or falls back to default" {
+  let a: chan String = channel(1)
+  let b: chan String = channel(1)
+
+  // Both empty -> hits `default`
+  let idle = select {
+    <-a => "got-a",
+    <-b => "got-b",
+    _   => "idle",
+  }
+  assert(idle == "idle")
+
+  // `a` has an item -> hits `<-a` arm
+  let picked = select-ready(a, b) !! "err"
+  assert(picked == "got-a")
+}
