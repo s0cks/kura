@@ -60,6 +60,16 @@ thread_local std::vector<CoroSlot> g_slots{};
 thread_local std::vector<HandlerFrame> g_handlers{};
 thread_local std::vector<KuraContinuation> g_active_cont_stack{};
 thread_local uint32_t g_current_cancel_tag = 0;
+thread_local std::deque<KuraContinuation> g_yield_queue{};
+
+static inline void DrainYieldQueue() {
+  const size_t count = g_yield_queue.size();
+  for (size_t i = 0; i < count; ++i) {
+    KuraContinuation cont = g_yield_queue.front();
+    g_yield_queue.pop_front();
+    kura_rt_coro_resume(cont, KuraValue{kura::rt::kTagNone, 0});
+  }
+}
 
 std::unordered_map<uint64_t, ExternCmdSyncEntry> g_extern_sync{};
 std::unordered_map<uint64_t, ExternCmdAsyncEntry> g_extern_async{};
@@ -106,6 +116,17 @@ auto FindInlineArm(uint64_t cmd_hash, uint64_t op_hash) -> const HandlerArmEntry
 }  // namespace
 
 extern "C" {
+void kura_rt_coro_spawn(void* closure) {
+  kura::rt::PhaseScope model_phase(kura::rt::Phase::kModel);
+  void* fn_ptr = kura_rt_closure_fn(closure, 0);
+  reinterpret_cast<KuraValue (*)(void*)>(fn_ptr)(closure);
+}
+
+void kura_rt_coro_yield(void* frame_ptr) {
+  auto* hdr = static_cast<KuraFrameHeader*>(frame_ptr);
+  g_yield_queue.push_back(KuraContinuation{nullptr, hdr->slot_index, hdr->generation});
+}
+
 void kura_rt_session_enter(void* session, KuraSessionGetStateFn get_fn, KuraSessionSetStateFn set_fn,
                            KuraSessionDispatchFn dispatch_fn) {
   g_session_stack.push_back(ActiveSessionHooks{session, get_fn, set_fn, dispatch_fn});
@@ -325,6 +346,7 @@ void kura_rt_coro_cancel_by_tag(uint32_t cancel_tag) {
 }
 
 void kura_rt_coro_tick(double dt_seconds) {
+  DrainYieldQueue();
   const double dt_ms = dt_seconds * 1000.0;
   for (uint32_t i = 0; i < g_slots.size(); ++i) {
     auto& slot = g_slots[i];
@@ -342,6 +364,7 @@ void kura_rt_coro_reset() {
     if (g_slots[i].active)
       kura_rt_coro_cancel(KuraContinuation{nullptr, i, g_slots[i].generation});
   }
+  g_yield_queue.clear();
   g_handlers.clear();
   g_active_cont_stack.clear();
   g_current_cancel_tag = 0;

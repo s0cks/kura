@@ -2524,9 +2524,11 @@ class Generator {
 
   LOWER_FN(Parameter) {
     if (fn_->is_coro) {
+      auto& entry = fn_->native->getEntryBlock();  // `coro.dispatch`
+      llvm::IRBuilder<> at_entry(&entry, entry.getFirstInsertionPt());
       llvm::Value* arg_ptr =
-          b_.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 2 + static_cast<uint32_t>(instr->GetIndex()));
-      return Define(instr, b_.CreateLoad(Lower(instr->GetCompileType()), arg_ptr), instr->GetCompileType());
+          at_entry.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 2 + static_cast<uint32_t>(instr->GetIndex()));
+      return Define(instr, at_entry.CreateLoad(Lower(instr->GetCompileType()), arg_ptr), instr->GetCompileType());
     }
 
     return Define(instr, fn_->native->getArg(instr->GetIndex()), instr->GetCompileType());
@@ -3632,11 +3634,9 @@ class Generator {
     {
       b_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", native));
 
-      llvm::Value* out_slot = EntryAlloca(value_ty_);
-
       const uint64_t frame_bytes = module_->getDataLayout().getTypeAllocSize(frame_ty);
       llvm::Value* fptr = CallRt("kura_rt_coro_alloc", ptr_ty_, {b_.getInt64(frame_bytes), resume_fn, drop_fn});
-
+      llvm::Value* out_slot = b_.CreateStructGEP(frame_hdr_ty_, fptr, 8);
       llvm::Value* out_slot_ptr = b_.CreateStructGEP(frame_hdr_ty_, fptr, 3);
       b_.CreateStore(out_slot, out_slot_ptr);
 
@@ -4013,7 +4013,8 @@ class Generator {
     void_ty_(llvm::Type::getVoidTy(ctx)) {
     ptr_ty_ = llvm::PointerType::get(ctx, 0);
     value_ty_ = llvm::StructType::get(ctx, {i64_, i64_});
-    frame_hdr_ty_ = llvm::StructType::get(ctx, {ptr_ty_, ptr_ty_, ptr_ty_, ptr_ty_, i32_, i32_, i32_});
+    frame_hdr_ty_ =
+        llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_, ptr_ty_, ptr_ty_, i32_, i32_, i32_, i32_, value_ty_});
     cont_ty_ = llvm::StructType::get(ctx, {ptr_ty_, i32_, i32_});
   }
 

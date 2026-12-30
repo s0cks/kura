@@ -29,7 +29,7 @@ namespace kura::expr {
 using cst::Node;
 
 static inline auto IsBuiltin(const std::string& rhs) -> bool {
-  return rhs == "panic";
+  return rhs == "panic" || rhs == "spawn";
 }
 
 void ExprBuilder::Error(const Span& where, const std::string& message) const {
@@ -2431,6 +2431,22 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
   if (const auto* var = ctx->callee->As<cst::VarRef>()) {
     const auto& name = var->name.text;
 
+    if (name == "spawn") {
+      if (current_function_name_ == "view")
+        Error(ctx, "`view` must be pure and cannot spawn coroutines");
+
+      if (ctx->args.size() != 1)
+        Error(ctx, std::format("`spawn` takes exactly 1 argument, got {}", ctx->args.size()));
+
+      EffectScope spawn_eff{};
+      spawn_eff.is_co = true;
+      effect_scopes_.push_back(std::move(spawn_eff));
+      Expr* task_expr = Build(ctx->args[0]);
+      effect_scopes_.pop_back();
+
+      return BuildCall(ResolveBuiltin(ctx->span, "spawn"), {task_expr}, ctx);
+    }
+
     if (name == "channel") {
       if (current_function_name_ == "view")
         Error(ctx, "`view` must be pure and cannot create channels");
@@ -2578,6 +2594,19 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
       return call_specializer_.SpecializeGenericCall(ctx, qname, ctx->args);
   }
 
+  if (const auto* member = ctx->callee->As<cst::Member>()) {
+    if (const auto* head = member->object ? member->object->As<cst::VarRef>() : nullptr) {
+      if (const auto mod_it = module_aliases_.find(head->name.text); mod_it != module_aliases_.end()) {
+        const auto qname = mod_it->second->prefix + member->member.text;
+        if (generic_functions_.contains(qname)) {
+          if (!InTest() && !mod_it->second->pub_functions.contains(member->member.text))
+            Error(ctx, "function '" + member->member.text + "' is private to module '" + head->name.text + "'");
+          return call_specializer_.SpecializeGenericCall(ctx, qname, ctx->args);
+        }
+      }
+    }
+  }
+
   const auto target = Build(ctx->callee);
   return BuildCall(target, BuildArgs(ctx->args));
 }
@@ -2626,7 +2655,7 @@ auto ExprBuilder::BuildGiven(const cst::GivenExpr* ctx) -> Expr* {
 }
 
 auto ExprBuilder::ResolveBuiltin(const Span& where, const std::string& name) -> Expr* {
-  if (builtins_.insert(name).second) {
+  if (!module_scope_->GetLocal(name)) {
     const auto fn = Function::New(name);
     if (name == "panic") {
       LocalsScope func_scope(this);
@@ -2637,13 +2666,22 @@ auto ExprBuilder::ResolveBuiltin(const Span& where, const std::string& name) -> 
       });
       fn->SetParameters(std::move(parameters));
       fn->SetReturnType(new NamedTypeExpr("None"));
+    } else if (name == "spawn") {
+      LocalsScope func_scope(this);
+      Function::ParameterList parameters{};
+      parameters.push_back({
+          CreateLocal(where, "task"),
+          new FunctionTypeExpr({}, new NamedTypeExpr("None")),
+      });
+      fn->SetParameters(std::move(parameters));
+      fn->SetReturnType(new NamedTypeExpr("None"));
     }
 
     if (!module_scope_->CreateLocal(fn->GetName()))
       Error(where, std::format("failed to declare builtin `{}`", name));
   }
 
-  return LoadName(nullptr, name);
+  return LoadLocal(module_scope_->GetLocal(name));
 }
 
 auto ExprBuilder::NumberLiteral(const Span& where, const std::string& text, const bool negate) const -> Object* {

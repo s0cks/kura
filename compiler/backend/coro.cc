@@ -58,7 +58,7 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
             for (const auto& in : phi->GetIncoming()) {
               if (in.predecessor == block && in.value) {
                 if (Definition* def = in.value->GetDefinition()) {
-                  if (!def->IsConstant() && !def->IsLoadFunction())
+                  if (!def->IsConstant() && !def->IsLoadFunction() && !def->IsParameter())
                     out.insert(def);
                 }
               }
@@ -79,7 +79,7 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
         for (uint64_t idx = 0; idx < instr->GetNumberOfInputs(); idx++) {
           if (Value* input = instr->GetInputAt(idx)) {
             if (Definition* def = input->GetDefinition()) {
-              if (!def->IsConstant() && !def->IsLoadFunction())
+              if (!def->IsConstant() && !def->IsLoadFunction() && !def->IsParameter())
                 live.insert(def);
             }
           }
@@ -130,6 +130,9 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
     return slot_idx;
   };
 
+  // Right before `for (const auto& sp : suspends)` in coro.cc:
+  std::unordered_map<Definition*, Definition*> active_def{};
+
   for (const auto& sp : suspends) {
     TargetEntryInstr* resume_blk = sp.target;
     const uint32_t step = sp.step;
@@ -158,20 +161,21 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
       return a->GetId() < b->GetId();
     });
 
-    for (Definition* def : spilled_defs) {
-      if (def == resume_val)
+    for (Definition* orig_def : spilled_defs) {
+      if (orig_def == resume_val)
         continue;
 
-      const uint32_t slot = get_or_create_slot(def);
+      Definition* def = active_def.contains(orig_def) ? active_def[orig_def] : orig_def;
+      const uint32_t slot = get_or_create_slot(orig_def);
       if (result_.slots[slot].needs_arc)
         step_info.live_arc_slots.push_back(slot);
 
-      // Spill right before SuspendInstr
+      // Spill `def` (which may be a reload from an earlier step!) right before `sp.instr`
       Instruction::InsertBefore(sp.instr, StoreFrameInstr::New(slot, Value::New(def)));
 
       // Reload at start of resume_blk
       auto* reload = LoadFrameInstr::New(slot);
-      reload->SetCompileType(def->GetCompileType());
+      reload->SetCompileType(orig_def->GetCompileType());
       Instruction::InsertAfter(reload_anchor, reload);
       reload_anchor = reload;
 
@@ -201,6 +205,8 @@ SIMPLE_PASS_FN(CoroLayoutBuilder) {
           }
         }
       }
+
+      active_def[orig_def] = reload;
     }
 
     result_.steps.push_back(std::move(step_info));

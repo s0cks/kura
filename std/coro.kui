@@ -22,3 +22,14 @@ pub let c-timer: Timer = {
     resume(None)
   },
 }
+
+pub fn after(ms: Float): <-chan None => {
+  let ch: chan None = channel(1)
+  spawn(() => {
+    sleep(ms)
+    (ch <- None) 
+    close(ch)
+    None
+  })
+  ch
+}

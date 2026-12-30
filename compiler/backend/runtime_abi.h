@@ -191,6 +191,8 @@ void DestroyChannelObj(void* chan_ptr);
   V(kura_rt_coro_complete)        \
   V(kura_rt_coro_resume_active)   \
   V(kura_rt_coro_cancel_active)   \
+  V(kura_rt_coro_spawn)           \
+  V(kura_rt_coro_yield)           \
   V(kura_rt_cmd_perform)          \
   V(kura_rt_handler_push)         \
   V(kura_rt_handler_set_arm)      \
@@ -508,6 +510,8 @@ typedef struct KuraFrameHeader {
   uint32_t slot_index;
   uint32_t generation;
   uint32_t cancel_tag;
+  uint32_t _pad;
+  KuraValue inline_out_slot;
 } KuraFrameHeader;
 
 typedef struct KuraContinuation {
@@ -525,6 +529,9 @@ typedef void (*KuraExternCmdCancelFn)(void* user_data, KuraContinuation cont);
 void kura_rt_register_extern_cmd_sync(uint64_t cmd_hash, uint64_t op_hash, KuraExternCmdSyncFn fn, void* user_data);
 void kura_rt_register_extern_cmd_async(uint64_t cmd_hash, uint64_t op_hash, KuraExternCmdAsyncFn fn,
                                        KuraExternCmdCancelFn on_cancel, void* user_data);
+
+void kura_rt_coro_spawn(void* closure);
+void kura_rt_coro_yield(void* frame);
 void kura_rt_coro_cancel_active();
 void kura_rt_coro_tick(double dt_seconds);  // Advances built-in `Timer.sleep` coroutines from `Session::Update(dt)`
 void kura_rt_coro_resume(KuraContinuation cont, KuraValue result);

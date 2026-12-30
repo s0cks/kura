@@ -1873,13 +1873,13 @@ class TreeBuilder {
     } else if (Is(K::kArrayLeft)) {
       Next();
       auto* recv = New<ChannelRecv>(begin);
-      recv->value = ParsePrimary();
+      recv->value = ParseUnary();
       recv->is_blocking = true;
       return recv;
     } else if (Is(K::kTryArrayLeft)) {
       Next();
       auto* recv = New<ChannelRecv>(begin);
-      recv->value = ParsePrimary();
+      recv->value = ParseUnary();
       recv->is_blocking = false;
       return recv;
     }

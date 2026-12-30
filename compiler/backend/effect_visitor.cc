@@ -1494,6 +1494,13 @@ auto EffectVisitor::VisitCall(expr::CallExpr* expr) -> VisitResult {
       Emit(new PanicInstr(args[0]));
       ReturnDefinition(ConstantInstr::New(None::Get()));
       return true;
+    } else if (name == "spawn") {
+      ValueList args{};
+      if (!EvalList(expr->GetArgs(), &args))
+        return false;
+
+      ReturnDefinition(CallNativeInstr::New("kura_rt_coro_spawn", std::move(args), CompileType::None()));
+      return true;
     }
 
     TypeId target_type = BuiltinTypes::kNoneType;
