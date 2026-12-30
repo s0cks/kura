@@ -19,6 +19,16 @@ VISIT_FN(Cancel) {
   return Stop();
 }
 
+VISIT_FN(PropagateError) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
+VISIT_FN(CoalesceError) {
+  // TODO(@s0cks): implement
+  return Stop();
+}
+
 VISIT_FN(Resume) {
   // TODO(@s0cks): implement
   return Stop();

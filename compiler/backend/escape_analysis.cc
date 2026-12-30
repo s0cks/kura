@@ -172,8 +172,7 @@ class Analyzer {
       return nullptr;
     }
 
-    // what is the same thing, or may be part of it
-    if (user->AsPhi() || user->AsLoadVariantPayload())
+    if (user->AsPhi() || user->AsLoadVariantPayload() || user->AsUnwrapError() || user->AsDecayError())
       return Follow(result);
     if (user->AsBinaryOp() || user->AsUnaryOp())
       return nullptr;

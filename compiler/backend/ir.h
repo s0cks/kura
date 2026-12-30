@@ -57,6 +57,8 @@ class Inserter;
   V(LoadVariantPayload)         \
   V(NewClosure)                 \
   V(Parameter)                  \
+  V(DecayError)                 \
+  V(UnwrapError)                \
   V(Call)                       \
   V(CallNative)                 \
   V(Cast)                       \
@@ -2579,6 +2581,38 @@ class LoadFrameInstr : public Definition {
  public:
   static inline auto New(const FrameSlot slot) -> LoadFrameInstr* {
     return new LoadFrameInstr(slot);
+  }
+};
+
+class DecayErrorInstr : public TemplateDefinition<1> {
+ public:
+  explicit DecayErrorInstr(Value* value) {
+    SetValue(value);
+  }
+  ~DecayErrorInstr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_INSTRUCTION_TYPE(DecayError);
+
+ public:
+  static inline auto New(Value* rhs) -> DecayErrorInstr* {
+    return new DecayErrorInstr(rhs);
+  }
+};
+
+class UnwrapErrorInstr : public TemplateDefinition<1> {
+ public:
+  explicit UnwrapErrorInstr(Value* value) {
+    SetValue(value);
+  }
+  ~UnwrapErrorInstr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_INSTRUCTION_TYPE(UnwrapError);
+
+ public:
+  static inline auto New(Value* rhs) -> UnwrapErrorInstr* {
+    return new UnwrapErrorInstr(rhs);
   }
 };
 

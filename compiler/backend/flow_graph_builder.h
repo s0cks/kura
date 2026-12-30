@@ -57,6 +57,14 @@ class FreeLocals : public expr::ExprVisitor {
     return Walk(expr->GetC0()) && Walk(expr->GetC1()) && Walk(expr->GetC2()) && Walk(expr->GetAlpha());
   }
 
+  auto VisitPropagateError(expr::PropagateErrorExpr* expr) -> VisitResult override {
+    return Walk(expr->GetValue());
+  }
+
+  auto VisitCoalesceError(expr::CoalesceErrorExpr* expr) -> VisitResult override {
+    return Walk(expr->GetLeft()) && Walk(expr->GetRight());
+  }
+
   auto VisitCastColor(expr::CastColorExpr* expr) -> VisitResult override {
     return Walk(expr->GetValue());
   }

@@ -47,7 +47,7 @@ static inline auto HasNoSideEffects(Instruction* instr) -> bool {
          instr->IsNewVariant() || instr->IsNewList() || instr->IsNewRecord() || instr->IsLayoutRect() ||
          instr->IsRectIntersects() || instr->IsRectPastClip() || instr->IsNewColor() || instr->IsCastColor() ||
          instr->IsMathCall() || instr->IsLoadFunction() || instr->IsCast() || instr->IsNewTuple() ||
-         instr->IsSliceTuple();
+         instr->IsSliceTuple() || instr->IsDecayError();
 }
 
 static inline auto StringifyConstantObject(Object* val) -> std::optional<std::string> {

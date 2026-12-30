@@ -12,6 +12,23 @@ static auto Table() -> std::unordered_map<std::string, CompileType*>& {
   return table;
 }
 
+auto CompileType::CanFail() const -> bool {
+  for (const auto& alt : GetAlternatives())
+    if (alt->IsError())
+      return true;
+  return false;
+}
+
+auto CompileType::WithoutError() const -> CompileType* {
+  std::vector<CompileType*> rest{};
+  for (const auto& alt : GetAlternatives()) {
+    if (!alt->IsError())
+      rest.push_back(alt);
+  }
+
+  return Union(rest);
+}
+
 auto CompileType::Intern(CompileType* proto) -> CompileType* {
   std::stringstream ss{};
   switch (proto->kind_) {

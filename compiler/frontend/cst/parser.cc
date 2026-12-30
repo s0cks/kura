@@ -1309,14 +1309,14 @@ class TreeBuilder {
         return NewMissing();
     }
 
-    while (Is(K::kStar) || Is(K::kQMark)) {
+    while (Is(K::kStar) || Is(K::kQMark) || Is(K::kBang)) {
       if (Is(K::kStar)) {
         Next();
         auto* ptr = New<PtrType>(begin);
         ptr->inner = type;
         ptr->span = SpanFrom(begin);
         type = ptr;
-      } else {
+      } else if (Is(K::kQMark)) {
         const auto qmark = Next();
         auto* opt = New<NamedType>(begin);
         opt->name = MakeName(qmark.span, "Optional");
@@ -1324,6 +1324,12 @@ class TreeBuilder {
         opt->is_optional = true;
         opt->span = SpanFrom(begin);
         type = opt;
+      } else {
+        Next();
+        auto* failible = New<FailibleType>(begin);
+        failible->inner = type;
+        failible->span = SpanFrom(begin);
+        type = failible;
       }
     }
 
@@ -1709,6 +1715,17 @@ class TreeBuilder {
         had_range = true;
         continue;
       }
+
+      if (Is(K::kBangBang) && min_precedence <= 3) {
+        Next();
+        auto* coalesce = New<ErrorCoalesce>(begin);
+        coalesce->lhs = lhs;
+        coalesce->rhs = ParseOperation(3);
+        coalesce->span = SpanFrom(begin);
+        lhs = coalesce;
+        continue;
+      }
+
       BinaryInfo info{};
       auto width = 1;
       if (AtAdjacent(K::kGt, K::kGt)) {
@@ -1819,10 +1836,17 @@ class TreeBuilder {
       } else if (Is(K::kLBrack) && !AtLineStart()) {
         // not at the start of a line: a Seq on a line of its own is a new expression, not an index
         expr = ParseIndex(begin, expr, false);
+      } else if (Is(K::kBang) && !AtLineStart()) {
+        Next();
+        auto* prop = New<PropagateError>(begin);
+        prop->target = expr;
+        prop->span = SpanFrom(begin);
+        expr = prop;
       } else {
         break;
       }
     }
+
     return expr;
   }
 

@@ -139,6 +139,9 @@ check:
     case CompileType::kHandle:
       return rt::kTagHandle;
     case CompileType::kDistinct:
+      if (target->IsError())
+        return rt::VariantTag("Error");
+
       target = target->GetUnderlying();
       goto check;
     default:
@@ -2517,12 +2520,48 @@ class Generator {
     return Define(instr, CallStub<RecordNewStub>({capacity}), instr->GetCompileType());
   }
 
+  LOWER_FN(UnwrapError) {
+    Value* src = instr->GetValue();
+    CompileType* src_ty = Type(src);
+    CompileType* dst_ty = instr->GetCompileType();
+    llvm::Value* val = Val(src);
+
+    Define(instr, Convert(val, src_ty, dst_ty), dst_ty);
+  }
+
+  LOWER_FN(DecayError) {
+    Value* src = instr->GetValue();
+    CompileType* src_ty = Type(src);
+    CompileType* dst_ty = instr->GetCompileType();
+    llvm::Value* val = Val(src);
+
+    if (RepOf(src_ty) != Rep::kTagged) {
+      if (src_ty->IsError())
+        return Define(instr, Pack(b_.getInt64(rt::kTagNone), b_.getInt64(0)), dst_ty);
+      return Define(instr, Convert(val, src_ty, dst_ty), dst_ty);
+    }
+
+    variants_.insert("Error");
+    llvm::Value* is_err = b_.CreateICmpEQ(TagOfValue(val), b_.getInt64(rt::VariantTag("Error")), "decay.is_err");
+    llvm::Value* none_tagged = Pack(b_.getInt64(rt::kTagNone), b_.getInt64(0));
+    llvm::Value* decayed = b_.CreateSelect(is_err, none_tagged, val, "decay.res");
+    Define(instr, decayed, dst_ty);
+  }
+
   LOWER_FN(LoadVariantPayload) {
     const auto type = Type(instr->GetValue());
     const auto value = Val(instr->GetValue());
     if (instr->GetVariantName() == "Some")
-      return Define(instr, value, type);  // `Some(x)` is x
-                                          //
+      return Define(instr, value, type);
+
+    if (instr->GetVariantName() == "Error") {
+      CompileType* err_ty = instr->GetCompileType();
+      if (RepOf(type) != Rep::kTagged)
+        return Define(instr, value, err_ty);
+
+      return Define(instr, b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_), err_ty);
+    }
+
     if (RepOf(type) != Rep::kTagged)
       return Define(instr, b_.getInt8(0), CompileType::None());
 
@@ -2574,8 +2613,16 @@ class Generator {
   LOWER_FN(TestVariant) {
     const auto type = Type(instr->GetValue());
     const auto value = Val(instr->GetValue());
+    if (instr->GetVariantName() == "Error") {
+      if (RepOf(type) != Rep::kTagged)
+        return Define(instr, b_.getInt1(type->IsError()), CompileType::Bool());
+
+      variants_.insert("Error");
+      return Define(instr, b_.CreateICmpEQ(TagOfValue(value), b_.getInt64(rt::VariantTag("Error"))),
+                    CompileType::Bool());
+    }
+
     if (RepOf(type) != Rep::kTagged) {
-      // a value of a concrete type is `Some` unless it is None
       return Define(instr, b_.getInt1(instr->GetVariantName() == "Some" && !type->IsNone()), CompileType::Bool());
     }
 
@@ -2663,6 +2710,8 @@ class Generator {
     CHECK(TestVariant);
     CHECK(LoadProperty);
     CHECK(LoadPropertySafely);
+    CHECK(UnwrapError);
+    CHECK(DecayError);
 #undef CHECK
 
     if (instr->IsDefer() || instr->IsGraphEntry() || instr->IsTargetEntry() || instr->IsJoinEntry() || instr->IsLabel())
@@ -3832,6 +3881,8 @@ class Generator {
           DefineCExport(graph);
       }
     }
+
+    variants_.insert("Error");
 
     DefineInit();
     DefineRunTests(m);

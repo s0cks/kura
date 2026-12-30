@@ -34,6 +34,8 @@ namespace kura::expr {
   V(Node)                \
   V(Pipeline)            \
   V(List)                \
+  V(PropagateError)      \
+  V(CoalesceError)       \
   V(ListComprehension)   \
   V(Record)              \
   V(Spread)              \
@@ -2042,6 +2044,52 @@ class CancelExpr : public Expr {
  public:
   static inline auto New() -> CancelExpr* {
     return new CancelExpr();
+  }
+};
+
+class PropagateErrorExpr : public TemplateExpr<1> {
+ public:
+  explicit PropagateErrorExpr(Expr* value) {
+    SetValue(value);
+  }
+  ~PropagateErrorExpr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_EXPR_TYPE(PropagateError);
+
+ public:
+  static inline auto New(Expr* value) -> PropagateErrorExpr* {
+    return new PropagateErrorExpr(value);
+  }
+};
+
+class CoalesceErrorExpr : public TemplateExpr<2> {
+ private:
+  bool pass_;
+
+ public:
+  CoalesceErrorExpr(Expr* lhs, Expr* rhs, const bool pass) :
+    pass_(pass) {
+    SetLeft(lhs);
+    SetRight(rhs);
+  }
+  ~CoalesceErrorExpr() override = default;
+
+  auto ShouldPass() const -> bool {
+    return pass_;
+  }
+
+  void SetPass(const bool rhs) {
+    pass_ = rhs;
+  }
+
+  HAS_NAMED_INPUT(Left, 0);
+  HAS_NAMED_INPUT(Right, 1);
+  DECLARE_EXPR_TYPE(CoalesceError);
+
+ public:
+  static inline auto New(Expr* lhs, Expr* rhs, const bool pass) -> CoalesceErrorExpr* {
+    return new CoalesceErrorExpr(lhs, rhs, pass);
   }
 };
 

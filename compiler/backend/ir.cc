@@ -593,4 +593,20 @@ auto CancelInstr::ToString() const -> std::string {
   ss << ")";
   return ss.str();
 }
+
+auto DecayErrorInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "DecayErrorInstr(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
+
+auto UnwrapErrorInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "UnwrapError(";
+  // TODO(@s0cks): implement
+  ss << ")";
+  return ss.str();
+}
 }  // namespace kura

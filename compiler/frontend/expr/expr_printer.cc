@@ -1,5 +1,6 @@
 #include "compiler/frontend/expr/expr_printer.h"
 
+#include "frontend/expr/expr.h"
 #include "runtime/common.h"
 #include "runtime/local_scope.h"
 
@@ -62,6 +63,16 @@ auto ExprPrinter::VisitSeq(SeqExpr* expr) -> VisitResult {
   stream() << "(seq";
   PrintChildren(expr->GetChildren());
   stream() << ')';
+  return true;
+}
+
+auto ExprPrinter::VisitCoalesceError(CoalesceErrorExpr* expr) -> VisitResult {
+  // TODO(@s0cks): implement
+  return true;
+}
+
+auto ExprPrinter::VisitPropagateError(PropagateErrorExpr* expr) -> VisitResult {
+  // TODO(@s0cks): implement
   return true;
 }
 

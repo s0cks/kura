@@ -76,6 +76,7 @@ namespace kura::cst {
   V(Lt,       "<")                    \
   V(Gt,       ">")                    \
   V(Bang,     "!")                    \
+  V(BangBang, "!!")                   \
   V(FatArrow, "=>")                   \
   V(Assign,   "=")                    \
   V(Spread,   "...")                  \

@@ -45,6 +45,7 @@ namespace kura::cst {
   V(NamedType)           \
   V(VariantType)         \
   V(QualifiedType)       \
+  V(FailibleType)        \
   V(NoneType)            \
   V(RecordType)          \
   V(FunctionType)        \
@@ -92,6 +93,8 @@ namespace kura::cst {
   V(Index)               \
   V(PipeBack)            \
   V(Cast)                \
+  V(PropagateError)      \
+  V(ErrorCoalesce)       \
   V(RecordUpdate)        \
   V(UpdateEntry)         \
   V(SetRule)             \
@@ -1441,6 +1444,35 @@ struct RefType : Node {
 struct PtrType : Node {
   DEFINE_NODE(PtrType);
   Node* inner = nullptr;
+};
+
+struct PropagateError : Node {
+  DEFINE_NODE(PropagateError);
+  Node* target = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, target);
+  }
+};
+
+struct ErrorCoalesce : Node {
+  DEFINE_NODE(ErrorCoalesce);
+  Node* lhs;
+  Node* rhs;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, lhs);
+    detail::Visit(fn, rhs);
+  }
+};
+
+struct FailibleType : Node {
+  DEFINE_NODE(FailibleType);
+  Node* inner = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, inner);
+  }
 };
 
 #undef DEFINE_NODE

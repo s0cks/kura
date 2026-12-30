@@ -1,5 +1,7 @@
 #include "compiler/backend/effect_visitor.h"
 
+#include <print>
+
 #include "compiler/backend/c_compile.h"
 #include "compiler/backend/value_visitor.h"
 #include "runtime/function.h"
@@ -324,6 +326,84 @@ auto EffectVisitor::VisitSliceTuple(expr::SliceTupleExpr* expr) -> VisitResult {
     return false;
 
   ReturnDefinition(SliceTupleInstr::New(value, expr->GetPrefix(), expr->GetSuffix()));
+  return true;
+}
+
+auto EffectVisitor::VisitPropagateError(expr::PropagateErrorExpr* expr) -> VisitResult {
+  const auto val = Eval(expr->GetValue());
+  if (!val)
+    return false;
+
+  const auto is_err = Bind(TestVariantInstr::New(val, "Error"));
+  const auto err_block = owner_->NewTarget("propagate.err");
+  const auto ok_block = owner_->NewTarget("propagate.ok");
+  owner_->Terminate(BranchInstr::New(is_err, err_block, ok_block, nullptr));
+
+  // Error branch: extract `Error` and early-return it from the enclosing function
+  owner_->Enter(err_block);
+  const auto err_val = Bind(LoadVariantPayloadInstr::New(val, "Error"));
+  owner_->Terminate(ReturnInstr::New(err_val));
+
+  // Ok branch: continue with `val` (narrowed to `WithoutError()` in TypeAnalysis)
+  owner_->Enter(ok_block);
+  if (WantsValue())
+    ReturnDefinition(UnwrapErrorInstr::New(val));
+
+  return true;
+}
+
+auto EffectVisitor::VisitCoalesceError(expr::CoalesceErrorExpr* expr) -> VisitResult {
+  const auto val = Eval(expr->GetLeft());
+  if (!val) {
+    std::println("no value");
+    return false;
+  }
+
+  const auto is_err = Bind(TestVariantInstr::New(val, "Error"));
+  const auto err_block = owner_->NewTarget("err_coalesce.err");
+  const auto ok_block = owner_->NewTarget("err_coalesce.ok");
+  const auto join = owner_->NewJoin("err_coalesce.join");
+  owner_->Terminate(BranchInstr::New(is_err, err_block, ok_block, join));
+
+  owner_->Enter(err_block);
+  Value* err_result = nullptr;
+  if (expr->ShouldPass()) {
+    const auto err_val = Bind(LoadVariantPayloadInstr::New(val, "Error"));
+    const auto handler_fn = Eval(expr->GetRight());
+    if (!handler_fn) {
+      std::println("no handler fn");
+      return false;
+    }
+
+    const auto call = Bind(CallInstr::New(handler_fn, ValueList{err_val}));
+    err_result = WantsValue() ? call : nullptr;
+  } else {
+    if (!EvalArm(expr->GetRight(), &err_result)) {
+      std::println("failed to build arm");
+      return false;
+    }
+  }
+
+  const auto err_end = owner_->block_;
+  owner_->Terminate(GotoInstr::New(join));
+
+  // Ok branch: unwrap non-Error value
+  owner_->Enter(ok_block);
+  Value* ok_result = nullptr;
+  if (WantsValue())
+    ok_result = Bind(UnwrapErrorInstr::New(val));
+
+  const auto ok_end = owner_->block_;
+  owner_->Terminate(GotoInstr::New(join));
+
+  owner_->Enter(join);
+  if (WantsValue()) {
+    const auto phi = join->NewPhi();
+    phi->AddIncoming(err_end, err_result);
+    phi->AddIncoming(ok_end, ok_result);
+    ReturnValue(Bind(phi));
+  }
+
   return true;
 }
 

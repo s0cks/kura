@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "backend/ir.h"
 #include "compiler/backend/swizzle.h"
 #include "compiler/frontend/expr/builtins.h"
 #include "compiler/frontend/expr/expr.h"
@@ -160,6 +161,8 @@ class Analyzer {
         return simple(CompileType::Number());
       if (name == "String")
         return simple(CompileType::String());
+      if (name == "Error")
+        return simple(GetOrCreateDistinctType("Error", CompileType::String()));
 
       if (name == "Color" || name == "Rgba")
         return simple(CompileType::RgbaColor());
@@ -449,6 +452,24 @@ class Analyzer {
             accepts = [](CompileType* alt) {
               return alt->IsNone();
             };
+          }
+
+          if (const auto test = cond ? cond->AsTestVariant() : nullptr) {
+            subject = test->GetValue()->GetDefinition();
+            if (test->GetVariantName() == "Some") {
+              accepts = [](CompileType* alt) {
+                return !alt->IsNone();
+              };
+            } else if (test->GetVariantName() == "Error") {
+              accepts = [](CompileType* alt) {
+                return alt->IsError();
+              };
+            } else {
+              const auto name = test->GetVariantName();
+              accepts = [name](CompileType* alt) {
+                return alt->IsVariant() && alt->GetVariantName() == name;
+              };
+            }
           }
 
           const auto type = subject && subject->HasCompileType() ? subject->GetCompileType() : nullptr;
@@ -886,6 +907,9 @@ class Analyzer {
     if (from->IsInt() && to->IsFloat())
       return true;
 
+    if (from->CanFail() && !to->CanFail() && to->IsNullable())
+      return CompileType::IsAssignable(from->WithoutError(), to);
+
     return false;
   }
 
@@ -897,6 +921,19 @@ class Analyzer {
 
   void InsertImplicitCastBefore(Instruction* user, uint64_t input_idx, CompileType* from, CompileType* to) {
     Value* orig = user->GetInputAt(input_idx);
+
+    if (from->CanFail() && !to->CanFail() && to->IsNullable()) {
+      auto* decay = DecayErrorInstr::New(orig);
+      decay->SetCompileType(to);
+
+      Instruction* prev = user->GetPrevious();
+      Instruction::Link(prev, decay);
+      Instruction::Link(decay, user);
+
+      user->SetInputAt(input_idx, Value::New(decay));
+      return;
+    }
+
     auto* cast = CastInstr::New(CompileTypeToTypeId(from), CompileTypeToTypeId(to), orig);
     cast->SetCompileType(to);
 
@@ -928,8 +965,11 @@ class Analyzer {
       return (safe && nullable) ? CompileType::Union({t, CompileType::None()}) : t;
     };
 
-    // Check vector/color single-lane accessors (.r, .h, .x, .width, etc.) and swizzles (.xy, .rgb, .bgra) BEFORE
-    // IsRecord()
+    if (type->CanFail()) {
+      Report(at, std::format("{} may be an Error, handle it with ! or !! first, or decay to T?", type->ToString()));
+      return CompileType::Never();
+    }
+
     if (type->IsColor() || type->IsVec2() || type->IsVec3() || type->IsRect()) {
       if (VectorPropertyLane(type, name))
         return wrap_nullable(CompileType::Float());
@@ -1219,6 +1259,29 @@ class Analyzer {
     const auto def = instr->IsDefinition() ? static_cast<Definition*>(instr) : nullptr;
     if (!def)
       return false;
+
+    if (const auto* u = instr->AsUnwrapError()) {
+      const auto src = TypeOf(u->GetValue());
+      if (src->IsNever() || src->IsAny())
+        return Set(def, src);
+
+      if (!src->CanFail()) {
+        Report(instr, std::format("`!` can only be used on a failible type `T!`, not {}", src->ToString()));
+        return Set(def, src);
+      }
+
+      return Set(def, src->WithoutError());
+    }
+
+    if (const auto* decay = instr->AsDecayError()) {
+      const auto src = TypeOf(decay->GetValue());
+      if (src->IsNever() || src->IsAny())
+        return Set(def, src);
+      return Set(def, CompileType::Union({
+                          src->WithoutError(),
+                          CompileType::None(),
+                      }));
+    }
 
     if (const auto perf = instr->AsPerform()) {
       const auto it = cmd_ops_.find(perf->GetOpName());
@@ -1553,6 +1616,13 @@ class Analyzer {
 
     if (const auto t = instr->AsTestVariant()) {
       const auto subject = TypeOf(t->GetValue());
+      if (t->GetVariantName() == "Error") {
+        if (!subject->IsAny() && !subject->IsNever() && !subject->CanFail())
+          Report(instr, "`" + t->GetVariantName() + "` can never match a " + subject->ToString());
+
+        return Set(def, CompileType::Bool());
+      }
+
       if (!(subject->IsAny() || subject->IsNever() || t->GetVariantName() == "Some") &&
           !subject->FindVariant(t->GetVariantName()))
         Report(instr, "`" + t->GetVariantName() + "` can never match a " + subject->ToString());
@@ -1567,6 +1637,8 @@ class Analyzer {
 
       if (p->GetVariantName() == "Some")
         return Set(def, subject->WithoutNone());
+      if (p->GetVariantName() == "Error")
+        return Set(def, GetOrCreateDistinctType("Error", CompileType::String()));
 
       const auto variant = subject->FindVariant(p->GetVariantName());
       if (!variant || !variant->GetPayload())
@@ -1605,7 +1677,8 @@ class Analyzer {
     errors_(errors) {}
 
   auto Run() -> bool {
-    // The built-in declarations are in every program, and a program's own can't take their names.
+    distinct_compile_types_["Error"] = CompileType::Distinct("Error", CompileType::String());
+
     const auto& builtins = BuiltinTypeDecls();
     for (const auto decl : builtins)
       decls_[decl->GetName()] = decl;

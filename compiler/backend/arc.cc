@@ -19,16 +19,29 @@ auto Inserter::ParameterCanBorrow(ModuleGraph* module, FlowGraph* graph, Paramet
     for (EntryInstr* block : graph->GetReversePostorder()) {
       if (graph->IsDead(block))
         continue;
+
       if (const auto join = block->AsJoinEntry()) {
         for (PhiInstr* phi : join->GetPhis()) {
           if (tracked.contains(phi))
             continue;
+
           for (const auto& in : phi->GetIncoming()) {
             if (in.value && tracked.contains(in.value->GetDefinition())) {
               tracked.insert(phi);
               added = true;
               break;
             }
+          }
+        }
+      }
+
+      for (Instruction* instr = block->GetNext(); instr != nullptr; instr = instr->GetNext()) {
+        if (instr->IsUnwrapError() || instr->IsDecayError() || instr->IsLoadVariantPayload()) {
+          auto* def = static_cast<Definition*>(instr);
+          if (!tracked.contains(def) && instr->GetInputAt(0) &&
+              tracked.contains(instr->GetInputAt(0)->GetDefinition())) {
+            tracked.insert(def);
+            added = true;
           }
         }
       }
@@ -273,6 +286,12 @@ void Inserter::CollectBorrowedDefinitions() {
         borrowed_.insert(load);
       } else if (const auto load = instr->AsLoadIndex()) {
         borrowed_.insert(load);
+      } else if (const auto u = instr->AsUnwrapError()) {
+        borrowed_.insert(u);
+      } else if (const auto d = instr->AsDecayError()) {
+        borrowed_.insert(d);
+      } else if (const auto payload = instr->AsLoadVariantPayload(); payload && payload->GetVariantName() == "Error") {
+        borrowed_.insert(payload);
       }
     }
   }
@@ -310,10 +329,15 @@ auto Inserter::InputIsConsumed(Instruction* instr, uint64_t idx) const -> bool {
     return true;
   }
 
+  if (const auto l = instr->AsLoadVariantPayload()) {
+    if (l->GetVariantName() == "Error")
+      return true;
+  }
+
   if (instr->IsReturn() || instr->IsSeqAppend() || instr->IsUpdateRecord() || instr->IsNewList() ||
       instr->IsNewRecord() || instr->IsNewVariant() || instr->IsNewClosure() || instr->IsStoreLocal() ||
       instr->IsRegisterEvent() || instr->IsNewTuple() || instr->IsPerform() || instr->IsSuspend() ||
-      instr->IsResume()) {
+      instr->IsResume() || instr->IsUnwrapError() || instr->IsDecayError()) {
     return true;
   }
 

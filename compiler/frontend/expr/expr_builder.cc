@@ -16,6 +16,8 @@
 #include "compiler/frontend/expr/witness_eval.h"
 #include "compiler/frontend/module/module.h"
 #include "compiler/frontend/source.h"
+#include "frontend/cst/cst.h"
+#include "frontend/expr/type_expr.h"
 #include "runtime/benchmark.h"
 #include "runtime/color.h"
 #include "runtime/function.h"
@@ -186,8 +188,8 @@ auto ExprBuilder::LoadNameUnnarrowed(const Node* where, const std::string& name)
 namespace {
 auto IsBuiltinTypeName(const std::string& name) -> bool {
   static const std::unordered_set<std::string> names{
-      "Bool", "None", "Int",  "Float", "Number", "String", "Color", "Rgba", "Hsla", "Hsba",
-      "Hsva", "Vec2", "Vec3", "Rect",  "Px",     "Pct",    "Fr",    "Node", "Seq",  "Optional",
+      "Bool", "None", "Int",  "Float", "Number", "String", "Color", "Rgba", "Hsla",     "Hsba",  "Hsva",
+      "Vec2", "Vec3", "Rect", "Px",    "Pct",    "Fr",     "Node",  "Seq",  "Optional", "Error",
   };
   return names.contains(name);
 }
@@ -604,6 +606,8 @@ void ExprBuilder::EmitLawAssertions(const cst::LawDecl* law, const std::vector<E
 auto ExprBuilder::BuildItems() -> void {
   const auto m = module_;
   const auto& items = tree_.GetRoot()->items;
+
+  distinct_types_.insert("Error");
 
   for (const auto* item : items) {
     if (const auto* mount = item->As<cst::MountDecl>())
@@ -1558,6 +1562,65 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     return types;
   };
 
+  const auto flatten_union = [&](std::vector<TypeExpr*> raw_members) -> TypeExpr* {
+    std::vector<TypeExpr*> flat{};
+    bool has_error = false;
+    bool has_none = false;
+
+    const auto push_member = [&](auto& self, TypeExpr* m) -> void {
+      if (const auto* u = m->AsUnion()) {
+        for (auto* sub : u->GetMembers())
+          self(self, sub);
+
+        return;
+      }
+
+      if (const auto* n = m->AsNamed()) {
+        if (n->GetTypeName() == "Optional" && n->GetArgs().size() == 1) {
+          self(self, n->GetArgs()[0]);
+          if (!has_none) {
+            has_none = true;
+            flat.push_back(new NamedTypeExpr("None"));
+          }
+
+          return;
+        }
+
+        if (n->GetTypeName() == "Error" && n->GetArgs().empty()) {
+          if (!has_error) {
+            has_error = true;
+            flat.push_back(m);
+          }
+
+          return;
+        }
+
+        if (n->GetTypeName() == "None" && n->GetArgs().empty()) {
+          if (!has_none) {
+            has_none = true;
+            flat.push_back(m);
+          }
+
+          return;
+        }
+      }
+
+      flat.push_back(m);
+    };
+
+    for (auto* m : raw_members)
+      push_member(push_member, m);
+
+    return flat.size() == 1 ? flat[0] : new UnionTypeExpr(std::move(flat));
+  };
+
+  if (const auto* failible = node->As<cst::FailibleType>()) {
+    return flatten_union({
+        BuildType(failible->inner),
+        new NamedTypeExpr("Error"),
+    });
+  }
+
   if (const auto* onion = node->As<cst::UnionType>()) {
     std::vector<TypeExpr*> members{};
     for (const auto* member : onion->members) {
@@ -1591,7 +1654,7 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
       members.push_back(BuildType(member));
     }
 
-    return new UnionTypeExpr(std::move(members));
+    return flatten_union(std::move(members));
   }
 
   if (const auto* variant = node->As<cst::VariantType>())
@@ -1601,7 +1664,11 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     if (active_type_params_.contains(named->name.text))
       return new NamedTypeExpr("Any");
 
-    return new NamedTypeExpr(QualifyType(named->name.text), build_all(named->args));
+    auto args = build_all(named->args);
+    if (named->name.text == "Optional" && args.size() == 1 && args[0]->IsUnion())
+      return flatten_union({args[0], new NamedTypeExpr("None")});
+
+    return new NamedTypeExpr(QualifyType(named->name.text), std::move(args));
   }
 
   if (const auto* tuple = node->As<cst::TupleType>())
@@ -1826,6 +1893,12 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
 
     case Node::kRecordUpdate:
       return BuildRecordUpdate(node->As<cst::RecordUpdate>());
+
+    case Node::kPropagateError:
+      return BuildPropagateError(node->As<cst::PropagateError>());
+
+    case Node::kErrorCoalesce:
+      return BuildErrorCoalesce(node->As<cst::ErrorCoalesce>());
 
     default:
       Error(node, "failed to build expression");
@@ -2833,12 +2906,30 @@ static auto UpdateOp(const cst::UpdateEntry::Op op) -> BinaryOp {
   }
 }
 
+auto ExprBuilder::BuildPropagateError(const cst::PropagateError* node) -> Expr* {
+  // if (effect_scopes_.empty())
+  //   Error(node, "`!` error propragation can only be used inside an effect");
+  //
+  // if (effect_scopes_.back().in_defer)
+  //   Error(node, "cannot propagate errors with `!` inside a `defer` block");
+
+  return PropagateErrorExpr::New(Build(node->target));
+}
+
 auto ExprBuilder::BuildRecordUpdate(const cst::RecordUpdate* update) -> Expr* {
   std::vector<const cst::UpdateEntry*> entries{};
   for (const auto* entry : update->entries)
     entries.push_back(entry->As<cst::UpdateEntry>());
 
   return BuildUpdateLevel(update->base, {}, entries);
+}
+
+auto ExprBuilder::BuildErrorCoalesce(const cst::ErrorCoalesce* node) -> Expr* {
+  auto* lhs = Build(node->lhs);
+  if (const auto* lam = node->rhs->As<cst::Lambda>(); lam && lam->params.size() == 1)
+    return CoalesceErrorExpr::New(lhs, BuildLambda(lam), true);
+
+  return CoalesceErrorExpr::New(lhs, BuildSeq(node->rhs), false);
 }
 
 // The record at `base.prefix`, copied with the fields the entries name. Entries with a longer path update a

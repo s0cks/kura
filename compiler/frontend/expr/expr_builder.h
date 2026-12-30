@@ -337,6 +337,8 @@ class ExprBuilder {
   auto BuildPipedStage(const cst::Node* value, const cst::Node* stage, const Span& where) -> Expr*;
   void BuildStaticAssert(const cst::StaticAssert* assertion);
 
+  auto BuildErrorCoalesce(const cst::ErrorCoalesce* node) -> Expr*;
+  auto BuildPropagateError(const cst::PropagateError* node) -> Expr*;
   auto BuildPattern(const cst::Node* node) -> PatternExpr*;
   auto BuildLiteralPattern(const cst::LiteralPattern* pattern) -> PatternExpr*;
   auto BuildArgs(const std::vector<cst::Node*>& args) -> ExprList;

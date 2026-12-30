@@ -1,0 +1,21 @@
+fn err(allow: Bool): String! =>
+  if allow { "Hello World" } else { Error("not allowed") }
+
+fn err2(allow: Bool): String! =>
+  err(allow)!
+
+test "test err allowed" {
+  assert(err(true) == "Hello World")
+}
+
+test "test err not allowed" {
+  assert((err(false) !! "wasn't allowed") == "wasn't allowed")
+}
+
+test "test err2" {
+  assert((err2(false) !! "this is a test") == "this is a test")
+}
+
+test "test err2" {
+  assert((err2(true) !! "this is a test") == "Hello World")
+}

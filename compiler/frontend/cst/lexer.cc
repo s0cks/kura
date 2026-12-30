@@ -336,7 +336,11 @@ class Lexer {
           return two(Token::kFatArrow);
         return one(Token::kAssign);
       case '!':
-        return n == '=' ? two(Token::kNeq) : one(Token::kBang);
+        if (n == '=')
+          return two(Token::kNeq);
+        if (n == '!')
+          return two(Token::kBangBang);
+        return one(Token::kBang);
       case '<':
         if (n == '|')
           return two(Token::kPipeBack);

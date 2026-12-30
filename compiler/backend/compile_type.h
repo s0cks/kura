@@ -173,6 +173,13 @@ class CompileType {
     }
   }
 
+  auto IsError() const -> bool {
+    return IsDistinct() && name_ == "Error";
+  }
+
+  auto CanFail() const -> bool;
+  auto WithoutError() const -> CompileType*;
+
   auto GetUnderlying() const -> CompileType* {
     return underlying_;
   }

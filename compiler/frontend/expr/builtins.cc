@@ -22,7 +22,9 @@ auto Build() -> std::vector<TypeDecl*> {
                                                      {"iterations", new expr::NamedTypeExpr("Int"), /*optional=*/false},
                                                  }),
                                                  {});
-  return {size, messages, benchmarkState};
+  const auto errorDecl = new TypeDecl("Error", {}, Named("String"));
+  errorDecl->SetDistinct(true);
+  return {size, messages, benchmarkState, errorDecl};
 }
 }  // namespace
 

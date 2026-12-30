@@ -32,6 +32,8 @@ static inline auto TypeNeedsARC(const CompileType* type) -> bool {
     case CompileType::kFr:
     case CompileType::kHandle:
       return false;
+    case CompileType::kDistinct:
+      return TypeNeedsARC(type->GetUnderlying());
     default:
       return true;  // kString, kSeq, kRecord, kNode, kFunction (closure), kAny, kUnion, kVariant
   }

@@ -122,6 +122,24 @@ LOWER_FN(RefType) {
   return parts;
 }
 
+LOWER_FN(ErrorCoalesce) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(PropagateError) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(FailibleType) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
 LOWER_FN(LawDecl) {
   Parts parts{};
   parts.push_back(rhs.is_static ? "static-law " : "law ");
@@ -1648,7 +1666,7 @@ LOWER_FN(UpdateEntry) {
 
 auto DocumentBuilder::Lower(const cst::Node& node) -> NodePtr {
   switch (node.GetKind()) {
-#define LOWER(Name)           \
+#define LOWER(Name)        \
   case cst::Node::k##Name: \
     return Lower##Name(*node.As<cst::Name>());
 
