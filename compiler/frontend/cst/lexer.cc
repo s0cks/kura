@@ -289,10 +289,16 @@ class Lexer {
 
   void LexMinus() {
     const auto begin = pos_;
+    if (Peek(1) == '>') {
+      pos_ += 2;
+      return Emit(Token::kArrow, begin);
+    }
+
     if (Peek(1) == '=' && Peek(2) != '=') {
       pos_ += 2;
       return Emit(Token::kMinusEq, begin);
     }
+
     const auto binary = IsBinaryMinus();
     pos_++;
     Emit(binary ? Token::kBinMinus : Token::kMinus, begin);
@@ -315,18 +321,94 @@ class Lexer {
       Emit(kind, begin);
     };
     switch (c) {
+      case '|':
+        if (n == '>')
+          return two(Token::kPipe);
+        if (n == '|')
+          return two(Token::kOr);
+        if (n == '?' && Peek(2) == '>')
+          return three(Token::kPipeOk);
+        if (n == '!' && Peek(2) == '>')
+          return three(Token::kPipeErr);
+        if (n == ':' && Peek(2) == '>')
+          return three(Token::kPipeFork);
+        return one(Token::kBar);
+
+      case '!':
+        if (n == '=')
+          return two(Token::kNeq);
+        if (n == '!')
+          return two(Token::kBangBang);
+        if (n == '>')
+          return two(Token::kComposeErr);
+        return one(Token::kBang);
+
+      case '<':
+        if (n == '|')
+          return two(Token::kPipeBack);
+        if (n == '~')
+          return two(Token::kStreamBack);
+        if (n == '-')
+          return two(Token::kArrayLeft);
+        if (n == '=') {
+          if (Peek(2) == '~')
+            return three(Token::kStreamSpillBack);
+          return two(Token::kLe);
+        }
+        if (n == '?') {
+          if (Peek(2) == '-')
+            return three(Token::kTryArrayLeft);
+          if (Peek(2) == '|')
+            return three(Token::kPipeOkBack);
+          if (Peek(2) == '~')
+            return three(Token::kStreamOkBack);
+          return two(Token::kComposeOkBack);
+        }
+        if (n == '!') {
+          if (Peek(2) == '|')
+            return three(Token::kPipeErrBack);
+          if (Peek(2) == '~')
+            return three(Token::kStreamErrBack);
+          return two(Token::kComposeErrBack);
+        }
+        return one(Token::kLt);
+
+      case ':':
+        if (n == '>')
+          return two(Token::kComposeFork);
+        return one(Token::kColon);
+
+      case '?':
+        if (n == '?') {
+          if (Peek(2) == '?')
+            return three(Token::kTODO);
+          return two(Token::kQQ);
+        }
+        if (n == '.')
+          return two(Token::kQDot);
+        if (n == '>')
+          return two(Token::kComposeOk);
+        return one(Token::kQMark);
+
+      case '~':
+        if (n == '>')
+          return two(Token::kStream);
+        if (n == '?' && Peek(2) == '>')
+          return three(Token::kStreamOk);
+        if (n == '!' && Peek(2) == '>')
+          return three(Token::kStreamErr);
+        if (n == ':' && Peek(2) == '>')
+          return three(Token::kStreamFork);
+        if (n == '=' && Peek(2) == '>')
+          return three(Token::kStreamSpill);
+        return one(Token::kTilde);
+
       case '+':
         return n == '=' ? two(Token::kPlusEq) : one(Token::kPlus);
       case '*':
         return n == '=' ? two(Token::kStarEq) : one(Token::kStar);
       case '/':
         return n == '=' ? two(Token::kSlashEq) : one(Token::kSlash);
-      case '|':
-        if (n == '>')
-          return two(Token::kPipe);
-        if (n == '|')
-          return two(Token::kOr);
-        return one(Token::kBar);
       case '&':
         return n == '&' ? two(Token::kAnd) : one(Token::kAmp);
       case '=':
@@ -335,25 +417,6 @@ class Lexer {
         if (n == '>')
           return two(Token::kFatArrow);
         return one(Token::kAssign);
-      case '!':
-        if (n == '=')
-          return two(Token::kNeq);
-        if (n == '!')
-          return two(Token::kBangBang);
-        return one(Token::kBang);
-      case '<':
-        if (n == '|')
-          return two(Token::kPipeBack);
-        if (n == '=')
-          return two(Token::kLe);
-        if (n == '-')
-          return two(Token::kArrayLeft);
-        if (n == '?') {
-          if (Peek(2) == '-')
-            return three(Token::kTryArrayLeft);
-        }
-
-        return one(Token::kLt);
       case '>':
         return n == '=' ? two(Token::kGe) : one(Token::kGt);
       case '.':
@@ -370,18 +433,6 @@ class Lexer {
         return one(Token::kDot);
       case ',':
         return one(Token::kComma);
-      case ':':
-        return one(Token::kColon);
-      case '?':
-        if (n == '?') {
-          if (Peek(2) == '?')
-            return three(Token::kTODO);
-
-          return two(Token::kQQ);
-        }
-        if (n == '.')
-          return two(Token::kQDot);
-        return one(Token::kQMark);
       case '#':
         return one(Token::kHash);
       case '(':
@@ -396,8 +447,6 @@ class Lexer {
         return one(Token::kLBrack);
       case ']':
         return one(Token::kRBrack);
-      case '~':
-        return one(Token::kTilde);
       case '%':
         return n == '=' ? two(Token::kPercentEq) : one(Token::kPercent);
       default:

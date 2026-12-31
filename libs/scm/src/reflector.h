@@ -21,7 +21,7 @@ enum class FieldKind : uint8_t {
   kArgForm,    // Arg::Form
   kUnit,       // UnitLit::Unit
   kUnaryOp,    // Unary::Op
-  kBinaryOp,   // Binary::Op
+  kBinaryOp,   // BinaryOp
   kUpdateOp,   // UpdateEntry::Op
   kAssertOp,   // kura::AssertOp
   kInt64,      // int64_t

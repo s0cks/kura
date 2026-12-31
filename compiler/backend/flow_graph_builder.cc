@@ -73,6 +73,7 @@ auto FlowGraphBuilder::Fail(const std::string& message) -> VisitResult {
 
 void FlowGraphBuilder::AddParameters(const std::vector<LocalVariable*>& params,
                                      const std::vector<LocalVariable*>& captures) {
+  param_locals_ = params;
   uint64_t index = 0;
   for (const auto local : params) {
     const auto param = ParameterInstr::New(local, index++);
@@ -192,19 +193,47 @@ auto FlowGraphBuilder::BuildBody(expr::Expr* body) -> bool {
   if (traced)
     BeginZone(name_);
 
+  // Set up TCO loop header for user functions (lambdas don't have a `Function*` name to self-call)
+  if (function_ != nullptr && !param_locals_.empty()) {
+    tco_preheader_ = block_;
+    tco_header_ = NewJoin("tco.header");
+    Terminate(GotoInstr::New(tco_header_));
+    Enter(tco_header_);
+
+    param_phis_.reserve(param_locals_.size());
+    for (size_t i = 0; i < param_locals_.size(); ++i) {
+      auto* phi = tco_header_->NewPhi();
+      phi->AddIncoming(tco_preheader_, Value::New(graph_->GetParameters()[i]));
+      Define(param_locals_[i], phi);
+      param_phis_.push_back(phi);
+    }
+  } else if (function_ != nullptr) {
+    // 0-parameter `co fn` actor loop (e.g. `co fn ticker(): None! -> { ...; ticker() }`)
+    tco_preheader_ = block_;
+    tco_header_ = NewJoin("tco.header");
+    Terminate(GotoInstr::New(tco_header_));
+    Enter(tco_header_);
+  }
+
   ValueVisitor for_body(this);
-  if (!body->Accept(&for_body))
-    return false;
+  {
+    TailScope root_tail(in_tail_position_, function_ != nullptr);
+    if (!body->Accept(&for_body))
+      return false;
+  }
 
-  Value* value = for_body.GetValue();
-  if (!value)
-    value = Bind(ConstantInstr::New(None::Get()));
+  // If the body ended with a tail self-call, `IsClosed()` is already true (`GotoInstr(tco_header_)` was emitted)!
+  if (!IsClosed()) {
+    Value* value = for_body.GetValue();
+    if (!value)
+      value = Bind(ConstantInstr::New(None::Get()));
 
-  // the body has one way out, the return below, so this is the only place a zone has to end
-  if (traced)
-    EndZone(name_);
+    if (traced)
+      EndZone(name_);
 
-  Terminate(ReturnInstr::New(value));
+    Terminate(ReturnInstr::New(value));
+  }
+
   return true;
 }
 

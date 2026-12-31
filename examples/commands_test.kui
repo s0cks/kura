@@ -1,14 +1,14 @@
 use "std/coro.kui"
 
 cmd CounterCmd {
-  step-size: () => Int,
-  fetch-bonus: co (Int) => Int,
-  get-delay: () => Float,
+  step-size: () -> Int,
+  fetch-bonus: co (Int) -> Int,
+  get-delay: () -> Float,
 }
 
 co fn compute-score(start: Int): Int
   uses CounterCmd, coro.Timer
-=> {
+-> {
   let step = step-size()
   sleep(get-delay())
   start + step + fetch-bonus(start + step)
@@ -16,11 +16,11 @@ co fn compute-score(start: Int): Int
 
 test "compute-score 1s" {
   let counter: CounterCmd = {
-    step-size: () => 5,
+    step-size: () -> 5,
 
-    get-delay: () => 1.0,
+    get-delay: () -> 1.0,
     
-    fetch-bonus: co(base: Int) => base * 2, // always implicit resume, use cancel() to abort
+    fetch-bonus: co(base: Int) -> base * 2, // always implicit resume, use cancel() to abort
   }
 
   given counter & coro.c-timer
@@ -30,11 +30,11 @@ test "compute-score 1s" {
 
 test "compute-score 2s" {
   let counter: CounterCmd = {
-    step-size: () => 5,
+    step-size: () -> 5,
 
-    get-delay: () => 2.0,
+    get-delay: () -> 2.0,
     
-    fetch-bonus: co(base: Int) => base * 2, // always implicit resume, use cancel() to abort
+    fetch-bonus: co(base: Int) -> base * 2, // always implicit resume, use cancel() to abort
   }
 
   given counter & coro.c-timer
@@ -44,11 +44,11 @@ test "compute-score 2s" {
 
 test "compute-score 5s" {
   let counter: CounterCmd = {
-    step-size: () => 5,
+    step-size: () -> 5,
 
-    get-delay: () => 5.0,
+    get-delay: () -> 5.0,
     
-    fetch-bonus: co(base: Int) => base * 2, // always implicit resume, use cancel() to abort
+    fetch-bonus: co(base: Int) -> base * 2, // always implicit resume, use cancel() to abort
   }
 
   given counter & coro.c-timer

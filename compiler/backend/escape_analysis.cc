@@ -167,7 +167,8 @@ class Analyzer {
       return DefinitionOf(value) == defn;
     };
 
-    if (user->IsPerform() || user->IsSuspend() || user->IsResume()) {
+    if (user->IsPerform() || user->IsSuspend() || user->IsResume() || user->IsSuspendChan() || user->IsTrySend() ||
+        user->IsSelect()) {
       Escape(root);
       return nullptr;
     }
@@ -318,8 +319,20 @@ auto EscapeAnalysis::RunOn(FlowGraph* graph) -> uint64_t {
 
 void EscapeAnalysis::Run(ModuleGraph* graphs) {
   for (const auto graph : graphs->GetGraphs()) {
-    if (graph == graphs->GetInit() || graph->IsCoroutine())
+    const bool has_suspend = [&]() {
+      for (auto* blk : graph->GetReversePostorder()) {
+        auto* term = FlowGraph::GetTerminator(blk);
+        if (term &&
+            (term->IsSuspend() || term->IsSuspendChan() || (term->IsSelect() && term->AsSelect()->IsBlocking())))
+          return true;
+      }
+
+      return false;
+    }();
+
+    if (graph == graphs->GetInit() || graph->IsCoroutine() || has_suspend)
       continue;
+
     RunOn(graph);
   }
 }

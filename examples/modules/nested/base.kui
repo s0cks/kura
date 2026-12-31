@@ -3,6 +3,6 @@ type Point = {
   y: Int,
 }
 
-fn origin(): Point => { x: 0, y: 0 }
+fn origin(): Point -> { x: 0, y: 0 }
 
-fn shift(p: Point, by: Int): Point => { x: p.x + by, y: p.y + by }
+fn shift(p: Point, by: Int): Point -> { x: p.x + by, y: p.y + by }

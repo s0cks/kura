@@ -122,6 +122,36 @@ LOWER_FN(RefType) {
   return parts;
 }
 
+LOWER_FN(StreamPipe) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(BlackholeSink) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(ChannelJoin) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(ChannelMerge) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(PipeFork) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
 LOWER_FN(ErrorCoalesce) {
   Parts parts{};
   // TODO(@s0cks): implement
@@ -809,58 +839,58 @@ LOWER_FN(Unary) {
 LOWER_FN(Binary) {
   std::string op_str;
   switch (rhs.op) {
-    case kura::cst::Binary::kAdd:
+    case kura::BinaryOp::kAdd:
       op_str = "+";
       break;
-    case kura::cst::Binary::kSub:
+    case kura::BinaryOp::kSub:
       op_str = "-";
       break;
-    case kura::cst::Binary::kMul:
+    case kura::BinaryOp::kMul:
       op_str = "*";
       break;
-    case kura::cst::Binary::kDiv:
+    case kura::BinaryOp::kDiv:
       op_str = "/";
       break;
-    case kura::cst::Binary::kEq:
+    case kura::BinaryOp::kEq:
       op_str = "==";
       break;
-    case kura::cst::Binary::kNeq:
+    case kura::BinaryOp::kNeq:
       op_str = "!=";
       break;
-    case kura::cst::Binary::kAnd:
+    case kura::BinaryOp::kAnd:
       op_str = "&&";
       break;
-    case kura::cst::Binary::kOr:
+    case kura::BinaryOp::kOr:
       op_str = "||";
       break;
-    case kura::cst::Binary::kMod:
+    case kura::BinaryOp::kMod:
       op_str = "%";
       break;
-    case kura::cst::Binary::kCoalesce:
+    case kura::BinaryOp::kCoalesce:
       op_str = "??";
       break;
-    case kura::cst::Binary::kCompose:
+    case kura::BinaryOp::kCompose:
       op_str = ">>";
       break;
-    case kura::cst::Binary::kComposeBack:
+    case kura::BinaryOp::kComposeBack:
       op_str = "<<";
       break;
-    case kura::cst::Binary::kLt:
+    case kura::BinaryOp::kLt:
       op_str = "<";
       break;
-    case kura::cst::Binary::kLe:
+    case kura::BinaryOp::kLe:
       op_str = "=<";
       break;
-    case kura::cst::Binary::kGt:
+    case kura::BinaryOp::kGt:
       op_str = ">";
       break;
-    case kura::cst::Binary::kGe:
+    case kura::BinaryOp::kGe:
       op_str = ">=";
       break;
-    case kura::cst::Binary::kImplies:
+    case kura::BinaryOp::kImplies:
       op_str = "implies";
       break;
-    case kura::cst::Binary::kIntersect:
+    case kura::BinaryOp::kIntersect:
       op_str = "&";
       break;
     default:
@@ -868,7 +898,7 @@ LOWER_FN(Binary) {
       break;
   }
 
-  if (rhs.op == kura::cst::Binary::kImplies) {
+  if (rhs.op == kura::BinaryOp::kImplies) {
     return NewGroup(NewConcat({
         Lower(*rhs.lhs),
         NewText(" implies"),

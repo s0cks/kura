@@ -28,44 +28,6 @@ auto Quote(const std::string& text) -> std::string {
   return out + "\"";
 }
 
-auto OpName(const Binary::Op op) -> const char* {
-  switch (op) {
-    case Binary::kAdd:
-      return "+";
-    case Binary::kSub:
-      return "-";
-    case Binary::kMul:
-      return "*";
-    case Binary::kDiv:
-      return "/";
-    case Binary::kLt:
-      return "<";
-    case Binary::kLe:
-      return "<=";
-    case Binary::kGt:
-      return ">";
-    case Binary::kGe:
-      return ">=";
-    case Binary::kEq:
-      return "==";
-    case Binary::kNeq:
-      return "!=";
-    case Binary::kAnd:
-      return "&&";
-    case Binary::kOr:
-      return "||";
-    case Binary::kMod:
-      return "%";
-    case Binary::kCoalesce:
-      return "??";
-    case Binary::kCompose:
-      return ">>";
-    case Binary::kComposeBack:
-      return "<<";
-  }
-  return "?";
-}
-
 auto N(const Name& name) -> std::string {
   return name.missing ? "<missing>" : name.text;
 }
@@ -162,7 +124,7 @@ auto Details(const Node* node) -> std::string {
     case Node::kUnary:
       return node->As<Unary>()->op == Unary::kNeg ? "-" : "!";
     case Node::kBinary:
-      return OpName(node->As<Binary>()->op);
+      return std::string(ToGlyph(node->As<Binary>()->op));
     case Node::kMember:
       return std::string(node->As<Member>()->optional ? "?." : ".") + N(node->As<Member>()->member);
     case Node::kCall:

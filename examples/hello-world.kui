@@ -2,9 +2,9 @@ type State = {
   message?: String,
 }
 
-fn init(): State => { message: "Hello World" }
+fn init(): State -> { message: "Hello World" }
 
-fn view(count: Int): Node => {
+fn view(count: Int): Node -> {
   let text = if count > 1 {
       "Done"
     } else {

@@ -298,6 +298,7 @@ void TupleGetStub::Emit(llvm::IRBuilder<>& b, llvm::Module& module, llvm::Functi
   auto* ok_bb = llvm::BasicBlock::Create(ctx, "tuple.ok", fn);
   auto* fail_bb = llvm::BasicBlock::Create(ctx, "tuple.fail", fn);
 
+  auto* entry_bb = b.GetInsertBlock();
   b.CreateCondBr(b.CreateIsNotNull(tuple), check_bounds, fail_bb, md.createBranchWeights(2000, 1));
 
   b.SetInsertPoint(check_bounds);
@@ -305,8 +306,10 @@ void TupleGetStub::Emit(llvm::IRBuilder<>& b, llvm::Module& module, llvm::Functi
   b.CreateCondBr(b.CreateICmpULT(index, count), ok_bb, fail_bb, md.createBranchWeights(2000, 1));
 
   b.SetInsertPoint(fail_bb);
-  auto* msg = b.CreateGlobalString("tuple index out of bounds", "kura.stub.tuple_oob", 0, &module);
-  Stub::EmitColdPanic(b, module, "kura_rt_panic", {ptr_ty}, {msg});
+  llvm::PHINode* bad_count = b.CreatePHI(i64, 2);
+  bad_count->addIncoming(llvm::ConstantInt::get(i64, -1), entry_bb);
+  bad_count->addIncoming(count, check_bounds);
+  Stub::EmitColdPanic(b, module, "kura_rt_panic_tuple_oob", {i64, i64}, {index, bad_count});
 
   b.SetInsertPoint(ok_bb);
   llvm::Value* offset =

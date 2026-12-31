@@ -1,7 +1,7 @@
-fn err(allow: Bool): String! =>
+fn err(allow: Bool): String! ->
   if allow { "Hello World" } else { Error("not allowed") }
 
-fn err2(allow: Bool): String! =>
+fn err2(allow: Bool): String! ->
   err(allow)!
 
 test "test err allowed" {

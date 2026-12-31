@@ -872,14 +872,6 @@ void* kura_rt_tuple_new(const uint64_t count) {
   return NewTupleObj(count);
 }
 
-KuraValue kura_rt_seq_get(void* seq, const int64_t index) {
-  const auto s = static_cast<SeqObj*>(seq);
-  if (index < 0 || static_cast<uint64_t>(index) >= s->length)
-    Panic("index " + std::to_string(index) + " is out of range for a Seq of " + std::to_string(s->length));
-
-  return FromHeap(s->items()[index]);
-}
-
 void kura_rt_vec_from(const uint64_t tag, const uint64_t bits, const uint64_t lanes, float* out) {
   const std::string name = lanes == 2 ? "Vec2" : lanes == 3 ? "Vec3" : "Rect";
   if (tag != kTagSeq)
@@ -1090,13 +1082,13 @@ static auto Arith(const kura::BinaryOp op, const KuraValue& a, const KuraValue& 
     switch (op) {
       case BinaryOp::kAdd:
         return {kTagInt, static_cast<uint64_t>(x) + static_cast<uint64_t>(y)};
-      case BinaryOp::kSubtract:
+      case BinaryOp::kSub:
         return {kTagInt, static_cast<uint64_t>(x) - static_cast<uint64_t>(y)};
-      case BinaryOp::kMultiply:
+      case BinaryOp::kMul:
         return {kTagInt, static_cast<uint64_t>(x) * static_cast<uint64_t>(y)};
-      case BinaryOp::kDivide:
+      case BinaryOp::kDiv:
         return {kTagInt, static_cast<uint64_t>(kura_rt_sdiv(x, y))};
-      case BinaryOp::kModulus:
+      case BinaryOp::kMod:
         return {kTagInt, static_cast<uint64_t>(kura_rt_srem(x, y))};
       default:
         return bad();
@@ -1119,13 +1111,13 @@ static auto Arith(const kura::BinaryOp op, const KuraValue& a, const KuraValue& 
     switch (op) {
       case BinaryOp::kAdd:
         return make(kTagFloat, x + y);
-      case BinaryOp::kSubtract:
+      case BinaryOp::kSub:
         return make(kTagFloat, x - y);
-      case BinaryOp::kMultiply:
+      case BinaryOp::kMul:
         return make(kTagFloat, x * y);
-      case BinaryOp::kDivide:
+      case BinaryOp::kDiv:
         return make(kTagFloat, x / y);
-      case BinaryOp::kModulus:
+      case BinaryOp::kMod:
         return make(kTagFloat, std::fmod(x, y));
       default:
         return bad();
@@ -1138,11 +1130,11 @@ static auto Arith(const kura::BinaryOp op, const KuraValue& a, const KuraValue& 
     switch (op) {
       case BinaryOp::kAdd:
         return make(a.tag, x + y);
-      case BinaryOp::kSubtract:
+      case BinaryOp::kSub:
         return make(a.tag, x - y);
-      case BinaryOp::kModulus:
+      case BinaryOp::kMod:
         return make(a.tag, std::fmod(x, y));
-      case BinaryOp::kDivide:
+      case BinaryOp::kDiv:
         return make(kTagFloat, x / y);
       default:
         return bad();
@@ -1150,14 +1142,14 @@ static auto Arith(const kura::BinaryOp op, const KuraValue& a, const KuraValue& 
   }
 
   if (IsUnit(a.tag) && IsScalar(b.tag)) {
-    if (op == BinaryOp::kMultiply)
+    if (op == BinaryOp::kMul)
       return make(a.tag, AsDouble(a.bits) * number(b));
 
-    if (op == BinaryOp::kDivide)
+    if (op == BinaryOp::kDiv)
       return make(a.tag, AsDouble(a.bits) / number(b));
   }
 
-  if (IsScalar(a.tag) && IsUnit(b.tag) && op == BinaryOp::kMultiply)
+  if (IsScalar(a.tag) && IsUnit(b.tag) && op == BinaryOp::kMul)
     return make(b.tag, number(a) * AsDouble(b.bits));
 
   return bad();
@@ -1186,11 +1178,11 @@ static auto Order(const kura::BinaryOp op, const KuraValue& a, const KuraValue& 
   }
 
   switch (op) {
-    case BinaryOp::kLessThan:
+    case BinaryOp::kLt:
       return Bool(cmp < 0);
-    case BinaryOp::kLessThanEqual:
+    case BinaryOp::kLe:
       return Bool(cmp <= 0);
-    case BinaryOp::kGreaterThan:
+    case BinaryOp::kGt:
       return Bool(cmp > 0);
     default:
       return Bool(cmp >= 0);
@@ -1208,17 +1200,17 @@ KuraValue kura_rt_binop(const uint64_t op_code, const uint64_t a_tag, const uint
       return Bool(Equal(a, b));
     case BinaryOp::kNeq:
       return Bool(!Equal(a, b));
-    case BinaryOp::kLessThan:
-    case BinaryOp::kLessThanEqual:
-    case BinaryOp::kGreaterThan:
-    case BinaryOp::kGreaterThanEqual:
+    case BinaryOp::kLt:
+    case BinaryOp::kLe:
+    case BinaryOp::kGt:
+    case BinaryOp::kGe:
       return Order(op, a, b);
-    case BinaryOp::kBinaryAnd:
-    case BinaryOp::kBinaryOr:
+    case BinaryOp::kAnd:
+    case BinaryOp::kOr:
       if (a.tag != kTagBool || b.tag != kTagBool)
         Panic("`&&` and `||` need Bool operands");
 
-      return Bool(op == BinaryOp::kBinaryAnd ? (a.bits && b.bits) : (a.bits || b.bits));
+      return Bool(op == BinaryOp::kAnd ? (a.bits && b.bits) : (a.bits || b.bits));
     case BinaryOp::kAdd:
       if (a.tag == kTagString && b.tag == kTagString)
         return {kTagString, reinterpret_cast<uint64_t>(kura_rt_string_concat(reinterpret_cast<void*>(a.bits),

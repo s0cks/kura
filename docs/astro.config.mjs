@@ -44,6 +44,9 @@ export default defineConfig({
           langs: [kura],
         },
       },
+      components: {
+        PageFrame: "./src/components/PageFrame.astro",
+      },
       plugins: [starlightImageZoom()],
       social: [
         {
@@ -163,9 +166,15 @@ export default defineConfig({
               collapsed: true,
               items: [
                 { label: "Casting", slug: "reference/language/casting" },
-                { label: "Distinct Types", slug: "reference/language/distinct" },
+                {
+                  label: "Distinct Types",
+                  slug: "reference/language/distinct",
+                },
                 { label: "Tuples", slug: "reference/language/tuples" },
-                { label: "Spread, Rest and Ranges", slug: "reference/language/spread-rest-ranges" },
+                {
+                  label: "Spread, Rest and Ranges",
+                  slug: "reference/language/spread-rest-ranges",
+                },
                 { label: "Swizzles", slug: "reference/language/swizzles" },
                 { label: "Builtins", slug: "reference/language/builtins" },
                 { label: "Sealed", slug: "reference/language/sealed" },
@@ -178,7 +187,10 @@ export default defineConfig({
               label: "Tooling",
               collapsed: true,
               items: [
-                { label: "Shared Options", slug: "reference/tooling/shared-options" },
+                {
+                  label: "Shared Options",
+                  slug: "reference/tooling/shared-options",
+                },
                 { label: "build", slug: "reference/tooling/build" },
                 { label: "test", slug: "reference/tooling/test" },
                 { label: "bench", slug: "reference/tooling/bench" },
@@ -197,9 +209,7 @@ export default defineConfig({
             {
               label: "Standard Library",
               collapsed: true,
-              items: [
-                { label: "std/io", slug: "reference/stdlib/io" },
-              ],
+              items: [{ label: "std/io", slug: "reference/stdlib/io" }],
             },
             { label: "Modules", slug: "reference/modules" },
             { label: "Directives", slug: "reference/directives" },

@@ -1,4 +1,4 @@
-fn div(a: Int, b: Int): Int => a / b
+fn div(a: Int, b: Int): Int -> a / b
 
 test "div" {
   assert(div(6, 3) == 2)

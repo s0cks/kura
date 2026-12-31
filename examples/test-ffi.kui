@@ -1,13 +1,13 @@
 use "math.h"
 use "stdio.h"
 
-fn sqrt(x: Float): Float => math.sqrt(x)
+fn sqrt(x: Float): Float -> math.sqrt(x)
 
-fn print(x: String) => stdio.printf("%s\n", x)
+fn print(x: String) -> stdio.printf("%s\n", x)
 
-fn apply-print-pos(pos: Position) => stdio.printf("%lf, %lf\n", pos.x, pos.y)
+fn apply-print-pos(pos: Position) -> stdio.printf("%lf, %lf\n", pos.x, pos.y)
 
-fn print-pos(x: Float, y: Float) => apply-print-pos({ x:, y: })
+fn print-pos(x: Float, y: Float) -> apply-print-pos({ x:, y: })
 
 type Position = {
   x: Float,
@@ -20,8 +20,8 @@ type Rect = {
   width: Float,
 }
 
-fn apply-print-rect(rect: Rect) =>
+fn apply-print-rect(rect: Rect) ->
   stdio.printf("%lf, %lf, %lf, %lf\n", rect.pos.x, rect.pos.y, rect.width, rect.height)
 
-fn print-rect(x: Float, y: Float, width: Float, height: Float) =>
+fn print-rect(x: Float, y: Float, width: Float, height: Float) ->
   apply-print-rect({ width: width, height: height } + { pos: { x: x, y: y }})

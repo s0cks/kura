@@ -9,7 +9,7 @@ use "stdio.h"
 //
 // - `print(msg)` writes `msg` followed by a newline.
 pub cmd SystemIO {
-  print: (String) => None,
+  print: (String) -> None,
 }
 
 // The `SystemIO` that writes to standard output.
@@ -21,12 +21,12 @@ pub cmd SystemIO {
 // print("hello")
 // ```
 pub let console: SystemIO = {
-  print: (msg: String) => {
+  print: (msg: String) -> {
     stdio.printf("%s\n", msg)
     None
   },
 }
 
 pub let nop: SystemIO = {
-  print: (msg: String) => None,
+  print: (msg: String) -> None,
 }

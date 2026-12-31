@@ -75,7 +75,11 @@ namespace kura::expr {
   V(Recv)                \
   V(Close)               \
   V(Select)              \
-  V(SelectArm)
+  V(SelectArm)           \
+  V(StreamPipe)          \
+  V(StreamFork)          \
+  V(ChannelJoin)         \
+  V(ChannelMerge)
 
 class Expr;
 // clang-format off
@@ -621,6 +625,7 @@ class BinaryExpr : public TemplateExpr<2> {
   inline auto Is##Name() const -> bool { \
     return GetOp() == BinaryOp::k##Name; \
   }
+
   FOR_EACH_BINARY_OP(DEFINE_OP_CHECK)
 #undef DEFINE_OP_CHECK
 
@@ -2382,6 +2387,93 @@ class SelectExpr : public Expr {
  public:
   static inline auto New(ArmList arms) -> SelectExpr* {
     return new SelectExpr(std::move(arms));
+  }
+};
+
+class ChannelJoinExpr : public DynamicTemplateExpr {
+ public:
+  explicit ChannelJoinExpr(ExprList channels) :
+    DynamicTemplateExpr(std::move(channels)) {}
+  ~ChannelJoinExpr() override = default;
+
+  DECLARE_EXPR_TYPE(ChannelJoin);
+
+ public:
+  static inline auto New(ExprList channels) -> ChannelJoinExpr* {
+    return new ChannelJoinExpr(std::move(channels));
+  }
+};
+
+class ChannelMergeExpr : public DynamicTemplateExpr {
+ public:
+  explicit ChannelMergeExpr(ExprList channels) :
+    DynamicTemplateExpr(std::move(channels)) {}
+  ~ChannelMergeExpr() override = default;
+
+  DECLARE_EXPR_TYPE(ChannelMerge);
+
+ public:
+  static inline auto New(ExprList channels) -> ChannelMergeExpr* {
+    return new ChannelMergeExpr(std::move(channels));
+  }
+};
+
+class StreamPipeExpr : public TemplateExpr<2> {
+ private:
+  PipeMode mode_ = PipeMode::kPlain;
+  bool is_spill_ = false;
+  bool returns_channel_ = false;
+
+ public:
+  StreamPipeExpr(Expr* source, Expr* target, const PipeMode mode, const bool is_spill, const bool returns_channel) :
+    mode_(mode),
+    is_spill_(is_spill),
+    returns_channel_(returns_channel) {
+    SetSource(source);
+    SetTarget(target);
+  }
+  ~StreamPipeExpr() override = default;
+
+  auto GetMode() const -> PipeMode {
+    return mode_;
+  }
+
+  auto IsSpill() const -> bool {
+    return is_spill_;
+  }
+
+  auto ReturnsChannel() const -> bool {
+    return returns_channel_;
+  }
+
+  HAS_NAMED_INPUT(Source, 0);
+  HAS_NAMED_INPUT(Target, 1);
+  DECLARE_EXPR_TYPE(StreamPipe);
+
+ public:
+  static inline auto New(Expr* source, Expr* target, const PipeMode mode, const bool is_spill,
+                         const bool returns_channel) -> StreamPipeExpr* {
+    return new StreamPipeExpr(source, target, mode, is_spill, returns_channel);
+  }
+};
+
+class StreamForkExpr : public TemplateExpr<3> {
+ public:
+  StreamForkExpr(Expr* source, Expr* ok_target, Expr* err_target) {
+    SetSource(source);
+    SetOkTarget(ok_target);
+    SetErrTarget(err_target);
+  }
+  ~StreamForkExpr() override = default;
+
+  HAS_NAMED_INPUT(Source, 0);
+  HAS_NAMED_INPUT(OkTarget, 1);
+  HAS_NAMED_INPUT(ErrTarget, 2);
+  DECLARE_EXPR_TYPE(StreamFork);
+
+ public:
+  static inline auto New(Expr* source, Expr* ok_target, Expr* err_target) -> StreamForkExpr* {
+    return new StreamForkExpr(source, ok_target, err_target);
   }
 };
 

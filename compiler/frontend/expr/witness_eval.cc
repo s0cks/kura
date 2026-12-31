@@ -86,7 +86,7 @@ auto ComptimeWitnessEvaluator::EvalComptimeWitness(const cst::Node* expr_node, c
     }
   }
 
-  if (const auto* bin = expr_node->As<cst::Binary>(); bin && bin->op == cst::Binary::kIntersect) {
+  if (const auto* bin = expr_node->As<cst::Binary>(); bin && bin->op == BinaryOp::kIntersect) {
     Witness lhs = EvalComptimeWitness(bin->lhs, nullptr, hint_name + ".lhs");
     Witness rhs = EvalComptimeWitness(bin->rhs, nullptr, hint_name + ".rhs");
     Witness merged{.name = lhs.name + "_" + rhs.name, .methods = lhs.methods};

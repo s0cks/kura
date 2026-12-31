@@ -1,5 +1,5 @@
 
-fn size(n: Int): Int => if n > 10 {
+fn size(n: Int): Int -> if n > 10 {
     3
   } else if n > 5 {
     2
@@ -7,7 +7,7 @@ fn size(n: Int): Int => if n > 10 {
     1
   }
 
-fn test-todo() => ???
+fn test-todo() -> ???
 
 test "size" {
   assert(size(0) == 1)

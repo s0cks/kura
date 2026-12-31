@@ -19,6 +19,7 @@
 #include "frontend/cst/cst.h"
 #include "frontend/expr/type_expr.h"
 #include "runtime/benchmark.h"
+#include "runtime/binary_op.h"
 #include "runtime/color.h"
 #include "runtime/function.h"
 #include "runtime/module.h"
@@ -437,6 +438,9 @@ auto ExprBuilder::BuildArgs(const std::vector<Node*>& args) -> ExprList {
 }
 
 auto ExprBuilder::BuildCall(Expr* target, ExprList args, const cst::Node* call_site) -> Expr* {
+  if (!target)
+    Error(call_site, "invalid call target");
+
   if (const auto* load = target->AsLoadLocal()) {
     const auto fn_name = std::string(load->GetLocal()->GetName()->GetData());
     if (function_names_.contains(fn_name))
@@ -1425,7 +1429,7 @@ auto ExprBuilder::EvalComptimeHandler(const cst::Node* expr_node, const cst::Nod
     return it->second;
   }
 
-  if (const auto* bin = expr_node->As<cst::Binary>(); bin && bin->op == cst::Binary::kIntersect) {
+  if (const auto* bin = expr_node->As<cst::Binary>(); bin && bin->op == BinaryOp::kIntersect) {
     auto lhs = EvalComptimeHandler(bin->lhs, nullptr, inline_record);
     auto rhs = EvalComptimeHandler(bin->rhs, nullptr, inline_record);
     std::unordered_set<std::string> seen{};
@@ -1843,12 +1847,13 @@ auto ExprBuilder::BuildRecv(const cst::ChannelRecv* rhs) -> RecvExpr* {
 }
 
 auto ExprBuilder::Build(const Node* node) -> Expr* {
+#define FORWARD(Name) \
+  case Node::k##Name: \
+    return Build##Name(node->As<cst::Name>());
+
   switch (node->GetKind()) {
     case Node::kNumberLit:
       return Literal(NumberLiteral(node->span, node->As<cst::NumberLit>()->text, false));
-
-    case Node::kSelect:
-      return BuildSelect(node->As<cst::Select>());
 
     case Node::kChannelSend:
       return BuildSend(node->As<cst::ChannelSend>());
@@ -1873,24 +1878,6 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
       return TupleExpr::New(std::move(items));
     }
 
-    case Node::kBoolLit:
-      return Literal(node->As<cst::BoolLit>()->value ? Bool::True() : Bool::False());
-
-    case Node::kGivenExpr:
-      return BuildGiven(node->As<cst::GivenExpr>());
-
-    case Node::kNoneLit:
-      return Literal(None::Get());
-
-    case Node::kUnitLit:
-      return Literal(BuildUnit(node->As<cst::UnitLit>(), false));
-
-    case Node::kVarRef:
-      return LoadName(node, node->As<cst::VarRef>()->name.text);
-
-    case Node::kVariantRef:
-      return VariantExpr::New(QualifyVariant(node->As<cst::VariantRef>()->name.text));
-
     case Node::kSeqLit: {
       ExprList items{};
       for (const auto* item : node->As<cst::SeqLit>()->elements)
@@ -1902,8 +1889,23 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
     case Node::kRecordLit:
       return BuildRecord(node->As<cst::RecordLit>());
 
-    case Node::kBlock:
-      return BuildBlock(node->As<cst::Block>());
+    case Node::kBoolLit:
+      return Literal(node->As<cst::BoolLit>()->value ? Bool::True() : Bool::False());
+
+    case Node::kNoneLit:
+      return Literal(None::Get());
+
+    case Node::kUnitLit:
+      return Literal(BuildUnit(node->As<cst::UnitLit>(), false));
+
+    case Node::kGivenExpr:
+      return BuildGiven(node->As<cst::GivenExpr>());
+
+    case Node::kVarRef:
+      return LoadName(node, node->As<cst::VarRef>()->name.text);
+
+    case Node::kVariantRef:
+      return VariantExpr::New(QualifyVariant(node->As<cst::VariantRef>()->name.text));
 
     case Node::kIfExpr:
       return BuildIf(node->As<cst::IfExpr>());
@@ -1937,9 +1939,6 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
       return CastExpr::New(cast->target.text, Build(cast->value));
     }
 
-    case Node::kBinary:
-      return BuildBinary(node->As<cst::Binary>());
-
     case Node::kMember:
       return BuildMember(node->As<cst::Member>());
 
@@ -1959,34 +1958,30 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
       return LoadName(node, pipe_locals_.back());
     }
 
-    case Node::kStringTemplate:
-      return BuildStringTemplate(node->As<cst::StringTemplate>());
-
     case Node::kRangeExpr:
       Unsupported(node, "a range");
       break;
 
-    case Node::kIndex:
-      return BuildIndex(node->As<cst::Index>());
+      FORWARD(StringTemplate);
+      FORWARD(Index);
+      FORWARD(Pipe);
+      FORWARD(PipeBack);
+      FORWARD(RecordUpdate);
+      FORWARD(PropagateError);
+      FORWARD(ErrorCoalesce);
+      FORWARD(Binary);
+      FORWARD(Block);
+      FORWARD(Select);
+      FORWARD(PipeFork);
+      FORWARD(StreamPipe);
+      FORWARD(ChannelJoin);
+      FORWARD(ChannelMerge);
+      FORWARD(BlackholeSink);
 
     case Node::kIsExpr:
       return BuildIs(node->As<cst::IsExpr>());
 
-    case Node::kPipe:
-      return BuildPipe(node->As<cst::Pipe>());
-
-    case Node::kPipeBack:
-      return BuildPipeBack(node->As<cst::PipeBack>());
-
-    case Node::kRecordUpdate:
-      return BuildRecordUpdate(node->As<cst::RecordUpdate>());
-
-    case Node::kPropagateError:
-      return BuildPropagateError(node->As<cst::PropagateError>());
-
-    case Node::kErrorCoalesce:
-      return BuildErrorCoalesce(node->As<cst::ErrorCoalesce>());
-
+#undef FORWARD
     default:
       Error(node, "failed to build expression");
   }
@@ -1995,76 +1990,37 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
 auto ExprBuilder::BuildImplies(const cst::Binary* val) -> Expr* {
   const auto lhs = Build(val->lhs);
   const auto rhs = Build(val->rhs);
-  return BinaryExpr::New(BinaryOp::kBinaryOr, UnaryExpr::New(UnaryOp::kBang, lhs), rhs);
+  return BinaryExpr::New(BinaryOp::kOr, UnaryExpr::New(UnaryOp::kBang, lhs), rhs);
 }
 
 auto ExprBuilder::BuildBinary(const cst::Binary* binary) -> Expr* {
-  if (binary->op == cst::Binary::kCoalesce)
+  if (binary->op == BinaryOp::kCoalesce)
     return BuildCoalesce(binary);
 
-  if (binary->op == cst::Binary::kCompose || binary->op == cst::Binary::kComposeBack)
+  if (IsComposeOp(binary->op))
     return BuildCompose(binary);
 
-  if (binary->op == cst::Binary::kImplies)
+  if (binary->op == BinaryOp::kImplies)
     return BuildImplies(binary);
 
   BinaryOp op;
   switch (binary->op) {
-    case cst::Binary::kAdd:
-      op = BinaryOp::kAdd;
+    case BinaryOp::kAdd:
+    case BinaryOp::kSub:
+    case BinaryOp::kMul:
+    case BinaryOp::kDiv:
+    case BinaryOp::kLt:
+    case BinaryOp::kLe:
+    case BinaryOp::kGt:
+    case BinaryOp::kGe:
+    case BinaryOp::kEq:
+    case BinaryOp::kNeq:
+    case BinaryOp::kAnd:
+    case BinaryOp::kOr:
+    case BinaryOp::kMod:
+      op = binary->op;
       break;
 
-    case cst::Binary::kSub:
-      op = BinaryOp::kSubtract;
-      break;
-
-    case cst::Binary::kMul:
-      op = BinaryOp::kMultiply;
-      break;
-
-    case cst::Binary::kDiv:
-      op = BinaryOp::kDivide;
-      break;
-
-    case cst::Binary::kLt:
-      op = BinaryOp::kLessThan;
-      break;
-
-    case cst::Binary::kLe:
-      op = BinaryOp::kLessThanEqual;
-      break;
-
-    case cst::Binary::kGt:
-      op = BinaryOp::kGreaterThan;
-      break;
-
-    case cst::Binary::kGe:
-      op = BinaryOp::kGreaterThanEqual;
-      break;
-
-    case cst::Binary::kEq:
-      op = BinaryOp::kEq;
-      break;
-
-    case cst::Binary::kNeq:
-      op = BinaryOp::kNeq;
-      break;
-
-    case cst::Binary::kAnd:
-      op = BinaryOp::kBinaryAnd;
-      break;
-
-    case cst::Binary::kOr:
-      op = BinaryOp::kBinaryOr;
-      break;
-
-    case cst::Binary::kMod:
-      op = BinaryOp::kModulus;
-      break;
-
-    case cst::Binary::kCoalesce:
-    case cst::Binary::kCompose:
-    case cst::Binary::kComposeBack:
     default:
       break;
   }
@@ -2210,28 +2166,60 @@ auto ExprBuilder::BuildMember(const cst::Member* ctx) -> Expr* {
 }
 
 auto ExprBuilder::BuildCompose(const cst::Binary* binary) -> Expr* {
-  std::vector<const cst::Node*> stages{};
+  struct Step {
+    const cst::Node* stage;
+    PipeMode mode;
+  };
+
+  std::vector<Step> steps{};
   const cst::Node* node = binary;
+  const bool forward = IsForwardOp(binary->op);
   while (const auto* chain = node->As<cst::Binary>()) {
-    if (chain->op != binary->op)
+    if (!IsComposeOp(chain->op) || IsForwardOp(chain->op) != forward)
       break;
 
-    stages.push_back(chain->rhs);
+    steps.push_back({chain->rhs, ToPipeMode(chain->op)});
     node = chain->lhs;
   }
 
-  stages.push_back(node);
-  if (binary->op == cst::Binary::kCompose)
-    std::reverse(stages.begin(), stages.end());
+  if (forward) {
+    std::reverse(steps.begin(), steps.end());
+    LocalsScope lambda_scope(this);
+    const auto name = "%compose" + std::to_string(pipe_count_++);
+    const auto param = CreateLocal(binary->span, name);
+    Expr* value = ApplyStage(LoadName(binary, name), node, binary->span);
+    for (const auto& step : steps) {
+      value = ApplyPipeMode(value, step.mode, binary->span, [&](Expr* v) {
+        return ApplyStage(v, step.stage, binary->span);
+      });
+    }
 
-  LocalsScope lambda_scope(this);
-  const auto name = "%compose" + std::to_string(pipe_count_++);
-  const auto param = CreateLocal(binary->span, name);
-  Expr* value = LoadName(binary, name);
-  for (const auto* stage : stages)
-    value = ApplyStage(value, stage, binary->span);
+    return LambdaExpr::New(LambdaExpr::ParamList{param}, ToSeq(value));
+  } else {
+    // Backward composition: `f <? g << x` -> applies `g` (via `<<`), then `f` (via `<?`)
+    std::vector<const cst::Node*> nodes{node};
+    std::vector<PipeMode> modes{};
+    for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
+      nodes.push_back(it->stage);
+      modes.push_back(it->mode);
+    }
 
-  return LambdaExpr::New(LambdaExpr::ParamList{param}, ToSeq(value));
+    LocalsScope lambda_scope(this);
+    const auto name = "%compose" + std::to_string(pipe_count_++);
+    const auto param = CreateLocal(binary->span, name);
+    Expr* value = LoadName(binary, name);
+    for (size_t i = nodes.size(); i-- > 0;) {
+      if (i == nodes.size() - 1) {
+        value = ApplyStage(value, nodes[i], binary->span);
+      } else {
+        value = ApplyPipeMode(value, modes[i], binary->span, [&](Expr* v) {
+          return ApplyStage(v, nodes[i], binary->span);
+        });
+      }
+    }
+
+    return LambdaExpr::New(LambdaExpr::ParamList{param}, ToSeq(value));
+  }
 }
 
 auto ParseHexChannel(char hi, char lo) -> std::optional<float> {
@@ -2944,7 +2932,7 @@ auto ExprBuilder::BuildBindings(const cst::Binding* binding) -> std::vector<Stor
     const bool annotated_concept =
         binding->annotation != nullptr && concept_resolver_.IsConceptTypeNode(binding->annotation);
     const bool is_intersect_expr = binding->value && binding->value->Is<cst::Binary>() &&
-                                   binding->value->As<cst::Binary>()->op == cst::Binary::kIntersect;
+                                   binding->value->As<cst::Binary>()->op == BinaryOp::kIntersect;
 
     const bool annotated_cmd = binding->annotation != nullptr && IsCommandTypeNode(binding->annotation);
     if (annotated_cmd) {
@@ -3045,16 +3033,16 @@ static auto UpdateOp(const cst::UpdateEntry::Op op) -> BinaryOp {
       return BinaryOp::kAdd;
 
     case cst::UpdateEntry::kSub:
-      return BinaryOp::kSubtract;
+      return BinaryOp::kSub;
 
     case cst::UpdateEntry::kMul:
-      return BinaryOp::kMultiply;
+      return BinaryOp::kMul;
 
     case cst::UpdateEntry::kDiv:
-      return BinaryOp::kDivide;
+      return BinaryOp::kDiv;
 
     default:
-      return BinaryOp::kModulus;
+      return BinaryOp::kMod;
   }
 }
 

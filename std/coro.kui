@@ -1,31 +1,31 @@
 use "unistd.h"
 
 pub extern cmd Timer {
-  sleep: co (Float) => None,
-  now: () => Float,
+  sleep: co (Float) -> None,
+  now: () -> Float,
 }
 
 pub extern cmd Random {
-  next-int: (Int, Int) => Int,
-  next-float: () => Float,
+  next-int: (Int, Int) -> Int,
+  next-float: () -> Float,
 }
 
 pub extern cmd State<S> {
-  get: () => S,
-  set: (S) => None,
+  get: () -> S,
+  set: (S) -> None,
 }
 
 pub let c-timer: Timer = {
-  now: () => 0.0,
-  sleep: co(time: Float) => {
+  now: () -> 0.0,
+  sleep: co(time: Float) -> {
     unistd.sleep(Int(time))
     resume(None)
   },
 }
 
-pub fn after(ms: Float): <-chan None => {
+pub fn after(ms: Float): <-chan None -> {
   let ch: chan None = channel(1)
-  spawn(() => {
+  spawn(() -> {
     sleep(ms)
     (ch <- None) 
     close(ch)

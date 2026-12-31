@@ -20,6 +20,7 @@ using heap::ObjKind;
 
 struct SelectToken {
   bool committed = false;
+  uint32_t open_recv_arms = 0;
 };
 
 struct SendWaiter {
@@ -88,6 +89,7 @@ auto MakeSelectTuple(int64_t case_idx, const KuraValue& payload) -> KuraValue {
     kura_rt_panic("no active heap");
 
   auto* tuple = heap::NewTuple(*heap, heap::Space::kModel, 2);
+  tuple->count = 2;
   tuple->items()[0] = heap::Value{kTagInt, static_cast<uint64_t>(case_idx)};
   tuple->items()[1] = heap::Value{payload.tag, payload.bits};
   return KuraValue{kTagTuple, reinterpret_cast<uint64_t>(tuple)};
@@ -258,10 +260,24 @@ bool kura_rt_chan_close(void* chan) {
   st->closed = true;
   KuraValue err = MakeClosedError();
 
-  RecvWaiter recv_w{};
-  while (PopLiveReceiver(st, &recv_w)) {
+  while (!st->recv_waiters.empty()) {
+    RecvWaiter w = std::move(st->recv_waiters.front());
+    st->recv_waiters.pop_front();
+    if (w.is_select && w.token) {
+      if (w.token->committed)
+        continue;
+      if (w.token->open_recv_arms > 1) {
+        w.token->open_recv_arms--;
+        continue;  // Other arms in this `select` are still open; keep waiting!
+      }
+      w.token->open_recv_arms = 0;
+      w.token->committed = true;
+      kura_rt_coro_resume(w.cont, MakeSelectTuple(-2, MakeClosedError()));
+      continue;
+    }
+
     RetainValue(err);
-    ResumeReceiver(recv_w, err);
+    ResumeReceiver(w, err);
   }
 
   SendWaiter send_w{};
@@ -340,10 +356,13 @@ int64_t kura_rt_chan_select_poll(const KuraSelectCase* cases, uint64_t count, Ku
   std::shuffle(order.begin(), order.end(), Rng());
 
   int64_t winner = -1;
+  bool any_open = false;
+
   for (uint64_t idx : order) {
     const auto& c = cases[idx];
     auto* st = StateOf(c.chan);
     if (c.is_send) {
+      any_open = true;
       const int64_t status = TrySendInternal(st, c.value);
       if (status == 0) {
         *out_payload = KuraValue{kTagNone, 0};
@@ -360,22 +379,29 @@ int64_t kura_rt_chan_select_poll(const KuraSelectCase* cases, uint64_t count, Ku
       KuraValue val{};
       const int64_t status = TryRecvInternal(st, &val);
       if (status == 0) {
+        any_open = true;
         *out_payload = val;
         winner = static_cast<int64_t>(idx);
         break;
       }
 
-      if (status == 2) {
-        *out_payload = MakeClosedError();
-        winner = static_cast<int64_t>(idx);
-        break;
+      if (status == 1) {
+        any_open = true;
       }
+
+      // status == 2 (closed & drained): skip this receive arm!
     }
   }
 
   for (uint64_t i = 0; i < count; ++i) {
     if (cases[i].is_send && static_cast<int64_t>(i) != winner)
       ReleaseValue(cases[i].value);
+  }
+
+  // If no arm was ready and ALL arms are closed receive channels, signal Closed (-2)
+  if (winner < 0 && !any_open) {
+    *out_payload = MakeClosedError();
+    return -2;
   }
 
   return winner;
@@ -386,7 +412,7 @@ void kura_rt_chan_select_suspend(void* frame_ptr, const KuraSelectCase* cases, u
   auto* hdr = static_cast<KuraFrameHeader*>(frame_ptr);
   KuraValue payload{};
   const int64_t winner = kura_rt_chan_select_poll(cases, count, &payload);
-  if (winner >= 0) {
+  if (winner >= 0 || winner == -2) {
     KuraValue res = MakeSelectTuple(winner, payload);
     hdr->resume_fn(hdr, &res);
     return;
@@ -406,7 +432,8 @@ void kura_rt_chan_select_suspend(void* frame_ptr, const KuraSelectCase* cases, u
           .select_case_idx = static_cast<int64_t>(i),
           .token = token,
       });
-    } else {
+    } else if (!st->closed) {
+      token->open_recv_arms++;
       st->recv_waiters.push_back(RecvWaiter{
           .cont = cont,
           .is_select = true,
@@ -415,5 +442,10 @@ void kura_rt_chan_select_suspend(void* frame_ptr, const KuraSelectCase* cases, u
       });
     }
   }
+}
+
+bool kura_rt_chan_is_closed(void* chan) {
+  auto* st = StateOf(chan);
+  return st->closed && st->buffer.empty() && st->send_waiters.empty();
 }
 }  // extern "C"

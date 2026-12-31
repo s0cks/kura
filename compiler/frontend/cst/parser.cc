@@ -202,67 +202,106 @@ static inline auto IsPascalCase(const std::string& str) -> bool {
 
 using K = Token;
 
-const auto kExpressionStart = K::Set({
-    K::kColorLit, K::kIdent, K::kUpperIdent, K::kLBrack, K::kLBrace,   K::kIf,        K::kMatch,        K::kFor,
-    K::kGhost,    K::kTilde, K::kAmp,        K::kGiven,  K::kCo,       K::kNumber,    K::kString,       K::kTrue,
-    K::kFalse,    K::kNone,  K::kPxLit,      K::kPctLit, K::kFrLit,    K::kWhen,      K::kHash,         K::kDirective,
-    K::kLParen,   K::kMinus, K::kBang,       K::kDotDot, K::kDotDotEq, K::kArrayLeft, K::kTryArrayLeft, K::kSelect,
-});
+#define BIND(Name) K::k##Name,
+#define FOR_EACH_EXPRION_START(V) \
+  V(ColorLit)                     \
+  V(Ident)                        \
+  V(UpperIdent)                   \
+  V(LBrack)                       \
+  V(LBrace)                       \
+  V(If)                           \
+  V(Match)                        \
+  V(For)                          \
+  V(Ghost)                        \
+  V(Tilde)                        \
+  V(Amp)                          \
+  V(Given)                        \
+  V(Co)                           \
+  V(Number)                       \
+  V(String)                       \
+  V(True)                         \
+  V(False)                        \
+  V(None)                         \
+  V(PxLit)                        \
+  V(PctLit)                       \
+  V(FrLit)                        \
+  V(When)                         \
+  V(Hash)                         \
+  V(Directive)                    \
+  V(LParen)                       \
+  V(Minus)                        \
+  V(Bang)                         \
+  V(DotDot)                       \
+  V(DotDotEq)                     \
+  V(ArrayLeft)                    \
+  V(TryArrayLeft)                 \
+  V(Select)                       \
+  V(Underscore)
+
+const auto kExpressionStart = K::Set({FOR_EACH_EXPRION_START(BIND)});
+#undef FOR_EACH_EXPRION_START
 
 // Where parsing of a top level item can safely start again.
-const auto kItemStart = K::Set({
-    K::kBenchmark,
-    K::kCmd,
-    K::kCo,
-    K::kConcept,
-    K::kDirective,
-    K::kExtern,
-    K::kFn,
-    K::kGhost,
-    K::kLet,
-    K::kMount,
-    K::kPub,
-    K::kSealed,
-    K::kStaticAssert,
-    K::kTest,
-    K::kTilde,
-    K::kType,
-    K::kUse,
-});
+#define FOR_EACH_ITEM_START(V) \
+  V(Benchmark)                 \
+  V(Cmd)                       \
+  V(Co)                        \
+  V(Concept)                   \
+  V(Directive)                 \
+  V(Extern)                    \
+  V(Fn)                        \
+  V(Ghost)                     \
+  V(Let)                       \
+  V(Mount)                     \
+  V(Pub)                       \
+  V(Sealed)                    \
+  V(StaticAssert)              \
+  V(Test)                      \
+  V(Tilde)                     \
+  V(Type)                      \
+  V(Use)
+
+const auto kItemStart = K::Set({FOR_EACH_ITEM_START(BIND)});
+#undef FOR_EACH_ITEM_START
 
 // What can begin a match arm. Arms may be separated by a comma or just by starting the next one.
-const auto kPatternStart = K::Set({
-    K::kColorLit,
-    K::kDotDot,
-    K::kDotDotEq,
-    K::kFalse,
-    K::kFrLit,
-    K::kIdent,
-    K::kLBrace,
-    K::kLParen,
-    K::kMinus,
-    K::kNone,
-    K::kNumber,
-    K::kPctLit,
-    K::kPxLit,
-    K::kString,
-    K::kTrue,
-    K::kUnderscore,
-    K::kUpperIdent,
-});
+#define FOR_EACH_PATTERN_START(V) \
+  V(ColorLit)                     \
+  V(DotDot)                       \
+  V(DotDotEq)                     \
+  V(False)                        \
+  V(FrLit)                        \
+  V(Ident)                        \
+  V(LBrace)                       \
+  V(LParen)                       \
+  V(Minus)                        \
+  V(None)                         \
+  V(Number)                       \
+  V(PctLit)                       \
+  V(PxLit)                        \
+  V(String)                       \
+  V(True)                         \
+  V(Underscore)                   \
+  V(UpperIdent)
+
+const auto kPatternStart = K::Set({FOR_EACH_PATTERN_START(BIND)});
 
 // What can stand as a child of a `#element { ... }` besides an element, a binding or a `set` rule.
-const auto kChildExpressionStart = K::Set({
-    K::kFor,
-    K::kFrLit,
-    K::kIdent,
-    K::kIf,
-    K::kMatch,
-    K::kPctLit,
-    K::kPxLit,
-    K::kString,
-    K::kWhen,
-});
+#define FOR_EACH_CHILD_EXPRESSION_START(V) \
+  V(For)                                   \
+  V(FrLit)                                 \
+  V(Ident)                                 \
+  V(If)                                    \
+  V(Match)                                 \
+  V(PctLit)                                \
+  V(PxLit)                                 \
+  V(String)                                \
+  V(When)
+
+const auto kChildExpressionStart = K::Set({FOR_EACH_CHILD_EXPRESSION_START(BIND)});
+
+#undef FOR_EACH_CHILD_EXPRESSION_START
+#undef BIND
 
 inline auto IsCloser(const Token::Kind kind) -> bool {
   return kind == K::kRParen || kind == K::kRBrace || kind == K::kRBrack;
@@ -274,43 +313,44 @@ inline auto IsOpener(const Token::Kind kind) -> bool {
 
 auto Unescape(const std::string_view raw) -> std::string {
   std::string out{};
-  // raw starts with the opening quote
   for (size_t idx = 1; idx < raw.size(); idx++) {
     const auto c = raw[idx];
     if (c == '"')
       break;
+
     if (c != '\\' || idx + 1 >= raw.size()) {
       out.push_back(c);
       continue;
     }
+
     const auto next = raw[++idx];
     switch (next) {
       case 'n':
         out.push_back('\n');
         break;
+
       case 't':
         out.push_back('\t');
         break;
+
       default:
         out.push_back(next);  // `\"`, `\\`, and (already diagnosed) unknown escapes
         break;
     }
   }
+
   return out;
 }
 
-// ---- string interpolation helpers ---------------------------------------------
-// They walk the raw text of a string token (opening quote included) the same way the lexer did, so both
-// agree on where an interpolation ends.
 auto SkipInterpolation(std::string_view raw, size_t at) -> size_t;
 
-// `at` is the opening quote; the result is the index after the closing quote (or the end of the text).
 auto SkipString(const std::string_view raw, size_t at) -> size_t {
   at++;
   while (at < raw.size()) {
     const auto c = raw[at];
     if (c == '"')
       return at + 1;
+
     if (c == '\\') {
       at += 2;
     } else if (c == '{') {
@@ -319,10 +359,10 @@ auto SkipString(const std::string_view raw, size_t at) -> size_t {
       at++;
     }
   }
+
   return raw.size();
 }
 
-// `at` is the `{`; the result is the index after the matching `}` (or the end of the text).
 auto SkipInterpolation(const std::string_view raw, size_t at) -> size_t {
   at++;
   size_t depth = 1;
@@ -332,29 +372,32 @@ auto SkipInterpolation(const std::string_view raw, size_t at) -> size_t {
       at = SkipString(raw, at);
       continue;
     }
+
     if (c == '{')
       depth++;
     else if (c == '}')
       depth--;
+
     at++;
   }
+
   return at;
 }
 
-// True when a string token has an unescaped `{` in it.
 auto HasInterpolation(const std::string_view raw) -> bool {
   for (size_t idx = 1; idx < raw.size(); idx++) {
     if (raw[idx] == '"')
       return false;
+
     if (raw[idx] == '\\')
       idx++;
     else if (raw[idx] == '{')
       return true;
   }
+
   return false;
 }
 
-// Sets a flag for a scope and puts it back afterwards.
 struct FlagScope {
   bool& flag;
   bool saved;
@@ -389,8 +432,9 @@ class TreeBuilder {
   uint32_t depth_ = 0;
   // Inside a `|>` stage, where `_` is the piped value.
   uint32_t pipe_depth_ = 0;
+  uint32_t sink_depth_ = 0;
   uint32_t contract_ensures_depth_ = 0;
-  // Parsing a guard (`pattern if guard => ...`, `for ... if guard => ...`): a `(...)` followed by `=>` is the
+  // Parsing a guard (`pattern if guard -> ...`, `for ... if guard -> ...`): a `(...)` followed by `->` is the
   // arrow of the arm or loop, not a lambda.
   bool in_guard_ = false;
   bool in_contract_clause_ = false;
@@ -404,8 +448,6 @@ class TreeBuilder {
   int64_t last_error_index_ = -1;
   bool depth_reported_ = false;
   Diagnostic scratch_{};  // where a suppressed diagnostic goes to be ignored
-
-  // ---- token access ---------------------------------------------------------
 
   auto IsGhostModifier() const -> bool {
     return Is(K::kGhost) || Is(K::kTilde);
@@ -442,12 +484,14 @@ class TreeBuilder {
       index_++;
       prev_end_ = token.span.end;
     }
+
     return token;
   }
 
   auto Accept(const Token::Kind kind) -> bool {
     if (!Is(kind))
       return false;
+
     Next();
     return true;
   }
@@ -488,16 +532,21 @@ class TreeBuilder {
     switch (token.kind) {
       case K::kEof:
         return in_interpolation_ ? "the end of this interpolation" : "the end of the file";
+
       case K::kInvalid:
         return "an unexpected character";
+
       default:
         break;
     }
+
     auto text = Text(token.span);
     if (text.size() > 24)
       text = text.substr(0, 21) + "...";
+
     if (K::IsKeyword(token.kind))
       return "the keyword `" + text + "`";
+
     return "`" + text + "`";
   }
 
@@ -505,6 +554,7 @@ class TreeBuilder {
                        const bool anchor_to_previous = false) -> Diagnostic& {
     if (last_error_index_ == static_cast<int64_t>(index_))
       return scratch_ = Diagnostic{};
+
     // The lexer has already said what is wrong with an invalid character, and
     // with a string or backtick name it had to cut short; whatever the parser
     // trips over right there is the same problem seen again.
@@ -512,6 +562,7 @@ class TreeBuilder {
       last_error_index_ = static_cast<int64_t>(index_);
       return scratch_ = Diagnostic{};
     }
+
     last_error_index_ = static_cast<int64_t>(index_);
     auto span = Peek().span;
     if (AtEof() && span.begin > 0) {
@@ -522,6 +573,7 @@ class TreeBuilder {
       // mistake is at the end of the line it was missing from, not down there.
       span = Span(prev_end_ - 1, prev_end_);
     }
+
     return diagnostics_.Style(code, span, std::move(message), std::move(label));
   }
 
@@ -532,6 +584,7 @@ class TreeBuilder {
                   const bool anchor_to_previous = false) -> Diagnostic& {
     if (last_error_index_ == static_cast<int64_t>(index_))
       return scratch_ = Diagnostic{};
+
     // The lexer has already said what is wrong with an invalid character, and
     // with a string or backtick name it had to cut short; whatever the parser
     // trips over right there is the same problem seen again.
@@ -539,6 +592,7 @@ class TreeBuilder {
       last_error_index_ = static_cast<int64_t>(index_);
       return scratch_ = Diagnostic{};
     }
+
     last_error_index_ = static_cast<int64_t>(index_);
     auto span = Peek().span;
     if (AtEof() && span.begin > 0) {
@@ -549,6 +603,7 @@ class TreeBuilder {
       // mistake is at the end of the line it was missing from, not down there.
       span = Span(prev_end_ - 1, prev_end_);
     }
+
     return diagnostics_.Error(code, span, std::move(message), std::move(label));
   }
 
@@ -577,6 +632,7 @@ class TreeBuilder {
   auto Expect(const Token::Kind kind) -> bool {
     if (Accept(kind))
       return true;
+
     ExpectedHere(K::Describe(kind));
     return false;
   }
@@ -586,6 +642,7 @@ class TreeBuilder {
   auto ExpectClosing(const Token::Kind kind, const Span& opener) -> bool {
     if (Accept(kind))
       return true;
+
     ExpectedHere(K::Describe(kind));
     if (last_error_index_ == static_cast<int64_t>(index_) && !diagnostics_.empty()) {
       auto& last = const_cast<Diagnostic&>(diagnostics_.at(diagnostics_.size() - 1));
@@ -594,12 +651,14 @@ class TreeBuilder {
         const auto has_label = std::any_of(last.labels.begin(), last.labels.end(), [&](const Label& label) {
           return label.span == opener;
         });
+
         if (has_label)
           last.labels.back().message = "this `" + Text(opener) + "` is never closed";
         else
           last.WithLabel(opener, "this `" + Text(opener) + "` is never closed");
       }
     }
+
     return false;
   }
 
@@ -614,15 +673,19 @@ class TreeBuilder {
       const auto kind = PeekKind();
       if (depth == 0 && stop.test(kind))
         return;
+
       if (AtItemKeyword() && (depth == 0 || AtLineStart()))
         return;
+
       if (IsOpener(kind)) {
         depth++;
       } else if (IsCloser(kind)) {
         if (depth == 0)
           return;
+
         depth--;
       }
+
       Next();
     }
   }
@@ -635,14 +698,18 @@ class TreeBuilder {
       const auto kind = PeekKind();
       if (depth == 0 && Peek().Test(kItemStart))
         return;
+
       if (AtItemKeyword() && AtLineStart())
         return;
+
       if (depth == 0 && kind == K::kIdent && PeekKind(1) == K::kAssign && AtLineStart())
         return;
+
       if (IsOpener(kind))
         depth++;
       else if (IsCloser(kind) && depth > 0)
         depth--;
+
       Next();
     }
   }
@@ -650,6 +717,7 @@ class TreeBuilder {
   auto ParseRefinementPredicate() -> Node* {
     if (!Accept(K::kWhen))
       return nullptr;
+
     ++contract_ensures_depth_;
     FlagScope contract_scope(in_contract_clause_, true);
     FlagScope condition_scope(no_brace_pattern_, true);
@@ -685,6 +753,7 @@ class TreeBuilder {
   auto AtLineStart() const -> bool {
     if (index_ == 0)
       return true;
+
     const auto gap = source_.GetText(Span(tokens_[index_ - 1].span.end, Peek().span.begin));
     return gap.find('\n') != std::string_view::npos;
   }
@@ -692,17 +761,20 @@ class TreeBuilder {
   auto EnterNesting() -> bool {
     if (++depth_ <= options_.max_depth)
       return true;
+
     if (!depth_reported_) {
       depth_reported_ = true;
       ReportHere(DiagnosticCodes::kTooMuchNesting, "this is nested too deeply to parse",
                  "more than " + std::to_string(options_.max_depth) + " levels deep")
           .WithHelp("split the expression up with `let` bindings or helper functions");
     }
+
     // give up on the rest of the file: every caller unwinds on the end of it,
     // and everything up to there counts as consumed so spans stay nested
     index_ = tokens_.size() - 1;
     if (tokens_.size() >= 2)
       prev_end_ = tokens_[tokens_.size() - 2].span.end;
+
     return false;
   }
 
@@ -746,20 +818,24 @@ class TreeBuilder {
       case K::kIdent:
         Next();
         return MakeName(token.span, Text(token.span));
+
       case K::kUnderscore:
         ReportHere(DiagnosticCodes::kWildcardAsName, "`_` can't be used as a name", "not a name")
             .WithHelp("`_` only works as a wildcard in `match` patterns; give this a real name instead");
         Next();
         return MakeName(token.span, "_");
+
       case K::kUpperIdent:
         ReportHere(DiagnosticCodes::kUnexpectedToken, "expected " + what + ", found " + Found(token),
                    "names start with a lowercase letter")
             .WithHelp("capitalized names are for types and variants; try `" + Text(token.span) + "` in lowercase");
         Next();
         return MakeName(token.span, Text(token.span));
+
       default:
         break;
     }
+
     if (K::IsKeyword(token.kind) || token.kind == K::kColorLit) {
       const auto text = Text(token.span);
       ReportHere(DiagnosticCodes::kKeywordAsName, "`" + text + "` can't be used as a name",
@@ -768,6 +844,7 @@ class TreeBuilder {
       Next();
       return MakeName(token.span, text);
     }
+
     ExpectedHere(what);
     return MissingName();
   }
@@ -780,6 +857,7 @@ class TreeBuilder {
       Next();
       return MakeName(token.span, Text(token.span));
     }
+
     return ParseName(what);
   }
 
@@ -822,6 +900,7 @@ class TreeBuilder {
       Next();
       return MakeName(token.span, Text(token.span));
     }
+
     ExpectedHere("a property name");
     return MissingName();
   }
@@ -839,6 +918,7 @@ class TreeBuilder {
   auto AtPun(const size_t at = 2) const -> bool {
     if (!Is(K::kIdent) || PeekKind(1) != K::kColon)
       return false;
+
     const auto after = PeekKind(at);
     return after == K::kComma || after == K::kRParen || after == K::kRBrace;
   }
@@ -872,7 +952,7 @@ class TreeBuilder {
         while (true) {
           uses->commands.push_back(ParseTypeMember());  // Parses `Timer` or `State<State>`
           if (Accept(K::kComma)) {
-            if (AtContractClause() || Is(K::kFatArrow) || Is(K::kLBrace))
+            if (AtContractClause() || Is(K::kArrow) || Is(K::kLBrace))
               break;
 
             continue;
@@ -897,6 +977,7 @@ class TreeBuilder {
       } else {
         clause = New<Requires>(begin);
       }
+
       clause->is_static = is_static;
 
       FlagScope contract_scope(in_contract_clause_, true);
@@ -933,6 +1014,7 @@ class TreeBuilder {
       arg->form = Arg::kPositional;
       arg->value = ParseExpression();
     }
+
     arg->span = SpanFrom(begin);
     return arg;
   }
@@ -965,9 +1047,11 @@ class TreeBuilder {
           ExpectedHere("a capitalized type parameter name");
           break;
         }
+
         if (!Accept(K::kComma))
           break;
       }
+
       ExpectClosing(K::kGt, open.span);
     }
 
@@ -1011,34 +1095,44 @@ class TreeBuilder {
         Next();
         return;
       }
+
       if (AtEof() || AtItemKeyword()) {
         ExpectClosing(close, opener);
         return;
       }
+
       const auto before = index_;
       parse_element();
       if (Accept(K::kComma))
         continue;
+
       if (Accept(close))
         return;
+
       if (separator_optional != nullptr && Peek().Test(*separator_optional) && index_ != before)
         continue;
+
       ExpectedHere("`,` or " + K::Describe(close));
       if (last_error_index_ == static_cast<int64_t>(index_) && !diagnostics_.empty()) {
         auto& last = const_cast<Diagnostic&>(diagnostics_.at(diagnostics_.size() - 1));
         last.WithLabel(opener, "the `" + Text(opener) + "` is opened here");
       }
+
       SkipUntil(K::Set({K::kComma, close}));
       if (Accept(K::kComma))
         continue;
+
       if (Accept(close))
         return;
+
       if (index_ == before && !AtEof() && !IsCloser(PeekKind()) && !AtItemKeyword())
         Next();  // always make progress
+
       if (AtEof() || IsCloser(PeekKind()) || AtItemKeyword()) {
         // a closer of another kind, or the next declaration, ends this list unclosed
         if (Is(close))
           continue;
+
         ExpectClosing(close, opener);
         return;
       }
@@ -1057,6 +1151,7 @@ class TreeBuilder {
         directive->args.push_back(ParseUiArg(false));
       });
     }
+
     directive->span = SpanFrom(token.span.begin);
     return directive;
   }
@@ -1066,10 +1161,12 @@ class TreeBuilder {
     auto* first = ParseTypeMember();
     if (!Is(K::kAmp))
       return first;
+
     auto* inter = New<IntersectionType>(begin);
     inter->members.push_back(first);
     while (Accept(K::kAmp))
       inter->members.push_back(ParseTypeMember());
+
     inter->span = SpanFrom(begin);
     return inter;
   }
@@ -1135,7 +1232,7 @@ class TreeBuilder {
           ParseParams(law->params, p_open.span, nullptr);
         }
 
-        Expect(K::kFatArrow);
+        Expect(K::kArrow);
         law->body = ParseExpression();
         law->span = SpanFrom(law_begin);
         decl->members.push_back(law);
@@ -1163,6 +1260,7 @@ class TreeBuilder {
     std::vector<Directive*> directives{};
     while (Is(K::kDirective))
       directives.push_back(ParseDirective()->As<Directive>());
+
     return directives;
   }
 
@@ -1171,13 +1269,16 @@ class TreeBuilder {
   auto ParseTypeArgs(std::vector<Node*>& args) -> void {
     if (!Is(K::kLt))
       return;
+
     const auto open = Next();
     while (true) {
       args.push_back(ParseTypeExpr());
       if (Accept(K::kComma))
         continue;
+
       break;
     }
+
     ExpectClosing(K::kGt, open.span);
   }
 
@@ -1196,11 +1297,13 @@ class TreeBuilder {
         saw_comma = true;
         continue;
       }
+
       break;
     }
+
     ExpectClosing(K::kRParen, open.span);
 
-    if (allow_arrow && Accept(K::kFatArrow)) {
+    if (allow_arrow && Accept(K::kArrow)) {
       auto* fn = New<FunctionType>(begin);
       fn->params = std::move(items);
       fn->result = ParseTypeExpr();
@@ -1270,6 +1373,7 @@ class TreeBuilder {
           type = variant;
           break;
         }
+
         if (Is(K::kDot)) {
           type = ParseQualifiedType(begin, name);
           break;
@@ -1282,6 +1386,7 @@ class TreeBuilder {
         type = named;
         break;
       }
+
       case K::kIdent: {
         if (PeekKind(1) == K::kDot) {
           Next();
@@ -1295,10 +1400,12 @@ class TreeBuilder {
         Next();
         return NewError(begin);
       }
+
       case K::kNone:
         Next();
         type = New<NoneType>(begin);
         break;
+
       case K::kCo: {
         Next();  // `co`
         if (!Is(K::kLParen)) {
@@ -1315,12 +1422,15 @@ class TreeBuilder {
         type = fn_node;
         break;
       }
+
       case K::kLBrace:
         type = ParseRecordType();
         break;
+
       case K::kLParen:
         type = ParseParenType();
         break;
+
       default:
         ExpectedHere("a type");
         return NewMissing();
@@ -1378,12 +1488,15 @@ class TreeBuilder {
         if (field->is_ghost)
           Report(DiagnosticCodes::kUnexpectedToken, SpanFrom(field_begin),
                  "redundant `ghost` / `~` on an already ghost field", "remove one modifier");
+
         field->is_ghost = true;
       }
+
       field->type = ParseTypeExpr();
       field->span = SpanFrom(field_begin);
       record->fields.push_back(field);
     });
+
     record->span = SpanFrom(begin);
     return record;
   }
@@ -1395,7 +1508,7 @@ class TreeBuilder {
     ParseDelimited(K::kRParen, open.span, [&] {
       fn->params.push_back(ParseTypeExpr());
     });
-    Expect(K::kFatArrow);
+    Expect(K::kArrow);
     fn->result = ParseTypeExpr();
     fn->span = SpanFrom(begin);
     return fn;
@@ -1406,10 +1519,12 @@ class TreeBuilder {
     auto* first = ParseIntersectionType();
     if (!Is(K::kBar))
       return first;
+
     auto* type = New<UnionType>(begin);
     type->members.push_back(first);
     while (Accept(K::kBar))
       type->members.push_back(ParseIntersectionType());
+
     type->span = SpanFrom(begin);
     return type;
   }
@@ -1423,16 +1538,20 @@ class TreeBuilder {
       case K::kPxLit:
         unit->unit = UnitLit::kPx;
         break;
+
       case K::kPctLit:
         unit->unit = UnitLit::kPct;
         break;
+
       case K::kFrLit:
         unit->unit = UnitLit::kFr;
         break;
+
       default:
         unit->unit = UnitLit::kColor;
         break;
     }
+
     return unit;
   }
 
@@ -1444,19 +1563,23 @@ class TreeBuilder {
         number->text = Text(token.span);
         return number;
       }
+
       case K::kString: {
         if (HasInterpolation(source_.GetText(token.span)))
           ReportInterpolationNotAllowed(token, "in a pattern");
+
         auto* string = StringLit::New(token.span);
         string->value = Unescape(source_.GetText(token.span));
         return string;
       }
+
       case K::kTrue:
       case K::kFalse: {
         auto* boolean = BoolLit::New(token.span);
         boolean->value = token.kind == K::kTrue;
         return boolean;
       }
+
       default:
         return MakeUnit(token);
     }
@@ -1472,12 +1595,14 @@ class TreeBuilder {
     auto* pattern = New<LiteralPattern>(begin);
     if (Accept(K::kMinus))
       pattern->negated = true;
+
     if (AtNumericPatternOperand()) {
       pattern->literal = ParseLiteralPatternBody();
     } else {
       ExpectedHere("a number");
       pattern->literal = NewMissing();
     }
+
     pattern->span = SpanFrom(begin);
     return pattern;
   }
@@ -1497,6 +1622,7 @@ class TreeBuilder {
       pattern->span = SpanFrom(begin);
       return pattern;
     }
+
     ParseDelimited(K::kRBrace, open.span, [&] {
       if (Is(K::kSpread)) {
         const auto spread = Next();
@@ -1504,24 +1630,30 @@ class TreeBuilder {
           Report(DiagnosticCodes::kUnexpectedToken, spread.span, "a record pattern can have only one `...`",
                  "second `...` here");
         }
+
         pattern->has_rest = true;
         if (Is(K::kIdent))
           pattern->rest = ParseName("a name for the remaining fields");
+
         return;
       }
+
       const auto field_begin = Here();
       auto* field = FieldPattern::New(Span(field_begin, field_begin));
       field->name = ParseName("a field name");
       if (Accept(K::kColon))
         field->pattern = ParsePattern();
+
       field->span = SpanFrom(field_begin);
       if (pattern->has_rest) {
         Report(DiagnosticCodes::kUnexpectedToken, field->span, "fields can't follow `...` in a record pattern",
                "this field is after the `...`")
             .WithHelp("put `...rest` last");
       }
+
       pattern->fields.push_back(field);
     });
+
     pattern->span = SpanFrom(begin);
     return pattern;
   }
@@ -1533,11 +1665,13 @@ class TreeBuilder {
     const auto begin = Here();
     if (!guard.ok)
       return NewError(begin);
+
     const auto token = Peek();
     switch (token.kind) {
       case K::kUnderscore:
         Next();
         return New<WildcardPattern>(begin);
+
       case K::kIdent: {
         // `inv.Message`: a type from a module, not a name being bound.
         if (PeekKind(1) == K::kDot && PeekKind(2) == K::kUpperIdent) {
@@ -1550,21 +1684,26 @@ class TreeBuilder {
           pattern->span = SpanFrom(begin);
           return pattern;
         }
+
         Next();
         auto* pattern = New<BindingPattern>(begin);
         pattern->name = MakeName(token.span, Text(token.span));
         return pattern;
       }
+
       case K::kNone:
         Next();
         return New<NonePattern>(begin);
+
       case K::kLBrace:
         return ParseRecordPattern(begin, false, Name{});
+
       case K::kUpperIdent: {
         Next();
         const auto name = MakeName(token.span, Text(token.span));
         if (allow_record && Is(K::kLBrace))
           return ParseRecordPattern(begin, true, name);
+
         auto* pattern = New<VariantPattern>(begin);
         pattern->name = name;
         if (Is(K::kLParen)) {
@@ -1572,9 +1711,11 @@ class TreeBuilder {
           pattern->payload = ParsePattern();
           ExpectClosing(K::kRParen, open.span);
         }
+
         pattern->span = SpanFrom(begin);
         return pattern;
       }
+
       case K::kDotDot:
       case K::kDotDotEq: {
         // `..5`, `..=5`
@@ -1585,6 +1726,7 @@ class TreeBuilder {
         range->span = SpanFrom(begin);
         return range;
       }
+
       case K::kMinus:
       case K::kNumber:
       case K::kString:
@@ -1604,6 +1746,7 @@ class TreeBuilder {
           literal->span = SpanFrom(begin);
           first = literal;
         }
+
         if (Is(K::kDotDot) || Is(K::kDotDotEq)) {
           const auto inclusive = Next().kind == K::kDotDotEq;
           auto* range = New<RangePattern>(begin);
@@ -1611,13 +1754,17 @@ class TreeBuilder {
           range->inclusive = inclusive;
           if (AtPatternRangeEnd())
             range->end = ParseNumericPatternOperand();
+
           range->span = SpanFrom(begin);
           return range;
         }
+
         return first;
       }
+
       case K::kLParen:
         return ParseTuplePattern(begin);
+
       default:
         ExpectedHere("a pattern");
         return NewMissing();
@@ -1627,7 +1774,7 @@ class TreeBuilder {
   // ---- expressions ----------------------------------------------------------
 
   struct BinaryInfo {
-    Binary::Op op;
+    BinaryOp op;
     int precedence;
     bool right_associative = false;
   };
@@ -1637,9 +1784,9 @@ class TreeBuilder {
   // are looser than all of these and live in ParseExpression.
   static auto GetBinaryInfo(const Token::Kind kind, BinaryInfo* info) -> bool {
     switch (kind) {
-#define DEFINE_CASE(Token, Op, Precedence, ...)                      \
-  case K::k##Token:                                                  \
-    *info = {Binary::k##Op, (Precedence)__VA_OPT__(, ) __VA_ARGS__}; \
+#define DEFINE_CASE(Token, Op, Precedence, ...)                        \
+  case K::k##Token:                                                    \
+    *info = {BinaryOp::k##Op, (Precedence)__VA_OPT__(, ) __VA_ARGS__}; \
     return true;
 
       DEFINE_CASE(QQ, Coalesce, 3, true);
@@ -1669,10 +1816,12 @@ class TreeBuilder {
   auto LooksLikeBadSubtraction() const -> bool {
     if (!Is(K::kMinus) || index_ == 0)
       return false;
+
     const auto& prev = tokens_[index_ - 1];
     const auto& after = Peek(1);
     if (!after.Test(kExpressionStart) || after.kind == K::kMinus || after.kind == K::kBang)
       return false;
+
     const auto gap = source_.GetText(Span(prev.span.end, Peek().span.begin));
     return gap.find('\n') == std::string_view::npos;
   }
@@ -1701,6 +1850,7 @@ class TreeBuilder {
       ExpectedHere("the end of the range");
       range->end = NewMissing();
     }
+
     range->span = SpanFrom(begin);
     return range;
   }
@@ -1722,12 +1872,12 @@ class TreeBuilder {
           const auto arm_begin = Here();
           auto* arm = SelectArm::New(Span(arm_begin, arm_begin));
 
-          // `default => body` (`default` is a contextual identifier)
-          if (Is(K::kUnderscore) && PeekKind(1) == K::kFatArrow) {
+          // `default -> body` (`default` is a contextual identifier)
+          if (Is(K::kUnderscore) && PeekKind(1) == K::kArrow) {
             Next();  // consume `default`
             arm->mode = SelectArm::kDefault;
           } else if (Accept(K::kLet)) {
-            // `let x = <-ch => body` or `let res = ch <- val => body`
+            // `let x = <-ch -> body` or `let res = ch <- val -> body`
             arm->binding = ParseName("a binding name");
             Expect(K::kAssign);
             auto* op_expr = ParseOperation(4);
@@ -1743,7 +1893,7 @@ class TreeBuilder {
               arm->op = NewError(op_expr->span.begin);
             }
           } else {
-            // Bare `<-ch => body` or `ch <- val => body`
+            // Bare `<-ch -> body` or `ch <- val -> body`
             auto* op_expr = ParseOperation(4);
             if (auto* recv = op_expr->As<ChannelRecv>(); recv && recv->is_blocking) {
               arm->mode = SelectArm::kRecv;
@@ -1759,7 +1909,7 @@ class TreeBuilder {
             }
           }
 
-          Expect(K::kFatArrow);
+          Expect(K::kArrow);
           arm->body = ParseExpression();
           arm->span = SpanFrom(arm_begin);
           node->arms.push_back(arm);
@@ -1773,6 +1923,195 @@ class TreeBuilder {
     return node;
   }
 
+  auto ParseChannelCombinator() -> Node* {
+    const auto begin = Here();
+    auto* first = ParseOperation(1);
+
+    // `a & b & c` -> ChannelJoin
+    if (Is(K::kAmp)) {
+      auto* join = New<ChannelJoin>(begin);
+      join->channels.push_back(first);
+      while (Accept(K::kAmp))
+        join->channels.push_back(ParseOperation(1));
+
+      join->span = SpanFrom(begin);
+      first = join;
+    }
+
+    // `a | b | c` -> ChannelMerge (binds looser than `&`, tighter than `~>`)
+    if (Is(K::kBar)) {
+      auto* merge = New<ChannelMerge>(begin);
+      merge->channels.push_back(first);
+      while (Accept(K::kBar)) {
+        const auto item_begin = Here();
+        auto* item = ParseOperation(1);
+        if (Is(K::kAmp)) {
+          auto* join = New<ChannelJoin>(item_begin);
+          join->channels.push_back(item);
+          while (Accept(K::kAmp))
+            join->channels.push_back(ParseOperation(1));
+
+          join->span = SpanFrom(item_begin);
+          item = join;
+        }
+
+        merge->channels.push_back(item);
+      }
+
+      merge->span = SpanFrom(begin);
+      return merge;
+    }
+
+    return first;
+  }
+
+  static auto IsForwardStreamToken(const Token::Kind kind) -> bool {
+    return kind == K::kStream || kind == K::kStreamOk || kind == K::kStreamErr || kind == K::kStreamSpill;
+  }
+
+  static auto IsBackwardStreamToken(const Token::Kind kind) -> bool {
+    return kind == K::kStreamBack || kind == K::kStreamOkBack || kind == K::kStreamErrBack ||
+           kind == K::kStreamSpillBack;
+  }
+
+  static auto ToStreamPipeOp(const Token::Kind kind) -> StreamPipeOp {
+    switch (kind) {
+      case K::kStream:
+        return StreamPipeOp::kForward;
+      case K::kStreamBack:
+        return StreamPipeOp::kBackward;
+      case K::kStreamOk:
+        return StreamPipeOp::kForwardOk;
+      case K::kStreamOkBack:
+        return StreamPipeOp::kBackwardOk;
+      case K::kStreamErr:
+        return StreamPipeOp::kForwardErr;
+      case K::kStreamErrBack:
+        return StreamPipeOp::kBackwardErr;
+      case K::kStreamSpill:
+        return StreamPipeOp::kSpill;
+      case K::kStreamSpillBack:
+        return StreamPipeOp::kSpillBack;
+      default:
+        return StreamPipeOp::kDefault;
+    }
+  }
+
+  static auto IsForwardPipeToken(const Token::Kind kind) -> bool {
+    return kind == K::kPipe || kind == K::kPipeOk || kind == K::kPipeErr;
+  }
+
+  static auto IsBackwardPipeToken(const Token::Kind kind) -> bool {
+    return kind == K::kPipeBack || kind == K::kPipeOkBack || kind == K::kPipeErrBack;
+  }
+
+  static auto ToPipeMode(const Token::Kind kind) -> PipeMode {
+    switch (kind) {
+      case K::kPipeOk:
+      case K::kPipeOkBack:
+        return PipeMode::kOk;
+
+      case K::kPipeErr:
+      case K::kPipeErrBack:
+        return PipeMode::kErr;
+
+      default:
+        return PipeMode::kPlain;
+    }
+  }
+
+  auto ParseEagerPipeStage() -> Node* {
+    const auto begin = Here();
+    auto* lhs = ParseStreamStage();
+    bool forward = false;
+    bool backward = false;
+
+    while (IsForwardPipeToken(PeekKind()) || IsBackwardPipeToken(PeekKind())) {
+      const auto kind = PeekKind();
+      const bool is_forward = IsForwardPipeToken(kind);
+      if ((is_forward && backward) || (!is_forward && forward)) {
+        ReportHere(DiagnosticCodes::kMixedPipes, "forward and reverse pipes can't be mixed in one chain",
+                   "this pipe points the other way")
+            .WithHelp("put one of the chains in parentheses");
+      }
+
+      if (is_forward) {
+        forward = true;
+        lhs = ParsePipe(begin, lhs, ToPipeMode(kind));
+      } else {
+        backward = true;
+        lhs = ParsePipeBack(begin, lhs, ToPipeMode(kind));
+      }
+    }
+
+    return lhs;
+  }
+
+  class SinkDepthScope {
+   private:
+    TreeBuilder* owner_;
+
+   public:
+    explicit SinkDepthScope(TreeBuilder* owner) :
+      owner_(owner) {
+      owner_->sink_depth_++;
+    }
+    SinkDepthScope(SinkDepthScope&& rhs) = delete;
+    SinkDepthScope(const SinkDepthScope& rhs) = delete;
+    ~SinkDepthScope() {
+      owner_->sink_depth_--;
+    }
+
+    auto Get() const -> uint32_t {
+      return owner_->sink_depth_;
+    }
+
+    operator uint32_t() const {
+      return owner_->sink_depth_;
+    }
+
+    auto operator=(SinkDepthScope&& rhs) = delete;
+    auto operator=(const SinkDepthScope& rhs) = delete;
+  };
+
+  inline auto ParseStreamSink() -> Node* {
+    SinkDepthScope sink_depth(this);
+    return ParseChannelCombinator();
+  }
+
+  auto ParseStreamStage() -> Node* {
+    const auto begin = Here();
+    auto* lhs = ParseChannelCombinator();
+    bool forward = false;
+
+    while (IsForwardStreamToken(PeekKind()) || IsBackwardStreamToken(PeekKind())) {
+      const auto kind = PeekKind();
+      if (IsBackwardStreamToken(kind)) {
+        if (forward) {
+          ReportHere(DiagnosticCodes::kMixedPipes, "forward and reverse stream operators can't be mixed in one chain",
+                     "this stream arrow points the other way")
+              .WithHelp("put one of the stream chains in parentheses");
+        }
+
+        if (auto* ph = lhs->As<Placeholder>())
+          lhs = BlackholeSink::New(ph->span);
+
+        return ParseStreamBackTail(begin, lhs);
+      }
+
+      forward = true;
+      Next();  // consume forward stream operator
+      auto* node = New<StreamPipe>(begin);
+      node->op = ToStreamPipeOp(kind);
+      node->lhs = lhs;
+      node->rhs = ParseStreamSink();
+      node->span = SpanFrom(begin);
+      lhs = node;
+    }
+
+    return lhs;
+  }
+
   auto ParseOperation(const int min_precedence) -> Node* {
     // no NestingGuard: each recursive call here has a higher precedence, so
     // this can't nest deeper than the number of precedence levels
@@ -1782,6 +2121,7 @@ class TreeBuilder {
       lhs = ParseRange(begin, nullptr);
     else
       lhs = ParseUnary();
+
     auto had_range = lhs->Is<RangeExpr>();
     while (true) {
       if (Is(K::kIs) && min_precedence <= 6) {
@@ -1793,7 +2133,8 @@ class TreeBuilder {
         lhs = is;
         continue;
       }
-      // a range's `..` stays on the line of its start, so a match arm starting with `..5 =>` isn't taken
+
+      // a range's `..` stays on the line of its start, so a match arm starting with `..5 ->` isn't taken
       // for the end of the previous arm's body
       if ((Is(K::kDotDot) || Is(K::kDotDotEq)) && min_precedence <= 2 && !had_range && !AtLineStart()) {
         lhs = ParseRange(begin, lhs);
@@ -1825,26 +2166,38 @@ class TreeBuilder {
       BinaryInfo info{};
       auto width = 1;
       if (AtAdjacent(K::kGt, K::kGt)) {
-        info = {Binary::kCompose, 1};
+        info = {BinaryOp::kCompose, 1};
         width = 2;
       } else if (AtAdjacent(K::kLt, K::kLt)) {
-        info = {Binary::kComposeBack, 1};
+        info = {BinaryOp::kComposeBack, 1};
         width = 2;
+      } else if (Is(K::kComposeOk)) {
+        info = {BinaryOp::kComposeOk, 1};
+      } else if (Is(K::kComposeOkBack)) {
+        info = {BinaryOp::kComposeOkBack, 1, true};
+      } else if (Is(K::kComposeErr)) {
+        info = {BinaryOp::kComposeErr, 1};
+      } else if (Is(K::kComposeErrBack)) {
+        info = {BinaryOp::kComposeErrBack, 1, true};
       } else if (!GetBinaryInfo(PeekKind(), &info)) {
         if (!LooksLikeBadSubtraction())
           break;
+
         const auto operand = Text(Peek(1).span);
         ReportHere(DiagnosticCodes::kBinaryMinusSpacing, "binary `-` needs whitespace on both sides",
                    "add a space before and after the `-`")
             .WithHelp("did you mean `" + Text(lhs->span) + " - " + operand +
                       "`? `a - b` subtracts, `-b` negates, and `a-b` is a single name");
-        info = {Binary::kSub, 9};
+        info = {BinaryOp::kSub, 9};
       }
+
       if (info.precedence < min_precedence)
         break;
+
       const auto op = Next();
       if (width == 2)
         Next();
+
       auto* binary = New<Binary>(begin);
       binary->op = info.op;
       binary->op_span = Span(op.span.begin, prev_end_);
@@ -1853,6 +2206,7 @@ class TreeBuilder {
       binary->span = SpanFrom(begin);
       lhs = binary;
     }
+
     return lhs;
   }
 
@@ -1898,6 +2252,7 @@ class TreeBuilder {
         args.push_back(Placeholder::New(token.span));
         return;
       }
+
       args.push_back(ParseExpression());
     });
   }
@@ -1963,12 +2318,14 @@ class TreeBuilder {
     auto* index = New<Index>(begin);
     index->object = object;
     index->optional = optional;
+
     {
       FlagScope no_guard(in_guard_, false);
       FlagScope no_contract(in_contract_clause_, false);
       FlagScope no_condition(no_brace_pattern_, false);
       index->index = ParseExpression();
     }
+
     ExpectClosing(K::kRBrack, open.span);
     index->span = SpanFrom(begin);
     return index;
@@ -1979,25 +2336,33 @@ class TreeBuilder {
     const auto begin = Here();
     if (!guard.ok)
       return NewError(begin);
-    auto* lhs = ParseOperation(1);
-    auto forward = false;
-    auto backward = false;
-    while (Is(K::kPipe) || Is(K::kPipeBack)) {
-      const auto is_forward = Is(K::kPipe);
-      if ((is_forward && backward) || (!is_forward && forward)) {
-        ReportHere(DiagnosticCodes::kMixedPipes, "`|>` and `<|` can't be mixed in one chain",
-                   "this pipe points the other way")
-            .WithHelp("put one of the chains in parentheses");
-      }
-      if (is_forward) {
-        forward = true;
-        lhs = ParsePipe(begin, lhs);
-      } else {
-        backward = true;
-        lhs = ParsePipeBack(begin, lhs);
-      }
+
+    auto* expr = ParseEagerPipeStage();
+    if (Is(K::kPipeFork) || Is(K::kComposeFork) || Is(K::kStreamFork)) {
+      const auto tok = Next();
+      auto* fork = New<PipeFork>(begin);
+      if (tok.kind == K::kPipeFork)
+        fork->fork_kind = PipeForkKind::kEager;
+      else if (tok.kind == K::kComposeFork)
+        fork->fork_kind = PipeForkKind::kLazy;
+      else
+        fork->fork_kind = PipeForkKind::kStream;
+
+      fork->input = expr;
+      if (fork->IsStream())
+        ++sink_depth_;
+
+      fork->ok_branch = ParseEagerPipeStage();
+      Expect(K::kColon);
+      fork->err_branch = ParseExpression();  // right-associative for chained forks
+      if (fork->IsStream())
+        --sink_depth_;
+
+      fork->span = SpanFrom(begin);
+      return fork;
     }
-    return lhs;
+
+    return expr;
   }
 
   static auto ContainsPlaceholder(const Node* root) -> bool {
@@ -2007,10 +2372,12 @@ class TreeBuilder {
       stack.pop_back();
       if (node->Is<Placeholder>())
         return true;
+
       node->ForEachChild([&](const Node* child) {
         stack.push_back(child);
       });
     }
+
     return false;
   }
 
@@ -2018,32 +2385,55 @@ class TreeBuilder {
   static auto IsNameChain(const Node* node) -> bool {
     if (node->Is<VarRef>() || node->Is<VariantRef>())
       return true;
+
     if (const auto* member = node->As<Member>(); member != nullptr && !member->optional)
       return IsNameChain(member->object);
+
     return false;
   }
 
-  // `f <| x`, right associative: `f <| g <| x`.
-  auto ParsePipeBack(const uint32_t begin, Node* function) -> Node* {
-    Next();  // `<|`
+  auto ParsePipeBack(const uint32_t begin, Node* function, const PipeMode mode) -> Node* {
+    Next();
     auto* node = New<PipeBack>(begin);
+    node->mode = mode;
     node->function = function;
     const auto arg_begin = Here();
-    auto* argument = ParseOperation(1);
-    if (Is(K::kPipeBack))
-      argument = ParsePipeBack(arg_begin, argument);
+    auto* argument = ParseStreamStage();
+    if (IsBackwardPipeToken(PeekKind()))
+      argument = ParsePipeBack(arg_begin, argument, ToPipeMode(PeekKind()));
+
     node->argument = argument;
     node->span = SpanFrom(begin);
     return node;
   }
 
-  auto ParsePipe(const uint32_t begin, Node* lhs) -> Node* {
+  class PipeDepthScope {
+   private:
+    TreeBuilder* owner_;
+
+   public:
+    explicit PipeDepthScope(TreeBuilder* owner) :
+      owner_(owner) {
+      owner_->pipe_depth_++;
+    }
+
+    ~PipeDepthScope() {
+      owner_->pipe_depth_--;
+    }
+  };
+
+  inline auto ParsePipeStage() -> Node* {
+    PipeDepthScope pipe_depth(this);
+    return ParseStreamStage();
+  }
+
+  auto ParsePipe(const uint32_t begin, Node* lhs, const PipeMode mode) -> Node* {
     const auto pipe = Next();
     auto* node = New<Pipe>(begin);
+    node->mode = mode;
     node->lhs = lhs;
-    ++pipe_depth_;
-    auto* stage = ParseOperation(1);
-    --pipe_depth_;
+
+    auto stage = ParsePipeStage();
     if (ContainsPlaceholder(stage)) {
       node->stage = stage;
     } else if (const auto* call = stage->As<Call>();
@@ -2056,6 +2446,7 @@ class TreeBuilder {
                "remove this argument or use `_`")
             .WithLabel(pipe.span, "this pipes the value on its left into the cast");
       }
+
       node->stage = cast;
     } else {
       if (!stage->Is<Error>()) {
@@ -2075,27 +2466,31 @@ class TreeBuilder {
                   "use `_` for the value: `value |> add(_, 1)`");
         }
       }
+
       node->callee = NewMissing();
     }
+
     node->span = SpanFrom(begin);
     return node;
   }
 
-  // `( ident, ident ) =>`, or any parenthesized group that is followed by `=>`.
+  // `( ident, ident ) ->`, or any parenthesized group that is followed by `->`.
   auto LooksLikeLambda() const -> bool {
     int depth = 0;
     for (size_t ahead = 0; ahead < 256; ahead++) {
       const auto kind = PeekKind(ahead);
       if (kind == K::kEof)
         return false;
+
       if (IsOpener(kind)) {
         depth++;
       } else if (IsCloser(kind)) {
         depth--;
         if (depth == 0)
-          return kind == K::kRParen && PeekKind(ahead + 1) == K::kFatArrow;
+          return kind == K::kRParen && PeekKind(ahead + 1) == K::kArrow;
       }
     }
+
     return false;
   }
 
@@ -2121,7 +2516,8 @@ class TreeBuilder {
       else
         lambda->param_types.push_back(nullptr);
     });
-    Expect(K::kFatArrow);
+
+    Expect(K::kArrow);
     lambda->body = ParseExpression();
     lambda->span = SpanFrom(begin);
     return lambda;
@@ -2142,17 +2538,21 @@ class TreeBuilder {
         comprehension = ParseComprehensionTail(element);
         return;
       }
+
       seq->elements.push_back(element);
     });
+
     if (comprehension != nullptr) {
       if (!seq->elements.empty()) {
         Report(DiagnosticCodes::kUnexpectedToken, seq->elements.front()->span,
                "a comprehension is the only thing between its brackets", "this can't follow a `for`")
             .WithLabel(comprehension->span, "this comprehension");
       }
+
       comprehension->span = SpanFrom(begin);
       return comprehension;
     }
+
     seq->span = SpanFrom(begin);
     return seq;
   }
@@ -2168,9 +2568,10 @@ class TreeBuilder {
     if (Is(K::kFold)) {
       ReportHere(DiagnosticCodes::kUnexpectedToken, "`fold` can't be used in a `[...]` comprehension",
                  "a comprehension builds a Seq, not one value")
-          .WithHelp("write the fold as a loop: `for _, x in xs fold total = 0 => total + x`");
+          .WithHelp("write the fold as a loop: `for _, x in xs fold total = 0 -> total + x`");
       SkipUntil(K::Set({K::kRBrack}));
     }
+
     node->span = SpanFrom(begin);
     return node;
   }
@@ -2181,6 +2582,7 @@ class TreeBuilder {
     const auto next = PeekKind(1);
     if (next == K::kRBrace || next == K::kSpread)
       return true;
+
     return next == K::kIdent && PeekKind(2) == K::kColon;
   }
 
@@ -2189,14 +2591,17 @@ class TreeBuilder {
     size_t at = 1;
     if (PeekKind(at) != K::kIdent)
       return false;
+
     at++;
     while (PeekKind(at) == K::kDot) {
       at++;
       const auto kind = PeekKind(at);
       if (kind != K::kIdent && kind != K::kUpperIdent && kind != K::kRawIdent)
         return false;
+
       at++;
     }
+
     return PeekKind(at) == K::kBar;
   }
 
@@ -2206,8 +2611,10 @@ class TreeBuilder {
     FlagScope no_condition(no_brace_pattern_, false);
     if (AtRecordStart())
       return ParseRecordLiteral();
+
     if (AtRecordUpdateStart())
       return ParseRecordUpdate();
+
     return ParseBlock();
   }
 
@@ -2247,6 +2654,7 @@ class TreeBuilder {
       entry->span = SpanFrom(entry_begin);
       record->entries.push_back(entry);
     });
+
     record->span = SpanFrom(begin);
     return record;
   }
@@ -2269,6 +2677,7 @@ class TreeBuilder {
       member->span = SpanFrom(base_begin);
       base = member;
     }
+
     update->base = base;
     Expect(K::kBar);
     ParseDelimited(K::kRBrace, open.span, [&] {
@@ -2277,26 +2686,33 @@ class TreeBuilder {
       entry->path.push_back(ParseName("a field name"));
       while (Accept(K::kDot))
         entry->path.push_back(ParseMemberName());
+
       const auto op = Peek();
       switch (op.kind) {
         case K::kColon:
           entry->op = UpdateEntry::kSet;
           break;
+
         case K::kPlusEq:
           entry->op = UpdateEntry::kAdd;
           break;
+
         case K::kMinusEq:
           entry->op = UpdateEntry::kSub;
           break;
+
         case K::kStarEq:
           entry->op = UpdateEntry::kMul;
           break;
+
         case K::kSlashEq:
           entry->op = UpdateEntry::kDiv;
           break;
+
         case K::kPercentEq:
           entry->op = UpdateEntry::kMod;
           break;
+
         default:
           ReportHere(DiagnosticCodes::kBadRecordUpdate,
                      "expected `:` or an operator like `+=` after the field name, found " + Found(Peek()),
@@ -2309,18 +2725,21 @@ class TreeBuilder {
           update->entries.push_back(entry);
           return;
       }
+
       Next();
       entry->op_span = op.span;
       entry->value = ParseExpression();
       entry->span = SpanFrom(entry_begin);
       update->entries.push_back(entry);
     });
+
     update->span = SpanFrom(begin);
     if (update->entries.empty()) {
       Report(DiagnosticCodes::kBadRecordUpdate, update->span, "this record update changes nothing",
              "no fields after the `|`")
           .WithHelp("list the fields to change, like `{ p | x: 1 }`");
     }
+
     return update;
   }
 
@@ -2328,6 +2747,7 @@ class TreeBuilder {
   auto DiagnoseAssignToExpression(Node* target) -> bool {
     if (!Is(K::kAssign))
       return false;
+
     const auto eq = Next();
     auto& d = Report(DiagnosticCodes::kAssignToProperty, Span(target->span.begin, eq.span.end),
                      "`" + Text(target->span) + "` can't be assigned to", "can't assign here");
@@ -2337,6 +2757,7 @@ class TreeBuilder {
     } else {
       d.WithHelp("only a plain name can be assigned to, like `count = count + 1`");
     }
+
     ParseExpression();  // parse and drop the right hand side so it isn't reported again
     return true;
   }
@@ -2364,6 +2785,7 @@ class TreeBuilder {
 
     if (binding->is_let && Accept(K::kColon))
       binding->annotation = ParseTypeExpr();
+
     if (!Expect(K::kAssign)) {
       binding->value = NewMissing();
     } else {
@@ -2372,7 +2794,7 @@ class TreeBuilder {
 
     if (is_upper && binding->annotation == nullptr) {
       const auto* bin = binding->value ? binding->value->As<Binary>() : nullptr;
-      const bool is_witness_intersect = (bin != nullptr && bin->op == Binary::kIntersect);
+      const bool is_witness_intersect = (bin != nullptr && bin->op == BinaryOp::kIntersect);
       if (!is_witness_intersect) {
         Report(DiagnosticCodes::kUnexpectedToken, binding->name.span,
                "capitalized names are only allowed for concept witnesses", "names start with a lowercase letter")
@@ -2399,6 +2821,7 @@ class TreeBuilder {
           .WithHelp(
               "move this into a `test \"...\" { ... }` block, or use `static-assert(...)` for compile-time checks");
     }
+
     auto* node = New<Assert>(begin);
 
     const auto open = Peek();
@@ -2446,6 +2869,7 @@ class TreeBuilder {
         if (!allow_set_rules) {
           // TODO(@s0cks): implement disallowing set rules
         }
+
         block->statements.push_back(ParseSetRule());
       } else if (directives.empty() && Is(K::kStaticAssert)) {
         flush_prev_expr();
@@ -2478,6 +2902,7 @@ class TreeBuilder {
                         " }`; a block is `{ ... }` holding expressions, with no commas");
           SkipUntil(K::Set({K::kRBrace}));
         }
+
         block->result = expr;
       } else if (IsGhostModifier()) {
         flush_prev_expr();
@@ -2535,6 +2960,7 @@ class TreeBuilder {
     const auto begin = Here();
     if (!guard.ok)
       return NewError(begin);
+
     const auto if_token = Next();
     auto* node = New<IfExpr>(begin);
     node->condition = ParseCondition();
@@ -2547,6 +2973,7 @@ class TreeBuilder {
           .WithLabel(if_token.span, "this `if` is an expression, so it must produce a value either way")
           .WithHelp("add an `else` branch: `if cond { a } else { b }`, or use `when cond { a }` for None");
     }
+
     node->span = SpanFrom(begin);
     return node;
   }
@@ -2557,6 +2984,7 @@ class TreeBuilder {
     const auto begin = Here();
     if (!guard.ok)
       return NewError(begin);
+
     const auto when_token = Next();
     auto* node = New<WhenExpr>(begin);
     node->condition = ParseCondition();
@@ -2571,6 +2999,7 @@ class TreeBuilder {
       else if (Is(K::kLBrace))
         ParseBlock();
     }
+
     node->span = SpanFrom(begin);
     return node;
   }
@@ -2585,6 +3014,7 @@ class TreeBuilder {
       node->span = SpanFrom(begin);
       return node;
     }
+
     ParseDelimited(
         K::kRBrace, open.span,
         [&] {
@@ -2595,21 +3025,24 @@ class TreeBuilder {
             FlagScope guard(in_guard_, true);
             arm->guard = ParseExpression();
           }
-          Expect(K::kFatArrow);
+
+          Expect(K::kArrow);
           arm->body = ParseExpression();
           arm->span = SpanFrom(arm_begin);
           node->arms.push_back(arm);
         },
         &kPatternStart);
+
     if (node->arms.empty()) {
       Report(DiagnosticCodes::kEmptyMatch, match_token.span, "this `match` has no arms", "nothing to match against")
-          .WithHelp("add at least one arm, like `_ => value`");
+          .WithHelp("add at least one arm, like `_ -> value`");
     }
+
     node->span = SpanFrom(begin);
     return node;
   }
 
-  // `i in xs if guard`, `i, x in xs if guard`, `_, x in xs`: the part of a loop up to its `=>`. Like Go,
+  // `i in xs if guard`, `i, x in xs if guard`, `_, x in xs`: the part of a loop up to its `->`. Like Go,
   // one name is the index and two are the index and the element.
   void ParseForHead(ForExpr& node) {
     if (Is(K::kUnderscore)) {
@@ -2618,13 +3051,16 @@ class TreeBuilder {
     } else {
       node.first = ParseName("a loop variable name");
     }
+
     if (Accept(K::kComma))
       node.second = ParsePattern();
+
     if (Is(K::kComma)) {
       ReportHere(DiagnosticCodes::kBadForBinding, "a `for` binds at most two names, found a third", "no third binding")
           .WithHelp("the first name is the index and the second is the element: `for i, x in xs`");
-      SkipUntil(K::Set({K::kIn, K::kFatArrow}));
+      SkipUntil(K::Set({K::kIn, K::kArrow}));
     }
+
     Expect(K::kIn);
     node.iterable = ParseExpression();
     if (Accept(K::kIf)) {
@@ -2644,12 +3080,14 @@ class TreeBuilder {
       Expect(K::kAssign);
       node->initial = ParseExpression();
     }
-    if (!Accept(K::kFatArrow)) {
+
+    if (!Accept(K::kArrow)) {
       ReportHere(DiagnosticCodes::kForWithoutArrow,
-                 "expected `=>` before the body of this loop, found " + Found(Peek()), "expected `=>` here")
+                 "expected `->` before the body of this loop, found " + Found(Peek()), "expected `->` here")
           .WithLabel(for_token.span, "this loop")
-          .WithHelp("a loop reads `for _, item in items => body`, or `for _, item in items fold acc = start => body`");
+          .WithHelp("a loop reads `for _, item in items -> body`, or `for _, item in items fold acc = start -> body`");
     }
+
     node->body = ParseExpression();
     node->span = SpanFrom(begin);
     return node;
@@ -2665,6 +3103,7 @@ class TreeBuilder {
           .WithHelp("write the id as `:name`, like `#button(:my-button, fill: red)`");
       return;
     }
+
     const auto token = Next();
     const auto name = MakeName(token.span, Text(token.span));
     if (element.has_id) {
@@ -2672,11 +3111,13 @@ class TreeBuilder {
           .WithLabel(element.id.span, "the id is already given here");
       return;
     }
+
     if (!element.props.empty()) {
       Report(DiagnosticCodes::kBadElementId, SpanFrom(colon.span.begin), "the id comes first",
              "move the id before the other arguments")
           .WithHelp("the id is the first argument of an element: `#button(:my-button, fill: red)`");
     }
+
     element.has_id = true;
     element.id = name;
   }
@@ -2732,6 +3173,7 @@ class TreeBuilder {
         } else if (arg->form == Arg::kPositional) {
           if (!first_positional)
             first_positional = arg->span.begin;
+
           seen_positional = true;
         } else if (seen_positional) {
           Report(DiagnosticCodes::kPositionalNotLast, arg->span, "this argument comes after a positional one",
@@ -2867,7 +3309,29 @@ class TreeBuilder {
           Next();
       }
     }
+
     ExpectClosing(K::kRBrace, open);
+  }
+
+  auto ParseStreamBackTail(const uint32_t begin, Node* target) -> Node* {
+    const auto op = Next();  // consume `<~`, `<?~`, `<!~`, or `<=~`
+    auto* node = New<StreamPipe>(begin);
+    node->op = ToStreamPipeOp(op.kind);
+    node->lhs = target;
+
+    const auto src_begin = Here();
+    auto* src = ParseChannelCombinator();
+
+    if (IsBackwardStreamToken(PeekKind()))
+      src = ParseStreamBackTail(src_begin, src);
+    else if (IsForwardStreamToken(PeekKind()))
+      ReportHere(DiagnosticCodes::kMixedPipes, "forward and reverse stream operators can't be mixed in one chain",
+                 "this stream arrow points the other way")
+          .WithHelp("put one of the stream chains in parentheses");
+
+    node->rhs = src;
+    node->span = SpanFrom(begin);
+    return node;
   }
 
   auto ParsePrimary() -> Node* {
@@ -2889,10 +3353,15 @@ class TreeBuilder {
 
       case K::kUnderscore: {
         Next();
+        if (sink_depth_ > 0 || IsBackwardStreamToken(PeekKind()))
+          return New<BlackholeSink>(begin);
+
         if (pipe_depth_ == 0 && contract_ensures_depth_ == 0) {
           Report(DiagnosticCodes::kPlaceholderOutsideCall, token.span,
-                 "`_` can only be used as a whole argument of a call, or inside a `|>` stage", "not allowed here")
-              .WithHelp("`add(_, 10)` is a function waiting for its first argument, and `x |> add(_, 10)` fills it in");
+                 "`_` can only be used as a whole argument of a call, inside a `|>` stage, or as a stream sink",
+                 "not allowed here")
+              .WithHelp(
+                  "`add(_, 10)` is a function waiting for its first argument, and `rx ~> _` discards stream items");
         }
 
         return New<Placeholder>(begin);
@@ -3088,7 +3557,7 @@ class TreeBuilder {
       case K::kCo: {
         Next();  // `co`
         if (!Is(K::kLParen) || !LooksLikeLambda()) {
-          ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `(params) => ...` after `co`",
+          ReportHere(DiagnosticCodes::kUnexpectedToken, "expected `(params) -> ...` after `co`",
                      "expected a coroutine lambda here");
           return NewError(begin);
         }
@@ -3134,10 +3603,13 @@ class TreeBuilder {
         pattern->rest_index = pattern->elements.size();
         if (Is(K::kIdent))
           pattern->rest = ParseName("a name for the remaining elements");
+
         return;
       }
+
       pattern->elements.push_back(ParsePattern());
     });
+
     pattern->span = SpanFrom(begin);
     return pattern;
   }
@@ -3167,6 +3639,7 @@ class TreeBuilder {
       if (inner.Is(K::kColon))
         d.WithHelp("format specifiers like `{x:.2}` are not supported yet");
     }
+
     return expr;
   }
 
@@ -3187,16 +3660,19 @@ class TreeBuilder {
       const auto c = raw[at];
       if (c == '"')
         break;
+
       if (c == '\\' && at + 1 < raw.size()) {
         const auto next = raw[at + 1];
         text.push_back(next == 'n' ? '\n' : next == 't' ? '\t' : next);
         at += 2;
         continue;
       }
+
       if (c == '{') {
         const auto stop = SkipInterpolation(raw, at);
         if (stop <= at + 1 || stop > raw.size() || raw[stop - 1] != '}')
           break;  // the lexer has already reported it
+
         tmpl->texts.push_back(std::move(text));
         text.clear();
         const auto base = token.span.begin;
@@ -3206,9 +3682,11 @@ class TreeBuilder {
         at = stop;
         continue;
       }
+
       text.push_back(c);
       at++;
     }
+
     tmpl->texts.push_back(std::move(text));
     return tmpl;
   }
@@ -3227,6 +3705,7 @@ class TreeBuilder {
       ExpectedHere("an element name after `set`");
       rule->tag = MissingName();
     }
+
     if (Is(K::kLParen)) {
       const auto open = Next();
       rule->has_props = true;
@@ -3238,6 +3717,7 @@ class TreeBuilder {
                  "expected `(` here")
           .WithHelp("a set rule looks like `set button(fill: black)`");
     }
+
     rule->span = SpanFrom(begin);
     return rule;
   }
@@ -3253,6 +3733,7 @@ class TreeBuilder {
       node->span = SpanFrom(begin);
       return node;
     }
+
     node->condition = ParseExpression();
     if (Accept(K::kComma) && !Is(K::kRParen)) {
       node->message = ParseExpression();
@@ -3261,6 +3742,7 @@ class TreeBuilder {
                "the message of a `static-assert` must be a string", "not a string");
       }
     }
+
     ExpectClosing(K::kRParen, open.span);
     node->span = SpanFrom(begin);
     return node;
@@ -3286,6 +3768,7 @@ class TreeBuilder {
         decl->name = MissingName();
       }
     }
+
     if (Is(K::kLt)) {
       const auto open = Next();
       while (true) {
@@ -3296,11 +3779,14 @@ class TreeBuilder {
           ExpectedHere("a capitalized type parameter name");
           break;
         }
+
         if (!Accept(K::kComma))
           break;
       }
+
       ExpectClosing(K::kGt, open.span);
     }
+
     if (!Expect(K::kAssign)) {
       decl->type = NewMissing();
     } else {
@@ -3309,7 +3795,6 @@ class TreeBuilder {
     }
 
     decl->predicate = ParseRefinementPredicate();
-
     decl->span = SpanFrom(begin);
     return decl;
   }
@@ -3325,6 +3810,7 @@ class TreeBuilder {
       block->span = SpanFrom(begin);
       return block;
     }
+
     while (!Is(K::kRBrace) && !AtEof()) {
       const auto before = index_;
       auto directives = ParseDirectives();
@@ -3357,6 +3843,7 @@ class TreeBuilder {
           Next();
       }
     }
+
     ExpectClosing(K::kRBrace, open.span);
     block->span = SpanFrom(begin);
     return block;
@@ -3407,6 +3894,7 @@ class TreeBuilder {
 
           param->is_ghost = true;
         }
+
         param->type = ParseTypeExpr();
       } else {
         param->type = NewMissing();
@@ -3469,6 +3957,7 @@ class TreeBuilder {
       const auto name = Next();
       if (HasInterpolation(source_.GetText(name.span)))
         ReportInterpolationNotAllowed(name, "as a benchmark name");
+
       decl->name = Unescape(source_.GetText(name.span));
     } else {
       ReportHere(DiagnosticCodes::kBenchmarkWithoutName, "`bench` needs a name in quotes, found " + Found(Peek()),
@@ -3488,6 +3977,7 @@ class TreeBuilder {
           // Optional convenience: default to BenchState if `: BenchState` is omitted
           param->type = nullptr;
         }
+
         param->span = SpanFrom(p_begin);
         decl->param = param;
       }
@@ -3508,6 +3998,7 @@ class TreeBuilder {
       const auto name = Next();
       if (HasInterpolation(source_.GetText(name.span)))
         ReportInterpolationNotAllowed(name, "as a test name");
+
       decl->name = Unescape(source_.GetText(name.span));
     } else {
       ReportHere(DiagnosticCodes::kTestWithoutName, "`test` needs a name in quotes, found " + Found(Peek()),
@@ -3544,9 +4035,11 @@ class TreeBuilder {
           ExpectedHere("a capitalized type parameter name");
           break;
         }
+
         if (!Accept(K::kComma))
           break;
       }
+
       ExpectClosing(K::kGt, open.span);
     }
 
@@ -3558,7 +4051,7 @@ class TreeBuilder {
                  "expected `(` here")
           .WithLabel(fn_token.span, "in this function")
           .WithHelp("functions always have parentheses, even with no parameters: `fn " +
-                    (decl->name.missing ? std::string("name") : decl->name.text) + "() => ...`");
+                    (decl->name.missing ? std::string("name") : decl->name.text) + "() -> ...`");
     }
 
     if (Accept(K::kColon)) {
@@ -3569,7 +4062,7 @@ class TreeBuilder {
     ParseContractClauses(decl->contracts);
 
     bool is_todo = false;
-    if (!Expect(K::kFatArrow)) {
+    if (!Expect(K::kArrow)) {
       decl->body = NewMissing();
     } else {
       const auto todo_begin = Here();
@@ -3577,9 +4070,10 @@ class TreeBuilder {
         is_todo = true;
         decl->body = New<TodoExpr>(todo_begin);
       } else {
-        // an unbraced body may start with `set` rules: `fn view() => set button(...) #block { ... }`
+        // an unbraced body may start with `set` rules: `fn view() -> set button(...) #block { ... }`
         while (AtSetRule())
           decl->set_rules.push_back(ParseSetRule());
+
         decl->body = ParseExpression();
       }
     }
@@ -3636,7 +4130,7 @@ class TreeBuilder {
 
     ParseContractClauses(decl->contracts);
 
-    if (Accept(K::kFatArrow))
+    if (Accept(K::kArrow))
       decl->body = ParseExpression();
 
     decl->span = SpanFrom(begin);
@@ -3652,6 +4146,7 @@ class TreeBuilder {
       const auto header = Next();
       if (HasInterpolation(source_.GetText(header.span)))
         ReportInterpolationNotAllowed(header, "as a header name");
+
       decl->has_header = true;
       decl->header_span = header.span;
       decl->header = Unescape(source_.GetText(header.span));
@@ -3660,6 +4155,7 @@ class TreeBuilder {
                  "expected a string like \"math.h\" here")
           .WithLabel(use_token.span, "in this `use`");
     }
+
     if (Accept(K::kAs)) {
       decl->has_alias = true;
       if (Is(K::kIdent) || Is(K::kUpperIdent)) {
@@ -3670,6 +4166,7 @@ class TreeBuilder {
         decl->alias = MissingName();
       }
     }
+
     decl->span = SpanFrom(begin);
     return decl;
   }
@@ -3690,6 +4187,7 @@ class TreeBuilder {
           .WithHelp("write `mount name`, where `use \"name.kui\"` or `use \"x.kui\" as name` came before it");
       decl->alias = MissingName();
     }
+
     decl->span = SpanFrom(begin);
     return decl;
   }
@@ -3732,6 +4230,7 @@ class TreeBuilder {
         td->span = SpanFrom(begin);
         return td;
       }
+
       case K::kFn: {
         reject_sealed("a function");
         auto* fn = static_cast<FnDecl*>(ParseFnDecl(std::move(directives)));
@@ -3739,16 +4238,19 @@ class TreeBuilder {
         fn->span = SpanFrom(begin);
         return fn;
       }
+
       case K::kTest: {
         reject_pub("a `test` block");
         reject_sealed("a `test` block");
         return ParseTestDecl(std::move(directives));
       }
+
       case K::kBenchmark: {
         reject_pub("a `benchmark` block");
         reject_sealed("a `benchmark` block");
         return ParseBenchmarkDecl(std::move(directives));
       }
+
       case K::kExtern: {
         reject_sealed("an `extern` declaration");
         auto* node = ParseExternDecl(std::move(directives));
@@ -3756,19 +4258,23 @@ class TreeBuilder {
           ext->is_pub = is_pub;
         else if (auto* cmd = node->As<CmdDecl>())
           cmd->is_pub = is_pub;
+
         node->span = SpanFrom(begin);
         return node;
       }
+
       case K::kUse: {
         reject_pub("a `use` declaration");
         reject_sealed("a `use` declaration");
         return ParseUseDecl(std::move(directives));
       }
+
       case K::kMount: {
         reject_pub("a `mount` declaration");
         reject_sealed("a `mount` declaration");
         return ParseMountDecl(std::move(directives));
       }
+
       case K::kLet: {
         reject_sealed("a `let` binding");
         auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
@@ -3776,16 +4282,19 @@ class TreeBuilder {
         bind->span = SpanFrom(begin);
         return bind;
       }
+
       case K::kConcept: {
         auto* cd = static_cast<ConceptDecl*>(ParseConceptDecl(std::move(directives), is_pub, is_sealed));
         cd->span = SpanFrom(begin);
         return cd;
       }
+
       case K::kCmd: {
         auto* cmd = static_cast<CmdDecl*>(ParseCmdDecl(std::move(directives), false, is_pub, is_sealed));
         cmd->span = SpanFrom(begin);
         return cmd;
       }
+
       case K::kCo: {
         reject_sealed("a `co fn` declaration");
         Next();
@@ -3801,10 +4310,13 @@ class TreeBuilder {
         fn->span = SpanFrom(begin);
         return fn;
       }
+
       case K::kStaticAssert:
         if (directives.empty() && !is_pub && !is_sealed)
           return ParseStaticAssert();
+
         break;
+
       default:
         break;
     }
@@ -3823,6 +4335,7 @@ class TreeBuilder {
           fn->span = SpanFrom(begin);
           return fn;
         }
+
         case K::kCo: {
           reject_sealed("a ghost coroutine function");
           Next();
@@ -3839,6 +4352,7 @@ class TreeBuilder {
           fn->span = SpanFrom(begin);
           return fn;
         }
+
         case K::kLet: {
           reject_sealed("a ghost binding");
           auto* bind = static_cast<Binding*>(ParseBinding(std::move(directives)));
@@ -3847,12 +4361,14 @@ class TreeBuilder {
           bind->span = SpanFrom(begin);
           return bind;
         }
+
         case K::kType: {
           auto* td = static_cast<TypeDecl*>(ParseTypeDecl(std::move(directives), is_pub, is_sealed));
           td->is_ghost = true;
           td->span = SpanFrom(begin);
           return td;
         }
+
         default:
           ReportHere(
               DiagnosticCodes::kUnexpectedToken,
@@ -3875,6 +4391,7 @@ class TreeBuilder {
                "an expression can't stand on its own at the top level", "not a declaration")
             .WithHelp("give it a name with `let name = ...`, or put it in a function body");
       }
+
       return NewError(begin);
     }
 
@@ -3939,6 +4456,7 @@ class TreeBuilder {
         Next();
         continue;
       }
+
       const auto reported = diagnostics_.size();
       auto* item = ParseItem();
       module->items.push_back(item);
@@ -3947,9 +4465,11 @@ class TreeBuilder {
       // leftovers as errors of their own.
       if (item->Is<Error>() || diagnostics_.size() != reported)
         RecoverToItem();
+
       if (index_ == before && !AtEof())
         Next();  // always make progress
     }
+
     CheckDeclarationOrder(module);
     tree_.root_ = module;
   }
@@ -3972,6 +4492,7 @@ class TreeBuilder {
       } else if (item->Is<MountDecl>()) {
         if (!first_mount)
           first_mount = item;
+
         if (first_other) {
           Report(DiagnosticCodes::kMountNotAfterUse, item->span, "`mount` must come right after the `use` lines",
                  "this `mount`")
@@ -3995,6 +4516,7 @@ class TreeBuilder {
       Node* node;
       bool expanded;
     };
+
     std::vector<Frame> stack{{root, false}};
     while (!stack.empty()) {
       auto frame = stack.back();
@@ -4006,6 +4528,7 @@ class TreeBuilder {
         });
         continue;
       }
+
       frame.node->ForEachChild([&](const Node* child) {
         frame.node->span = frame.node->span.Join(child->span);
       });
@@ -4032,15 +4555,16 @@ class TreeBuilder {
         const auto line = tree->GetSource().GetPosition(d.span.begin).line;
         return suppressions.IsSuppressed(line, d.code);
       });
+
       suppressions.ReportUnused(tree->GetSource(), tree->diagnostics_);
     }
 
     for (auto& d : tree->diagnostics_.mutable_data()) {
       if (d.severity == Severity::kError)
         continue;
-      if (d.code == DiagnosticCodes::kUnclosedIgnoreBlock || d.code == DiagnosticCodes::kUnusedIgnoreComment) {
+
+      if (d.code == DiagnosticCodes::kUnclosedIgnoreBlock || d.code == DiagnosticCodes::kUnusedIgnoreComment)
         continue;
-      }
 
       d.WithSuggestion(MakeAddIgnoreEdit(tree->GetSource(), d));
     }

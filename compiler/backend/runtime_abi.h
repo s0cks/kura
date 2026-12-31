@@ -267,6 +267,7 @@ void DestroyChannelObj(void* chan_ptr);
   V(kura_rt_bench_suite_end)      \
   V(kura_rt_init)                 \
   V(kura_rt_chan_new)             \
+  V(kura_rt_chan_is_closed)       \
   V(kura_rt_chan_try_send)        \
   V(kura_rt_chan_try_recv)        \
   V(kura_rt_chan_close)           \
@@ -651,6 +652,7 @@ typedef struct KuraSelectCase {
   KuraValue value;
 } KuraSelectCase;
 
+bool kura_rt_chan_is_closed(void* chan);
 void* kura_rt_chan_new(int64_t capacity);
 int64_t kura_rt_chan_try_send(void* chan, uint64_t tag, uint64_t bits);
 int64_t kura_rt_chan_try_recv(void* chan, KuraValue* out_val);

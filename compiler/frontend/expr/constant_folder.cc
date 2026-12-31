@@ -259,10 +259,10 @@ auto ConstantFolder::Fold(Expr* expr) const -> std::optional<Constant> {
     const auto* binary = expr->AsBinary();
     const auto lhs = Fold(binary->GetLeft());
     if (lhs && lhs->kind == Constant::kBool) {
-      if (binary->IsBinaryOr() && lhs->boolean)
+      if (binary->IsOr() && lhs->boolean)
         return Constant{.kind = Constant::kBool, .boolean = true};
 
-      if (binary->IsBinaryAnd() && !lhs->boolean)
+      if (binary->IsAnd() && !lhs->boolean)
         return Constant{.kind = Constant::kBool, .boolean = false};
     }
 
@@ -272,9 +272,9 @@ auto ConstantFolder::Fold(Expr* expr) const -> std::optional<Constant> {
 
     if (lhs->kind == Constant::kBool && rhs->kind == Constant::kBool) {
       result.kind = Constant::kBool;
-      if (binary->IsBinaryAnd())
+      if (binary->IsAnd())
         result.boolean = lhs->boolean && rhs->boolean;
-      else if (binary->IsBinaryOr())
+      else if (binary->IsOr())
         result.boolean = lhs->boolean || rhs->boolean;
       else if (binary->IsImplies())
         result.boolean = !lhs->boolean || rhs->boolean;
@@ -332,29 +332,29 @@ auto ConstantFolder::Fold(Expr* expr) const -> std::optional<Constant> {
     if (binary->IsNeq())
       return compare(both_int ? lhs->integer != rhs->integer : l != r);
 
-    if (binary->IsLessThan())
+    if (binary->IsLt())
       return compare(both_int ? lhs->integer < rhs->integer : l < r);
 
-    if (binary->IsLessThanEqual())
+    if (binary->IsLe())
       return compare(both_int ? lhs->integer <= rhs->integer : l <= r);
 
-    if (binary->IsGreaterThan())
+    if (binary->IsGt())
       return compare(both_int ? lhs->integer > rhs->integer : l > r);
 
-    if (binary->IsGreaterThanEqual())
+    if (binary->IsGe())
       return compare(both_int ? lhs->integer >= rhs->integer : l >= r);
 
     if (both_int) {
       result.kind = Constant::kInt;
       if (binary->IsAdd())
         result.integer = lhs->integer + rhs->integer;
-      else if (binary->IsSubtract())
+      else if (binary->IsSub())
         result.integer = lhs->integer - rhs->integer;
-      else if (binary->IsMultiply())
+      else if (binary->IsMul())
         result.integer = lhs->integer * rhs->integer;
-      else if (binary->IsDivide() && rhs->integer != 0)
+      else if (binary->IsDiv() && rhs->integer != 0)
         result.integer = lhs->integer / rhs->integer;
-      else if (binary->IsModulus() && rhs->integer != 0)
+      else if (binary->IsMod() && rhs->integer != 0)
         result.integer = lhs->integer % rhs->integer;
       else
         return std::nullopt;
@@ -365,11 +365,11 @@ auto ConstantFolder::Fold(Expr* expr) const -> std::optional<Constant> {
     result.kind = Constant::kFloat;
     if (binary->IsAdd())
       result.real = l + r;
-    else if (binary->IsSubtract())
+    else if (binary->IsSub())
       result.real = l - r;
-    else if (binary->IsMultiply())
+    else if (binary->IsMul())
       result.real = l * r;
-    else if (binary->IsDivide() && r != 0.0)
+    else if (binary->IsDiv() && r != 0.0)
       result.real = l / r;
     else
       return std::nullopt;

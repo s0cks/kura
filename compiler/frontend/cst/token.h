@@ -69,6 +69,26 @@ namespace kura::cst {
   V(Slash,    "/")                    \
   V(Percent,  "%")                    \
   V(Pipe,     "|>")                   \
+  V(PipeBack, "<|")                   \
+  V(PipeOk,   "|?>")                  \
+  V(PipeOkBack, "<?|")                \
+  V(PipeErr,  "|!>")                  \
+  V(PipeErrBack, "<!|")               \
+  V(PipeFork, "|:>")                  \
+  V(ComposeOk, "?>")                  \
+  V(ComposeOkBack, "<?")              \
+  V(ComposeErr, "!>")                 \
+  V(ComposeErrBack, "<!")             \
+  V(ComposeFork, ":>")                \
+  V(Stream, "~>")                     \
+  V(StreamBack, "<~")                 \
+  V(StreamOk, "~?>")                  \
+  V(StreamOkBack, "<?~")              \
+  V(StreamErr, "~!>")                 \
+  V(StreamErrBack, "<!~")             \
+  V(StreamFork, "~:>")                \
+  V(StreamSpill, "~=>")               \
+  V(StreamSpillBack, "<=~")           \
   V(Or,       "||")                   \
   V(And,      "&&")                   \
   V(Eq,       "==")                   \
@@ -79,7 +99,10 @@ namespace kura::cst {
   V(Gt,       ">")                    \
   V(Bang,     "!")                    \
   V(BangBang, "!!")                   \
+  V(Arrow,    "->")                   \
   V(FatArrow, "=>")                   \
+  V(ArrayLeft, "<-")                  \
+  V(TryArrayLeft, "<?-")              \
   V(Assign,   "=")                    \
   V(Spread,   "...")                  \
   V(DotDotEq, "..=")                  \
@@ -87,7 +110,6 @@ namespace kura::cst {
   V(Dot,      ".")                    \
   V(QQ,       "??")                   \
   V(QDot,     "?.")                   \
-  V(PipeBack, "<|")                   \
   V(PlusEq,   "+=")                   \
   V(MinusEq,  "-=")                   \
   V(StarEq,   "*=")                   \
@@ -106,9 +128,7 @@ namespace kura::cst {
   V(RBrack,   "]")                    \
   V(TODO,     "???")                  \
   V(Amp,      "&")                    \
-  V(Tilde,    "~")                    \
-  V(ArrayLeft, "<-")                  \
-  V(TryArrayLeft, "<?-")
+  V(Tilde,    "~")                    
 
 #define FOR_EACH_VALUE_TOKEN(V)     \
   V(PxLit,      "<px>")             \

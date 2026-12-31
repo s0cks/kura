@@ -1,2 +1,2 @@
-fn view(): Node =>
+fn view(): Node ->
   #image(width: 100%, height: 100%, fit: "fill", "assets/mascot.png")

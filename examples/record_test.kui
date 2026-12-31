@@ -9,7 +9,7 @@ test "default value" {
   assert(r.message == "")
 }
 
-fn ident({ count, message }: State): State =>
+fn ident({ count, message }: State): State ->
   {
     count: count,
     message: message,
@@ -31,21 +31,21 @@ test "test destructuring let" {
 test "test destructuring match" {
   let r: State = { count: 10, message: "Hello World" }
   let new_message: String = match r {
-    { count, message } if count == 10 =>
+    { count, message } if count == 10 ->
       "This is a test"
-    { count, message } if count == 11 =>
+    { count, message } if count == 11 ->
       "This is another test"
-    _ => "failed"
+    _ -> "failed"
   }
 
   assert(new_message == "This is a test")
 
   let new_message2: String = match { count: 11, message: "Hello World" } {
-    { count, message } if count == 10 =>
+    { count, message } if count == 10 ->
       "This is a test"
-    { count, message } if count == 11 =>
+    { count, message } if count == 11 ->
       "This is another test"
-    _ => "failed"
+    _ -> "failed"
   }
 
   assert(new_message2 == "This is another test")

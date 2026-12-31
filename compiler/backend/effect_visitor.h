@@ -30,7 +30,6 @@ class EffectVisitor : public expr::ExprVisitor {
 
   auto CoerceToBool(Value* rhs) -> Value*;
   void ReturnDefinition(Definition* defn);
-  auto Eval(expr::Expr* expr) -> Value*;
   auto EvalForEffect(expr::Expr* expr) -> bool;
   virtual auto EvalArm(expr::Expr* expr, Value** value) -> bool;
 
@@ -73,6 +72,10 @@ class EffectVisitor : public expr::ExprVisitor {
     expr::ExprVisitor(),
     owner_(owner) {}
   ~EffectVisitor() override = default;
+
+  auto Eval(expr::Expr* expr) -> Value*;
+  auto SpawnStreamWorker(const std::string& prefix, const std::vector<Definition*>& captures,
+                         const std::function<bool(FlowGraphBuilder&)>& build_body) -> Value*;
 
   auto GetOwner() const -> FlowGraphBuilder* {
     return owner_;

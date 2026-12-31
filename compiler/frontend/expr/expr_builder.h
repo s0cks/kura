@@ -197,6 +197,21 @@ class ExprBuilder {
   const Witness* active_refined_witness_ = nullptr;
   const WithExpr::CommandHandler* active_refined_handler_ = nullptr;
 
+  struct StreamEndpoint {
+    enum Kind {
+      kChannel,
+      kBlackhole,
+      kJoin,
+      kMerge,
+      kCallable,
+    };
+
+    Kind kind;
+    Expr* expr = nullptr;
+    const cst::Node* node = nullptr;
+    std::vector<StreamEndpoint> children{};
+  };
+
   inline auto PushEffectScope(EffectScope rhs) {
     effect_scopes_.push_back(std::move(rhs));
   }
@@ -304,6 +319,15 @@ class ExprBuilder {
   auto ResolveImport(const cst::Node* where, const std::string& alias, const std::string& member) -> Expr*;
   auto BuildUnit(const cst::UnitLit* unit, const bool negate) const -> Object*;
   auto BuildCall(Expr* target, ExprList args, const cst::Node* call_site = nullptr) -> Expr*;
+
+  auto BuildStreamPipe(const cst::StreamPipe* pipe) -> Expr*;
+  auto BuildPipeFork(const cst::PipeFork* fork) -> Expr*;
+  auto BuildChannelJoin(const cst::ChannelJoin* join) -> Expr*;
+  auto BuildChannelMerge(const cst::ChannelMerge* merge) -> Expr*;
+  auto BuildBlackholeSink(const cst::BlackholeSink* sink) -> Expr*;
+  auto ApplyPipeMode(Expr* lhs, const PipeMode mode, const Span& where, const std::function<Expr*(Expr*)>& apply)
+      -> Expr*;
+  auto BuildStreamTarget(const cst::Node* target_node, const Span& where, bool& is_auto_lifted) -> Expr*;
   auto BuildPipe(const cst::Pipe* pipe) -> Expr*;
   auto BuildStagedPipe(const cst::Pipe* pipe) -> Expr*;
   // `value |> callee(args)`: the call with the value in front of the arguments

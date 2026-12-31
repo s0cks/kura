@@ -218,11 +218,11 @@ auto FoldBinary(const BinaryOp op, Object* lhs, Object* rhs) -> Object* {
   // a unit scaled by a number: `2 * 8px`, `8px * 2`, `8px / 2`
   if (lhs->GetType() != rhs->GetType()) {
     double n = 0;
-    if (IsUnitObject(lhs) && NumberValue(rhs, &n) && op == BinaryOp::kMultiply)
+    if (IsUnitObject(lhs) && NumberValue(rhs, &n) && op == BinaryOp::kMul)
       return MakeUnit(lhs, UnitValue(lhs) * n);
-    if (IsUnitObject(lhs) && NumberValue(rhs, &n) && op == BinaryOp::kDivide && n != 0)
+    if (IsUnitObject(lhs) && NumberValue(rhs, &n) && op == BinaryOp::kDiv && n != 0)
       return MakeUnit(lhs, UnitValue(lhs) / n);
-    if (NumberValue(lhs, &n) && IsUnitObject(rhs) && op == BinaryOp::kMultiply)
+    if (NumberValue(lhs, &n) && IsUnitObject(rhs) && op == BinaryOp::kMul)
       return MakeUnit(rhs, n * UnitValue(rhs));
     return nullptr;
   }
@@ -235,9 +235,9 @@ auto FoldBinary(const BinaryOp op, Object* lhs, Object* rhs) -> Object* {
       switch (op) {
         case BinaryOp::kAdd:
           return __builtin_add_overflow(x, y, &result) ? nullptr : Int::New(result);
-        case BinaryOp::kSubtract:
+        case BinaryOp::kSub:
           return __builtin_sub_overflow(x, y, &result) ? nullptr : Int::New(result);
-        case BinaryOp::kMultiply:
+        case BinaryOp::kMul:
           return __builtin_mul_overflow(x, y, &result) ? nullptr : Int::New(result);
         default:
           return nullptr;
@@ -252,13 +252,13 @@ auto FoldBinary(const BinaryOp op, Object* lhs, Object* rhs) -> Object* {
         case BinaryOp::kAdd:
           result = x + y;
           break;
-        case BinaryOp::kSubtract:
+        case BinaryOp::kSub:
           result = x - y;
           break;
-        case BinaryOp::kMultiply:
+        case BinaryOp::kMul:
           result = x * y;
           break;
-        case BinaryOp::kDivide:
+        case BinaryOp::kDiv:
           result = x / y;
           break;
         default:
@@ -269,7 +269,7 @@ auto FoldBinary(const BinaryOp op, Object* lhs, Object* rhs) -> Object* {
     case kPxType:
     case kPctType:
     case kFrType: {
-      if (op != BinaryOp::kAdd && op != BinaryOp::kSubtract)
+      if (op != BinaryOp::kAdd && op != BinaryOp::kSub)
         return nullptr;
       const auto sign = op == BinaryOp::kAdd ? 1.0 : -1.0;
       if (lhs->GetType() == kPxType)

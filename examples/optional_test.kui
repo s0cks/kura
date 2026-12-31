@@ -5,19 +5,19 @@ test "test chaining" {
   assert((None ?? 10) == 10)
 }
 
-fn do-nothing(): None => None
+fn do-nothing(): None -> None
 
 test "test chaining" {
   assert((do-nothing() ?? 1) == 1)
 }
 
-fn shorthand(x: Int): Optional<String> => if x > 10 {
+fn shorthand(x: Int): Optional<String> -> if x > 10 {
     "Done"
   } else {
     "Continue"
   }
 
-fn shorthand2(x: Int): Optional<String> => when x > 10 {
+fn shorthand2(x: Int): Optional<String> -> when x > 10 {
     "Done"
   }
 

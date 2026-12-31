@@ -35,7 +35,7 @@ type State = {
   log_count: Int,
 }
 
-fn init(): State =>
+fn init(): State ->
   {
     width: 0.0,
     height: 0.0,
@@ -79,31 +79,31 @@ fn init(): State =>
     log_count: 3,
   }
 
-fn clamp-int(v: Int, lo: Int, hi: Int): Int =>
+fn clamp-int(v: Int, lo: Int, hi: Int): Int ->
   if v < lo { lo } else if v > hi { hi } else { v }
 
-fn build-logs(start: Int, remaining: Int, acc: Seq<String>): Seq<String> =>
+fn build-logs(start: Int, remaining: Int, acc: Seq<String>): Seq<String> ->
   if remaining <= 0 {
     acc
   } else {
     build-logs(start + 1, remaining - 1, acc + [ "[Event #{start + 1}] Tick update synced" ])
   }
 
-fn replace-slot(items: Seq<Item>, target: Int, replacement: Item): Seq<Item> =>
+fn replace-slot(items: Seq<Item>, target: Int, replacement: Item): Seq<Item> ->
   [ if i == target { replacement } else { item } for i, item in items ]
 
-fn update(msg: Message, state: State): State =>
+fn update(msg: Message, state: State): State ->
   match msg {
-    SelectSlot(idx) =>
+    SelectSlot(idx) ->
       {
         state |
         selected_slot: idx,
         logs += [ "Selected hotbar slot {idx + 1}" ],
         log_count += 1,
       }
-    InspectItem(idx) =>
+    InspectItem(idx) ->
       { state | inspected_idx: idx }
-    EquipSelected => {
+    EquipSelected -> {
       let chosen = state.backpack[state.inspected_idx] ?? { name: "Empty", category: "None", count: 0, rarity: 0 }
       {
         state |
@@ -112,11 +112,11 @@ fn update(msg: Message, state: State): State =>
         log_count += 1,
       }
     }
-    SwitchTab(next) =>
+    SwitchTab(next) ->
       { state | tab: next }
-    SetFilter(text) =>
+    SetFilter(text) ->
       { state | filter: text }
-    TakeDamage(dmg) => {
+    TakeDamage(dmg) -> {
       let next_hp = clamp-int(state.hp - dmg, 0, state.max_hp)
       {
         state |
@@ -125,7 +125,7 @@ fn update(msg: Message, state: State): State =>
         log_count += 1,
       }
     }
-    Heal(amount) => {
+    Heal(amount) -> {
       let next_hp = clamp-int(state.hp + amount, 0, state.max_hp)
       {
         state |
@@ -134,43 +134,43 @@ fn update(msg: Message, state: State): State =>
         log_count += 1,
       }
     }
-    CraftItem(item_name) =>
+    CraftItem(item_name) ->
       {
         state |
         stamina: clamp-int(state.stamina - 10, 0, 100),
         logs += [ "Crafted 1x {item_name}" ],
         log_count += 1,
       }
-    SpawnLogs(n) =>
+    SpawnLogs(n) ->
       {
         state |
         logs: build-logs(state.log_count, n, state.logs),
         log_count: state.log_count + n,
       }
-    ClearLogs =>
+    ClearLogs ->
       { state | logs: [], log_count: 0 }
-    Resized(size) =>
+    Resized(size) ->
       { state | width: size.width, height: size.height }
-    _ => state
+    _ -> state
   }
 
-fn rarity-color(rarity: Int) =>
+fn rarity-color(rarity: Int) ->
   match rarity {
-    3 => rgb(255, 196, 61),
-    2 => rgb(92, 184, 255),
-    1 => rgb(120, 224, 143),
-    _ => rgb(210, 214, 220),
+    3 -> rgb(255, 196, 61),
+    2 -> rgb(92, 184, 255),
+    1 -> rgb(120, 224, 143),
+    _ -> rgb(210, 214, 220),
   }
 
-fn rarity-label(rarity: Int): String =>
+fn rarity-label(rarity: Int): String ->
   match rarity {
-    3 => "Legendary",
-    2 => "Rare",
-    1 => "Uncommon",
-    _ => "Common",
+    3 -> "Legendary",
+    2 -> "Rare",
+    1 -> "Uncommon",
+    _ -> "Common",
   }
 
-fn stat-pill(label: String, val: String, r: Float, g: Float, b: Float) =>
+fn stat-pill(label: String, val: String, r: Float, g: Float, b: Float) ->
   set text(size: 18px, color: rgb(236, 239, 244))
   #block(direction: "row",
          gap: 8px,
@@ -181,7 +181,7 @@ fn stat-pill(label: String, val: String, r: Float, g: Float, b: Float) =>
     #text(fill: rgb(r, g, b), val)
   }
 
-fn hotbar-slot(idx: Int, item: Item, selected: Bool) => {
+fn hotbar-slot(idx: Int, item: Item, selected: Bool) -> {
   set text(size: 16px, color: rgb(236, 239, 244), text-align: "center")
   let border = if selected { rgb(255, 214, 102) } else { rgb(68, 74, 88) }
   let bg = if selected { rgb(52, 58, 74) } else { rgb(28, 31, 38) }
@@ -204,7 +204,7 @@ fn hotbar-slot(idx: Int, item: Item, selected: Bool) => {
   }
 }
 
-fn backpack-card(idx: Int, item: Item, inspected: Bool) => {
+fn backpack-card(idx: Int, item: Item, inspected: Bool) -> {
   set text(size: 16px, color: rgb(236, 239, 244))
   let border = if inspected { rgb(92, 184, 255) } else { rgb(59, 66, 82) }
   let bg = if inspected { rgb(42, 49, 64) } else { rgb(32, 36, 44) }
@@ -228,7 +228,7 @@ fn backpack-card(idx: Int, item: Item, inspected: Bool) => {
   }
 }
 
-fn recipe-row(title: String, cost: String) =>
+fn recipe-row(title: String, cost: String) ->
   set text(size: 18px, color: rgb(236, 239, 244))
   set button(padding: 10px, radius: 8px, fill: rgb(67, 133, 190))
 
@@ -249,13 +249,13 @@ fn recipe-row(title: String, cost: String) =>
     }
   }
 
-fn log-row(entry: String) =>
+fn log-row(entry: String) ->
   set text(size: 16px, color: rgb(216, 222, 233))
   #block(width: 100%, direction: "row", padding: 6px){
     #text(fill: rgb(216, 222, 233), entry)
   }
 
-fn view(state: State): Node => {
+fn view(state: State): Node -> {
   set text(size: 18px, color: rgb(236, 239, 244))
   set button(padding: 12px, radius: 10px, fill: rgb(46, 52, 64), justify: "center")
   set line(fill: rgb(59, 66, 82))
@@ -344,13 +344,13 @@ fn view(state: State): Node => {
       radius: 12px,
       fill: rgb(26, 29, 36)){
       match state.tab {
-        Inventory =>
+        Inventory ->
           #block(direction: "row", width: 100%, grow: 1, basis: 0px, gap: 16px){
           // Left: Backpack Storage Grid
           #block(direction: "column", grow: 1, basis: 0px, gap: 12px){
           #text(size: 20px, "Backpack Storage ({state.inspected_idx + 1} / 12)")
           #block(direction: "row", width: 100%, wrap: true, gap: 10px){
-          for i, item in state.backpack =>
+          for i, item in state.backpack ->
             backpack-card(i, item, i == state.inspected_idx)
       }
     }
@@ -377,7 +377,7 @@ fn view(state: State): Node => {
     }
   }
 }
-  Crafting =>
+  Crafting ->
     #block(direction: "column", width: 100%, gap: 10px){
       #text(size: 20px, "Workbench Recipes")
       recipe-row("Torch x4", "1x Coal + 1x Stick")
@@ -385,13 +385,13 @@ fn view(state: State): Node => {
       recipe-row("Golden Apple", "8x Gold Ingot + 1x Apple")
       recipe-row("Shield", "6x Oak Planks + 1x Iron Ingot")
     }
-  Logs =>
+  Logs ->
     #block(direction: "column", width: 100%, grow: 1, basis: 0px, gap: 8px){
       #text(size: 20px, "Telemetry & Combat Log")
       #scroll(width: 100%, grow: 1, basis: 0px){
         #block(direction: "column", width: 100%){
           #list(width: 100%){
-            for _, entry in state.logs =>
+            for _, entry in state.logs ->
               log-row(entry)
           }
         }
@@ -401,7 +401,7 @@ fn view(state: State): Node => {
 }
   // 4. Bottom 9-Slot Quickbar
   #block(direction: "row", width: 100%, gap: 8px){
-    for i, item in state.hotbar =>
+    for i, item in state.hotbar ->
       hotbar-slot(i, item, i == state.selected_slot)
     }
   }

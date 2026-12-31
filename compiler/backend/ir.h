@@ -1333,12 +1333,12 @@ class GotoInstr : public Instruction {
 
 class BranchInstr : public TemplateInstruction<1> {
  private:
-  TargetEntryInstr* then_;
-  TargetEntryInstr* else_;
+  EntryInstr* then_;
+  EntryInstr* else_;
   JoinEntryInstr* join_;
 
  public:
-  BranchInstr(Value* condition, TargetEntryInstr* then_target, TargetEntryInstr* else_target, JoinEntryInstr* join) :
+  BranchInstr(Value* condition, EntryInstr* then_target, EntryInstr* else_target, JoinEntryInstr* join) :
     then_(then_target),
     else_(else_target),
     join_(join) {
@@ -1346,15 +1346,15 @@ class BranchInstr : public TemplateInstruction<1> {
   }
   ~BranchInstr() override = default;
 
-  auto GetThen() const -> TargetEntryInstr* {
+  auto GetThen() const -> EntryInstr* {
     return then_;
   }
 
-  void SetThen(TargetEntryInstr* rhs) {
+  void SetThen(EntryInstr* rhs) {
     then_ = rhs;
   }
 
-  auto GetElse() const -> TargetEntryInstr* {
+  auto GetElse() const -> EntryInstr* {
     return else_;
   }
 
@@ -1362,7 +1362,7 @@ class BranchInstr : public TemplateInstruction<1> {
     return GetElse() != nullptr;
   }
 
-  void SetElse(TargetEntryInstr* rhs) {
+  void SetElse(EntryInstr* rhs) {
     else_ = rhs;
   }
 
@@ -1378,8 +1378,8 @@ class BranchInstr : public TemplateInstruction<1> {
   DECLARE_INSTRUCTION_TYPE(Branch);
 
  public:
-  static inline auto New(Value* condition, TargetEntryInstr* then_target, TargetEntryInstr* else_target,
-                         JoinEntryInstr* join) -> BranchInstr* {
+  static inline auto New(Value* condition, EntryInstr* then_target, EntryInstr* else_target, JoinEntryInstr* join)
+      -> BranchInstr* {
     return new BranchInstr(condition, then_target, else_target, join);
   }
 };
@@ -2098,6 +2098,7 @@ class CastInstr : public TemplateDefinition<1> {
     return new CastInstr(from, to, rhs);
   }
 };
+
 class NewTupleInstr : public New {
  private:
   std::vector<bool> spreads_{};

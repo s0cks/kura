@@ -6,12 +6,12 @@ type State = {
   count: Int,
 }
 
-fn init(): State => { count: 0 }
+fn init(): State -> { count: 0 }
 
-fn update(msg: Message, state: State): State =>
+fn update(msg: Message, state: State): State ->
   match msg {
-    Add => { state | count += 1 }
-    Remove => { state | count -= 1 }
+    Add -> { state | count += 1 }
+    Remove -> { state | count -= 1 }
   }
 
-fn view(state: State): Node => #text("{state.count} items")
+fn view(state: State): Node -> #text("{state.count} items")

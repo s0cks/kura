@@ -116,6 +116,10 @@ class FlowGraph {
     return GetEntry() != nullptr;
   }
 
+  void MarkLambda(const bool rhs) {
+    is_lambda_ = rhs;
+  }
+
   // The stand-in for an `extern fn` with no body: it has a signature but no
   // blocks, and code generation fills in a call to the C function.
   auto IsExtern() const -> bool;

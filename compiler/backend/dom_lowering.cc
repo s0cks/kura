@@ -345,7 +345,7 @@ auto DomLowering::VisitProgress(dom::Node* node) -> bool {
     if (!done)
       done = host_->Bind(ConstantInstr::New(Float::New(0.0)));
     Value* one = host_->Bind(ConstantInstr::New(Float::New(1.0)));
-    Value* left = host_->Bind(BinaryOpInstr::NewSubtract(one, done));
+    Value* left = host_->Bind(BinaryOpInstr::NewSub(one, done));
     host_->Emit(LayoutSetPropertyInstr::New(plan_, *id + 1, *grow, done));
     host_->Emit(LayoutSetPropertyInstr::New(plan_, *id + 2, *grow, left));
   }
@@ -382,7 +382,7 @@ auto DomLowering::VisitSlider(dom::Node* node) -> bool {
     if (!done)
       done = host_->Bind(ConstantInstr::New(Float::New(0.0)));
     Value* one = host_->Bind(ConstantInstr::New(Float::New(1.0)));
-    Value* left = host_->Bind(BinaryOpInstr::NewSubtract(one, done));
+    Value* left = host_->Bind(BinaryOpInstr::NewSub(one, done));
     host_->Emit(LayoutSetPropertyInstr::New(plan_, *id + 1, *grow, done));
     host_->Emit(LayoutSetPropertyInstr::New(plan_, *id + 3, *grow, left));
   }

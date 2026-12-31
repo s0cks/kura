@@ -527,14 +527,17 @@ class Generator {
 
   auto Val(Value* value) -> llvm::Value* {
     const auto it = fn_->values.find(value->GetDefinition());
-    if (it == fn_->values.end()) {
+    if (it == fn_->values.end() || it->second == nullptr) {
       std::string defined;
-      for (const auto& [def, _] : fn_->values)
-        defined += " %" + std::to_string(def->GetId());
+      for (const auto& [def, v] : fn_->values)
+        if (v != nullptr)
+          defined += " %" + std::to_string(def->GetId());
+
       Fail("internal error in `" + fn_->graph->GetName() + "`: %" + std::to_string(value->GetDefinition()->GetId()) +
            " (" + value->GetDefinition()->ToString() + ") is used before it is defined (defined:" + defined + ")");
-      return llvm::PoisonValue::get(i8_);
+      return llvm::PoisonValue::get(Lower(Type(value)));
     }
+
     return it->second;
   }
 
@@ -1443,9 +1446,8 @@ class Generator {
     const auto result = instr->GetCompileType();
     const auto bool_ty = CompileType::Bool();
 
-    const auto is_compare = op == BinaryOp::kEq || op == BinaryOp::kNeq || op == BinaryOp::kLessThan ||
-                            op == BinaryOp::kLessThanEqual || op == BinaryOp::kGreaterThan ||
-                            op == BinaryOp::kGreaterThanEqual;
+    const auto is_compare = op == BinaryOp::kEq || op == BinaryOp::kNeq || op == BinaryOp::kLt || op == BinaryOp::kLe ||
+                            op == BinaryOp::kGt || op == BinaryOp::kGe;
 
     // strings
     if (ta->IsString() && tb->IsString()) {
@@ -1528,13 +1530,13 @@ class Generator {
         case BinaryOp::kAdd:
           out = b_.CreateFAdd(lv, rv);
           break;
-        case BinaryOp::kSubtract:
+        case BinaryOp::kSub:
           out = b_.CreateFSub(lv, rv);
           break;
-        case BinaryOp::kMultiply:
+        case BinaryOp::kMul:
           out = b_.CreateFMul(lv, rv);
           break;
-        case BinaryOp::kDivide:
+        case BinaryOp::kDiv:
           out = b_.CreateFDiv(lv, rv);
           break;
         default:
@@ -1544,21 +1546,21 @@ class Generator {
         return Define(instr, out, result);
     }
 
-    if ((ta->IsVec2() || ta->IsVec3()) && tb->IsNumeric() && (op == BinaryOp::kMultiply || op == BinaryOp::kDivide)) {
+    if ((ta->IsVec2() || ta->IsVec3()) && tb->IsNumeric() && (op == BinaryOp::kMul || op == BinaryOp::kDiv)) {
       llvm::Value* lv = Val(left);
       auto* vec_ty = llvm::cast<llvm::FixedVectorType>(lv->getType());
       llvm::Value* vs = b_.CreateVectorSplat(vec_ty->getNumElements(), scalar_to_f32(right));
-      llvm::Value* out = op == BinaryOp::kMultiply ? b_.CreateFMul(lv, vs) : b_.CreateFDiv(lv, vs);
+      llvm::Value* out = op == BinaryOp::kMul ? b_.CreateFMul(lv, vs) : b_.CreateFDiv(lv, vs);
       return Define(instr, out, result);
     }
-    if (ta->IsNumeric() && (tb->IsVec2() || tb->IsVec3()) && op == BinaryOp::kMultiply) {
+    if (ta->IsNumeric() && (tb->IsVec2() || tb->IsVec3()) && op == BinaryOp::kMul) {
       llvm::Value* rv = Val(right);
       auto* vec_ty = llvm::cast<llvm::FixedVectorType>(rv->getType());
       llvm::Value* vs = b_.CreateVectorSplat(vec_ty->getNumElements(), scalar_to_f32(left));
       return Define(instr, b_.CreateFMul(vs, rv), result);
     }
 
-    if (ta->IsRect() && tb->IsVec2() && (op == BinaryOp::kAdd || op == BinaryOp::kSubtract)) {
+    if (ta->IsRect() && tb->IsVec2() && (op == BinaryOp::kAdd || op == BinaryOp::kSub)) {
       llvm::Value* rect_v = Val(left);
       llvm::Value* vec2_v = Val(right);
       llvm::Value* zero2 = llvm::ConstantAggregateZero::get(llvm::FixedVectorType::get(f32_, 2));
@@ -1567,8 +1569,8 @@ class Generator {
       return Define(instr, out, result);
     }
 
-    if ((ta->IsColor() && tb->IsNumeric() && op == BinaryOp::kMultiply) ||
-        (ta->IsNumeric() && tb->IsColor() && op == BinaryOp::kMultiply)) {
+    if ((ta->IsColor() && tb->IsNumeric() && op == BinaryOp::kMul) ||
+        (ta->IsNumeric() && tb->IsColor() && op == BinaryOp::kMul)) {
       llvm::Value* col_v = ta->IsColor() ? Val(left) : Val(right);
       llvm::Value* scale = ta->IsColor() ? scalar_to_f32(right) : scalar_to_f32(left);
       llvm::Value* alpha = b_.CreateExtractElement(col_v, uint64_t{3});
@@ -1583,16 +1585,16 @@ class Generator {
         case BinaryOp::kAdd:
           v = b_.CreateAdd(a, b);
           break;
-        case BinaryOp::kSubtract:
+        case BinaryOp::kSub:
           v = b_.CreateSub(a, b);
           break;
-        case BinaryOp::kMultiply:
+        case BinaryOp::kMul:
           v = b_.CreateMul(a, b);
           break;
-        case BinaryOp::kDivide:
+        case BinaryOp::kDiv:
           v = CallStub<SdivStub>({a, b});
           break;
-        case BinaryOp::kModulus:
+        case BinaryOp::kMod:
           v = CallStub<SremStub>({a, b});
           break;
         default:
@@ -1612,16 +1614,16 @@ class Generator {
         case BinaryOp::kAdd:
           v = b_.CreateFAdd(a, b);
           break;
-        case BinaryOp::kSubtract:
+        case BinaryOp::kSub:
           v = b_.CreateFSub(a, b);
           break;
-        case BinaryOp::kMultiply:
+        case BinaryOp::kMul:
           v = b_.CreateFMul(a, b);
           break;
-        case BinaryOp::kDivide:
+        case BinaryOp::kDiv:
           v = b_.CreateFDiv(a, b);
           break;
-        case BinaryOp::kModulus:
+        case BinaryOp::kMod:
           v = b_.CreateFRem(a, b);
           break;
         default:
@@ -1630,17 +1632,17 @@ class Generator {
       if (v) {
         // a unit scaled by a Float is that unit, and a ratio of two is a Float
         if (ta == tb)
-          return Define(instr, v, op == BinaryOp::kDivide && ta->IsUnit() ? CompileType::Float() : ta);
+          return Define(instr, v, op == BinaryOp::kDiv && ta->IsUnit() ? CompileType::Float() : ta);
         return Define(instr, v, ta->IsUnit() ? ta : tb);
       }
     }
 
     // a unit scaled by an Int
-    if (ta->IsUnit() && tb->IsInt() && (op == BinaryOp::kMultiply || op == BinaryOp::kDivide)) {
+    if (ta->IsUnit() && tb->IsInt() && (op == BinaryOp::kMul || op == BinaryOp::kDiv)) {
       const auto scale = b_.CreateSIToFP(b, f64_);
-      return Define(instr, op == BinaryOp::kMultiply ? b_.CreateFMul(a, scale) : b_.CreateFDiv(a, scale), ta);
+      return Define(instr, op == BinaryOp::kMul ? b_.CreateFMul(a, scale) : b_.CreateFDiv(a, scale), ta);
     }
-    if (ta->IsInt() && tb->IsUnit() && op == BinaryOp::kMultiply)
+    if (ta->IsInt() && tb->IsUnit() && op == BinaryOp::kMul)
       return Define(instr, b_.CreateFMul(b_.CreateSIToFP(a, f64_), b), tb);
 
     if (ta->IsBool() && tb->IsBool()) {
@@ -1649,9 +1651,9 @@ class Generator {
           return Define(instr, b_.CreateICmpEQ(a, b), bool_ty);
         case BinaryOp::kNeq:
           return Define(instr, b_.CreateICmpNE(a, b), bool_ty);
-        case BinaryOp::kBinaryAnd:
+        case BinaryOp::kAnd:
           return Define(instr, b_.CreateAnd(a, b), bool_ty);
-        case BinaryOp::kBinaryOr:
+        case BinaryOp::kOr:
           return Define(instr, b_.CreateOr(a, b), bool_ty);
         default:
           break;
@@ -1668,11 +1670,11 @@ class Generator {
         return llvm::CmpInst::ICMP_EQ;
       case BinaryOp::kNeq:
         return llvm::CmpInst::ICMP_NE;
-      case BinaryOp::kLessThan:
+      case BinaryOp::kLt:
         return llvm::CmpInst::ICMP_SLT;
-      case BinaryOp::kLessThanEqual:
+      case BinaryOp::kLe:
         return llvm::CmpInst::ICMP_SLE;
-      case BinaryOp::kGreaterThan:
+      case BinaryOp::kGt:
         return llvm::CmpInst::ICMP_SGT;
       default:
         return llvm::CmpInst::ICMP_SGE;
@@ -1685,11 +1687,11 @@ class Generator {
         return llvm::CmpInst::FCMP_OEQ;
       case BinaryOp::kNeq:
         return llvm::CmpInst::FCMP_UNE;
-      case BinaryOp::kLessThan:
+      case BinaryOp::kLt:
         return llvm::CmpInst::FCMP_OLT;
-      case BinaryOp::kLessThanEqual:
+      case BinaryOp::kLe:
         return llvm::CmpInst::FCMP_OLE;
-      case BinaryOp::kGreaterThan:
+      case BinaryOp::kGt:
         return llvm::CmpInst::FCMP_OGT;
       default:
         return llvm::CmpInst::FCMP_OGE;
@@ -1914,6 +1916,14 @@ class Generator {
     const auto type = Type(instr->GetValue());
     llvm::Value* val = Val(instr->GetValue());
 
+    if (!val || !val->getType()->isStructTy() && RepOf(type) == Rep::kTagged) {
+      Fail("internal error in `" + fn_->graph->GetName() + "`: EmitRetain on %" +
+           std::to_string(instr->GetValue()->GetDefinition()->GetId()) + " (" +
+           instr->GetValue()->GetDefinition()->ToString() + ") with type " + type->ToString() +
+           " has mismatched LLVM value");
+      return;
+    }
+
     if (RepOf(type) == Rep::kTagged) {
       WithTaggedHeapPtr(val, [&](llvm::Value* ptr) {
         EmitRetainPtr(ptr);
@@ -1926,6 +1936,14 @@ class Generator {
   LOWER_FN(Release) {
     const auto type = Type(instr->GetValue());
     llvm::Value* val = Val(instr->GetValue());
+
+    if (!val || !val->getType()->isStructTy() && RepOf(type) == Rep::kTagged) {
+      Fail("internal error in `" + fn_->graph->GetName() + "`: EmitRetain on %" +
+           std::to_string(instr->GetValue()->GetDefinition()->GetId()) + " (" +
+           instr->GetValue()->GetDefinition()->ToString() + ") with type " + type->ToString() +
+           " has mismatched LLVM value");
+      return;
+    }
 
     if (RepOf(type) == Rep::kTagged) {
       WithTaggedHeapPtr(val, [&](llvm::Value* ptr) {
@@ -2381,7 +2399,16 @@ class Generator {
   }
 
   LOWER_FN(NewTuple) {
-    const uint64_t total_count = instr->GetCompileType()->GetMembers().size();
+    uint64_t total_count = instr->GetCompileType()->GetMembers().size();
+    if (total_count == 0 && instr->GetNumberOfInputs() > 0) {
+      for (uint64_t i = 0; i < instr->GetNumberOfInputs(); i++) {
+        if (instr->IsSpreadAt(i))
+          total_count += Type(instr->GetInputAt(i))->GetMembers().size();
+        else
+          total_count += 1;
+      }
+    }
+
     llvm::Value* tuple = nullptr;
     if (instr->IsStackAllocated()) {
       tuple = StackBlock(heap::TupleObj::PayloadSize(total_count));
@@ -2407,7 +2434,10 @@ class Generator {
       }
     }
 
-    return Define(instr, tuple, instr->GetCompileType());
+    CompileType* natural_ty = instr->GetCompileType()->IsTuple()
+                                ? instr->GetCompileType()
+                                : CompileType::Tuple(std::vector<CompileType*>(total_count, CompileType::Any()));
+    return Define(instr, tuple, natural_ty);
   }
 
   LOWER_FN(Phi) {
@@ -2489,7 +2519,7 @@ class Generator {
     const auto index = As(instr->GetIndex(), CompileType::Int());
     CompileType* elem_ty = instr->GetCompileType();
 
-    if (inst_ty->IsTuple() && elem_ty) {
+    if (inst_ty->IsTuple()) {
       llvm::Value* tuple_idx = index;
       if (const auto c_instr =
               instr->GetIndex()->GetDefinition() ? instr->GetIndex()->GetDefinition()->AsConstant() : nullptr) {
@@ -2499,15 +2529,16 @@ class Generator {
         }
       }
 
-      const Rep elem_rep = RepOf(elem_ty);
+      CompileType* target_elem = elem_ty ? elem_ty : CompileType::Any();
+      const Rep elem_rep = RepOf(target_elem);
       llvm::Value* item = CallStub<TupleGetStub>({object, tuple_idx});
       if (elem_rep == Rep::kPtr)
-        return Define(instr, b_.CreateIntToPtr(BitsOfValue(item), ptr_ty_), elem_ty);
+        return Define(instr, b_.CreateIntToPtr(BitsOfValue(item), ptr_ty_), target_elem);
       if (elem_rep == Rep::kInt || elem_rep == Rep::kFloat || elem_rep == Rep::kBool)
-        return Define(instr, FromBits(BitsOfValue(item), elem_ty), elem_ty);
+        return Define(instr, FromBits(BitsOfValue(item), target_elem), target_elem);
       if (elem_rep == Rep::kNone)
-        return Define(instr, b_.getInt8(0), elem_ty);
-      return Define(instr, item, elem_ty);
+        return Define(instr, b_.getInt8(0), target_elem);
+      return Define(instr, item, target_elem);
     }
 
     llvm::Value* item = CallStub<SeqGetStub>({object, index});
@@ -2524,7 +2555,10 @@ class Generator {
 
   LOWER_FN(Parameter) {
     if (fn_->is_coro) {
-      auto& entry = fn_->native->getEntryBlock();  // `coro.dispatch`
+      if (const auto it = fn_->values.find(instr); it != fn_->values.end() && it->second != nullptr)
+        return;
+
+      auto& entry = fn_->native->getEntryBlock();
       llvm::IRBuilder<> at_entry(&entry, entry.getFirstInsertionPt());
       llvm::Value* arg_ptr =
           at_entry.CreateStructGEP(fn_->frame_ty, fn_->frame_ptr, 2 + static_cast<uint32_t>(instr->GetIndex()));
@@ -2675,9 +2709,9 @@ class Generator {
     if (instr->GetVariantName() == "Error") {
       CompileType* err_ty = instr->GetCompileType();
       if (RepOf(type) != Rep::kTagged)
-        return Define(instr, value, err_ty);
+        return Define(instr, value, CompileType::String());
 
-      return Define(instr, b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_), err_ty);
+      return Define(instr, b_.CreateIntToPtr(BitsOfValue(value), ptr_ty_), CompileType::String());
     }
 
     if (RepOf(type) != Rep::kTagged)
@@ -3579,6 +3613,16 @@ class Generator {
 
       auto* dispatch_bb = llvm::BasicBlock::Create(ctx_, "coro.dispatch", resume_fn);
       auto* unreach_bb = llvm::BasicBlock::Create(ctx_, "coro.bad_step", resume_fn);
+
+      {
+        b_.SetInsertPoint(dispatch_bb);
+        for (ParameterInstr* param : graph->GetParameters()) {
+          llvm::Value* arg_ptr =
+              b_.CreateStructGEP(frame_ty, state.frame_ptr, 2 + static_cast<uint32_t>(param->GetIndex()));
+          llvm::Value* loaded = b_.CreateLoad(Lower(param->GetCompileType()), arg_ptr);
+          state.values[param] = loaded;
+        }
+      }
 
       for (const auto block : graph->GetReversePostorder()) {
         if (block->IsGraphEntry())

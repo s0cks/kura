@@ -1,7 +1,7 @@
 use "lib.kui"
 
 // the same name as the library's own helper: neither sees the other's
-fn twice(n: Int): Int => n + n + 1
+fn twice(n: Int): Int -> n + n + 1
 
 test "functions of a module" {
   assert(lib.double(4) == 8)

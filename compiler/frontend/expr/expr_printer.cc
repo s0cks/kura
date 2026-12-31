@@ -101,6 +101,26 @@ auto ExprPrinter::VisitCase(CaseExpr* expr) -> VisitResult {
   return true;
 }
 
+auto ExprPrinter::VisitStreamPipe(StreamPipeExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitStreamFork(StreamForkExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitChannelMerge(ChannelMergeExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
+auto ExprPrinter::VisitChannelJoin(ChannelJoinExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
 auto ExprPrinter::VisitTuple(TupleExpr* expr) -> VisitResult {
   NOT_IMPLEMENTED;
   return true;

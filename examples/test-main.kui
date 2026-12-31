@@ -1,6 +1,6 @@
 use "std/io.kui"
 
-fn main(): Int => {
+fn main(): Int -> {
   given io.console 
   print("Hello World")
   0

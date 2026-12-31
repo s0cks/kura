@@ -1,0 +1,33 @@
+---
+
+const lastUpdated = "000000";
+---
+
+<footer class="full-width-footer">
+  <span class="copyright">© {new Date().getFullYear()} @s0cks.</span>
+  <span class="last-updated">Last Updated: {lastUpdated}</span>
+</footer>
+
+<style>
+  .full-width-footer {
+    display: block;
+    justify-content: space-between;
+
+    position: relative;
+    z-index: var(--sl-z-index-navbar);
+    background: var(--sl-color-bg-nav);
+    border-top: 1px solid var(--sl-color-hairline);
+
+    line-height: 1rem;
+
+    padding: 1.5rem;
+  }
+
+  span.copyright {
+    float: left;
+  }
+
+  span.last-updated {
+    float: right;
+  }
+</style>

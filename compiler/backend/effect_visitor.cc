@@ -23,9 +23,508 @@ static inline auto LookupBuiltinCastTarget(std::string_view name, kura::TypeId* 
 
   return false;
 }
+
 }  // namespace
 
 namespace kura {
+// Evaluates a stream source expression into a readable channel Value* in the current FlowGraphBuilder.
+auto LowerStreamSource(EffectVisitor* vis, FlowGraphBuilder* owner, expr::Expr* src_expr, Value** out_rx) -> bool {
+  if (auto* merge = src_expr->AsChannelMerge()) {
+    std::vector<Definition*> ch_defs{};
+    for (auto* ch_expr : merge->GetChildren()) {
+      if (!ch_expr)
+        return owner->Fail("`_` blackhole cannot be used as a stream source");
+      Value* ch = vis->Eval(ch_expr);
+      if (!ch)
+        return false;
+      ch_defs.push_back(ch->GetDefinition());
+    }
+
+    Value* out_ch =
+        owner->Bind(NewChanInstr::New(new expr::NamedTypeExpr("Any"), owner->Bind(ConstantInstr::New(Int::New(0)))));
+    std::vector<Definition*> captures = ch_defs;
+    captures.push_back(out_ch->GetDefinition());
+
+    Value* spawned = vis->SpawnStreamWorker("stream.merge", captures, [&](FlowGraphBuilder& w) -> bool {
+      const size_t n = ch_defs.size();
+      Value* out = Value::New(w.GetGraph()->GetParameters()[n]);
+
+      const auto preheader = w.GetBlock();
+      const auto loop_hdr = w.NewJoin("merge.loop");
+      const auto send_blk = w.NewTarget("merge.send");
+      const auto exit_blk = w.NewTarget("merge.exit");
+      w.Terminate(GotoInstr::New(loop_hdr));
+
+      w.Enter(loop_hdr);
+      ValueList sel_inputs{};
+      std::vector<SelectInstr::CaseMeta> cases{};
+      for (size_t i = 0; i < n; ++i) {
+        sel_inputs.push_back(Value::New(w.GetGraph()->GetParameters()[i]));
+        cases.push_back(SelectInstr::CaseMeta{
+            .is_send = false,
+            .chan_input_idx = static_cast<uint32_t>(i),
+            .val_input_idx = UINT32_MAX,
+        });
+      }
+
+      const uint32_t sel_step = w.NextSuspendStep();
+      const auto sel_resume = w.NewTarget("merge.sel.resume." + std::to_string(sel_step));
+      w.Terminate(
+          SelectInstr::New(std::move(sel_inputs), std::move(cases), /*has_default=*/false, sel_resume, sel_step));
+      w.Enter(sel_resume);
+      Value* sel_res = w.Bind(ResumeValueInstr::New(sel_step));
+
+      Value* zero = w.Bind(ConstantInstr::New(Int::New(0)));
+      Value* one = w.Bind(ConstantInstr::New(Int::New(1)));
+      Value* win_idx = w.Bind(LoadIndexInstr::New(sel_res, zero));
+      Value* payload = w.Bind(LoadIndexInstr::New(sel_res, one));
+
+      // `win_idx < 0` means all input channels are closed (`-2`)
+      Value* all_closed = w.Bind(BinaryOpInstr::New(BinaryOp::kLt, win_idx, zero));
+      w.Terminate(BranchInstr::New(all_closed, exit_blk, send_blk, nullptr));
+
+      w.Enter(send_blk);
+      const uint32_t send_step = w.NextSuspendStep();
+      const auto send_resume = w.NewTarget("merge.send.resume." + std::to_string(send_step));
+      w.Terminate(SuspendChanInstr::New(/*is_send=*/true, out, payload, send_resume, send_step));
+      w.Enter(send_resume);
+      w.Bind(ResumeValueInstr::New(send_step));
+      w.Terminate(GotoInstr::New(loop_hdr));
+
+      w.Enter(exit_blk);
+      w.Bind(CloseInstr::New(out));
+      w.Terminate(ReturnInstr::New(w.Bind(ConstantInstr::New(None::Get()))));
+      return true;
+    });
+
+    if (!spawned)
+      return false;
+    *out_rx = out_ch;
+    return true;
+  }
+
+  if (auto* join = src_expr->AsChannelJoin()) {
+    std::vector<Definition*> ch_defs{};
+    for (auto* ch_expr : join->GetChildren()) {
+      if (!ch_expr)
+        return owner->Fail("`_` blackhole cannot be used as a stream source");
+      Value* ch = vis->Eval(ch_expr);
+      if (!ch)
+        return false;
+      ch_defs.push_back(ch->GetDefinition());
+    }
+
+    Value* out_ch =
+        owner->Bind(NewChanInstr::New(new expr::NamedTypeExpr("Any"), owner->Bind(ConstantInstr::New(Int::New(0)))));
+    std::vector<Definition*> captures = ch_defs;
+    captures.push_back(out_ch->GetDefinition());
+
+    Value* spawned = vis->SpawnStreamWorker("stream.zip", captures, [&](FlowGraphBuilder& w) -> bool {
+      const size_t n = ch_defs.size();
+      Value* out = Value::New(w.GetGraph()->GetParameters()[n]);
+
+      const auto loop_hdr = w.NewJoin("zip.loop");
+      const auto exit_blk = w.NewJoin("zip.exit");
+      w.Terminate(GotoInstr::New(loop_hdr));
+      w.Enter(loop_hdr);
+
+      ValueList items{};
+      items.reserve(n);
+      for (size_t i = 0; i < n; ++i) {
+        Value* ch = Value::New(w.GetGraph()->GetParameters()[i]);
+        const uint32_t step = w.NextSuspendStep();
+        const auto resume_bb = w.NewTarget("zip.recv.resume." + std::to_string(step));
+        w.Terminate(SuspendChanInstr::New(/*is_send=*/false, ch, nullptr, resume_bb, step));
+        w.Enter(resume_bb);
+        Value* raw = w.Bind(ResumeValueInstr::New(step));
+
+        Value* is_err = w.Bind(TestVariantInstr::New(raw, "Error"));
+        const auto check_closed_bb = w.NewTarget("zip.check_closed." + std::to_string(i));
+        const auto ok_bb = w.NewJoin("zip.ok." + std::to_string(i));
+        w.Terminate(BranchInstr::New(is_err, check_closed_bb, ok_bb, nullptr));
+
+        w.Enter(check_closed_bb);
+        Value* closed = w.Bind(CallNativeInstr::New("kura_rt_chan_is_closed", ValueList{ch}, CompileType::Bool()));
+        w.Terminate(BranchInstr::New(closed, exit_blk, ok_bb, nullptr));
+
+        w.Enter(ok_bb);
+        items.push_back(raw);
+      }
+
+      Value* tuple = w.Bind(NewTupleInstr::New(std::move(items)));
+      const uint32_t send_step = w.NextSuspendStep();
+      const auto send_resume = w.NewTarget("zip.send.resume." + std::to_string(send_step));
+      w.Terminate(SuspendChanInstr::New(/*is_send=*/true, out, tuple, send_resume, send_step));
+      w.Enter(send_resume);
+      w.Bind(ResumeValueInstr::New(send_step));
+      w.Terminate(GotoInstr::New(loop_hdr));
+
+      w.Enter(exit_blk);
+      w.Bind(CloseInstr::New(out));
+      w.Terminate(ReturnInstr::New(w.Bind(ConstantInstr::New(None::Get()))));
+      return true;
+    });
+
+    if (!spawned)
+      return false;
+    *out_rx = out_ch;
+    return true;
+  }
+
+  *out_rx = vis->Eval(src_expr);
+  return *out_rx != nullptr;
+}
+
+// Describes how a stream sink was evaluated in the outer scope
+struct EvaluatedSink {
+  enum Kind { kBlackhole, kSingle, kBroadcast, kRoute };
+  Kind kind = kBlackhole;
+  std::vector<Definition*> channels{};
+};
+
+auto EvalSink(EffectVisitor* vis, expr::Expr* dst_expr, EvaluatedSink* out) -> bool {
+  if (!dst_expr) {
+    out->kind = EvaluatedSink::kBlackhole;
+    return true;
+  }
+  if (auto* join = dst_expr->AsChannelJoin()) {
+    out->kind = EvaluatedSink::kBroadcast;
+    for (auto* ch_expr : join->GetChildren()) {
+      if (!ch_expr)
+        continue;  // `_` inside `tx1 & _` simply omits that branch
+      Value* ch = vis->Eval(ch_expr);
+      if (!ch)
+        return false;
+      out->channels.push_back(ch->GetDefinition());
+    }
+    return true;
+  }
+  if (auto* merge = dst_expr->AsChannelMerge()) {
+    out->kind = EvaluatedSink::kRoute;
+    for (auto* ch_expr : merge->GetChildren()) {
+      if (!ch_expr)
+        continue;
+      Value* ch = vis->Eval(ch_expr);
+      if (!ch)
+        return false;
+      out->channels.push_back(ch->GetDefinition());
+    }
+    return true;
+  }
+  Value* ch = vis->Eval(dst_expr);
+  if (!ch)
+    return false;
+  out->kind = EvaluatedSink::kSingle;
+  out->channels.push_back(ch->GetDefinition());
+  return true;
+}
+
+// Emits instructions inside `w` to deliver `val` to `sink`
+void EmitSendToSink(FlowGraphBuilder& w, const EvaluatedSink& sink, size_t cap_offset, Value* val, bool is_spill) {
+  if (sink.kind == EvaluatedSink::kBlackhole || sink.channels.empty())
+    return;
+
+  if (sink.kind == EvaluatedSink::kSingle || sink.kind == EvaluatedSink::kBroadcast) {
+    for (size_t i = 0; i < sink.channels.size(); ++i) {
+      Value* tx = Value::New(w.GetGraph()->GetParameters()[cap_offset + i]);
+      if (is_spill) {
+        w.Bind(TrySendInstr::New(tx, val));
+      } else {
+        const uint32_t step = w.NextSuspendStep();
+        const auto resume_bb = w.NewTarget("sink.send.resume." + std::to_string(step));
+        w.Terminate(SuspendChanInstr::New(/*is_send=*/true, tx, val, resume_bb, step));
+        w.Enter(resume_bb);
+        w.Bind(ResumeValueInstr::New(step));
+      }
+    }
+    return;
+  }
+
+  // kRoute (`tx1 | tx2`): load-balanced send
+  if (is_spill) {
+    // Non-blocking spill route: try each channel in turn until one accepts
+    const auto done_bb = w.NewJoin("route.spill.done");
+    for (size_t i = 0; i < sink.channels.size(); ++i) {
+      Value* tx = Value::New(w.GetGraph()->GetParameters()[cap_offset + i]);
+      Value* sent = w.Bind(TrySendInstr::New(tx, val));
+      const auto next_bb = w.NewTarget("route.spill.next." + std::to_string(i));
+      w.Terminate(BranchInstr::New(sent, done_bb, next_bb, nullptr));
+      w.Enter(next_bb);
+    }
+    w.Terminate(GotoInstr::New(done_bb));
+    w.Enter(done_bb);
+    return;
+  }
+
+  ValueList sel_inputs{};
+  std::vector<SelectInstr::CaseMeta> cases{};
+  for (size_t i = 0; i < sink.channels.size(); ++i) {
+    Value* tx = Value::New(w.GetGraph()->GetParameters()[cap_offset + i]);
+    const uint32_t ch_idx = static_cast<uint32_t>(sel_inputs.size());
+    sel_inputs.push_back(tx);
+    const uint32_t val_idx = static_cast<uint32_t>(sel_inputs.size());
+    sel_inputs.push_back(val);
+    cases.push_back(SelectInstr::CaseMeta{
+        .is_send = true,
+        .chan_input_idx = ch_idx,
+        .val_input_idx = val_idx,
+    });
+  }
+
+  const uint32_t step = w.NextSuspendStep();
+  const auto resume_bb = w.NewTarget("route.sel.resume." + std::to_string(step));
+  w.Terminate(SelectInstr::New(std::move(sel_inputs), std::move(cases), /*has_default=*/false, resume_bb, step));
+  w.Enter(resume_bb);
+  w.Bind(ResumeValueInstr::New(step));
+}
+
+auto EffectVisitor::VisitStreamPipe(expr::StreamPipeExpr* expr) -> VisitResult {
+  Value* rx = nullptr;
+  if (!LowerStreamSource(this, owner_, expr->GetSource(), &rx))
+    return false;
+
+  const auto mode = expr->GetMode();
+  const bool is_spill = expr->IsSpill();
+
+  if (expr->ReturnsChannel()) {
+    // Auto-lifted stage: `rx ~> fn` / `rx ~?> fn` / `rx ~!> fn`
+    Value* stage_fn = Eval(expr->GetTarget());
+    if (!stage_fn)
+      return false;
+
+    Value* out_ch = Bind(NewChanInstr::New(new expr::NamedTypeExpr("Any"), Bind(ConstantInstr::New(Int::New(0)))));
+    std::vector<Definition*> captures{rx->GetDefinition(), stage_fn->GetDefinition(), out_ch->GetDefinition()};
+
+    Value* spawned = SpawnStreamWorker("stream.stage", captures, [&](FlowGraphBuilder& w) -> bool {
+      Value* w_rx = Value::New(w.graph_->GetParameters()[0]);
+      Value* w_fn = Value::New(w.graph_->GetParameters()[1]);
+      Value* w_out = Value::New(w.graph_->GetParameters()[2]);
+
+      const auto loop_hdr = w.NewJoin("stage.loop");
+      const auto exit_blk = w.NewTarget("stage.exit");
+      w.Terminate(GotoInstr::New(loop_hdr));
+      w.Enter(loop_hdr);
+
+      const uint32_t recv_step = w.NextSuspendStep();
+      const auto recv_resume = w.NewTarget("stage.recv.resume." + std::to_string(recv_step));
+      w.Terminate(SuspendChanInstr::New(/*is_send=*/false, w_rx, nullptr, recv_resume, recv_step));
+      w.Enter(recv_resume);
+      Value* raw = w.Bind(ResumeValueInstr::New(recv_step));
+
+      // Exit loop only when `w_rx` itself is closed
+      Value* is_err = w.Bind(TestVariantInstr::New(raw, "Error"));
+      const auto check_closed_bb = w.NewTarget("stage.check_closed");
+      const auto process_bb = w.NewTarget("stage.process");
+      w.Terminate(BranchInstr::New(is_err, check_closed_bb, process_bb, nullptr));
+
+      w.Enter(check_closed_bb);
+      Value* closed = w.Bind(CallNativeInstr::New("kura_rt_chan_is_closed", ValueList{w_rx}, CompileType::Bool()));
+      w.Terminate(BranchInstr::New(closed, exit_blk, process_bb, nullptr));
+
+      w.Enter(process_bb);
+      Value* out_val = nullptr;
+      if (mode == PipeMode::kPlain) {
+        out_val = w.Bind(CallInstr::New(w_fn, ValueList{raw}));
+      } else if (mode == PipeMode::kOk) {
+        const auto err_pass_bb = w.NewTarget("stage.ok.err");
+        const auto ok_run_bb = w.NewTarget("stage.ok.run");
+        const auto merge_bb = w.NewJoin("stage.ok.join");
+        w.Terminate(BranchInstr::New(is_err, err_pass_bb, ok_run_bb, merge_bb));
+
+        w.Enter(err_pass_bb);
+        const auto err_end = w.block_;
+        w.Terminate(GotoInstr::New(merge_bb));
+
+        w.Enter(ok_run_bb);
+        Value* unwrapped = w.Bind(UnwrapErrorInstr::New(raw));
+        Value* mapped = w.Bind(CallInstr::New(w_fn, ValueList{unwrapped}));
+        const auto ok_end = w.block_;
+        w.Terminate(GotoInstr::New(merge_bb));
+
+        w.Enter(merge_bb);
+        auto* phi = merge_bb->NewPhi();
+        phi->AddIncoming(err_end, raw);
+        phi->AddIncoming(ok_end, mapped);
+        out_val = w.Bind(phi);
+      } else {
+        // PipeMode::kErr (`~!>`): run stage on Error(e), pass non-errors straight through
+        const auto err_run_bb = w.NewTarget("stage.err.run");
+        const auto ok_pass_bb = w.NewTarget("stage.err.pass");
+        const auto merge_bb = w.NewJoin("stage.err.join");
+        w.Terminate(BranchInstr::New(is_err, err_run_bb, ok_pass_bb, merge_bb));
+
+        w.Enter(err_run_bb);
+        Value* err_payload = w.Bind(LoadVariantPayloadInstr::New(raw, "Error"));
+        Value* recovered = w.Bind(CallInstr::New(w_fn, ValueList{err_payload}));
+        const auto err_end = w.block_;
+        w.Terminate(GotoInstr::New(merge_bb));
+
+        w.Enter(ok_pass_bb);
+        const auto ok_end = w.block_;
+        w.Terminate(GotoInstr::New(merge_bb));
+
+        w.Enter(merge_bb);
+        auto* phi = merge_bb->NewPhi();
+        phi->AddIncoming(err_end, recovered);
+        phi->AddIncoming(ok_end, raw);
+        out_val = w.Bind(phi);
+      }
+
+      if (is_spill) {
+        w.Bind(TrySendInstr::New(w_out, out_val));
+      } else {
+        const uint32_t send_step = w.NextSuspendStep();
+        const auto send_resume = w.NewTarget("stage.send.resume." + std::to_string(send_step));
+        w.Terminate(SuspendChanInstr::New(/*is_send=*/true, w_out, out_val, send_resume, send_step));
+        w.Enter(send_resume);
+        w.Bind(ResumeValueInstr::New(send_step));
+      }
+      w.Terminate(GotoInstr::New(loop_hdr));
+
+      w.Enter(exit_blk);
+      w.Bind(CloseInstr::New(w_out));
+      w.Terminate(ReturnInstr::New(w.Bind(ConstantInstr::New(None::Get()))));
+      return true;
+    });
+
+    if (!spawned)
+      return false;
+
+    if (WantsValue())
+      ReturnValue(out_ch);
+
+    return true;
+  }
+
+  // Terminal sink: `rx ~> tx`, `rx ~=> tx`, `rx ~> tx1 & tx2`, `rx ~> tx1 | tx2`, or `rx ~> _`
+  EvaluatedSink sink{};
+  if (!EvalSink(this, expr->GetTarget(), &sink))
+    return false;
+
+  std::vector<Definition*> captures{rx->GetDefinition()};
+  captures.insert(captures.end(), sink.channels.begin(), sink.channels.end());
+
+  Value* spawned = SpawnStreamWorker("stream.pump", captures, [&](FlowGraphBuilder& w) -> bool {
+    Value* w_rx = Value::New(w.graph_->GetParameters()[0]);
+    const auto loop_hdr = w.NewJoin("pump.loop");
+    const auto exit_blk = w.NewTarget("pump.exit");
+    w.Terminate(GotoInstr::New(loop_hdr));
+    w.Enter(loop_hdr);
+
+    const uint32_t recv_step = w.NextSuspendStep();
+    const auto recv_resume = w.NewTarget("pump.recv.resume." + std::to_string(recv_step));
+    w.Terminate(SuspendChanInstr::New(/*is_send=*/false, w_rx, nullptr, recv_resume, recv_step));
+    w.Enter(recv_resume);
+    Value* raw = w.Bind(ResumeValueInstr::New(recv_step));
+
+    Value* is_err = w.Bind(TestVariantInstr::New(raw, "Error"));
+    const auto check_closed_bb = w.NewTarget("pump.check_closed");
+    const auto dispatch_bb = w.NewTarget("pump.dispatch");
+    w.Terminate(BranchInstr::New(is_err, check_closed_bb, dispatch_bb, nullptr));
+
+    w.Enter(check_closed_bb);
+    Value* closed = w.Bind(CallNativeInstr::New("kura_rt_chan_is_closed", ValueList{w_rx}, CompileType::Bool()));
+    w.Terminate(BranchInstr::New(closed, exit_blk, dispatch_bb, nullptr));
+
+    w.Enter(dispatch_bb);
+    if (mode == PipeMode::kPlain) {
+      EmitSendToSink(w, sink, /*cap_offset=*/1, raw, is_spill);
+      w.Terminate(GotoInstr::New(loop_hdr));
+    } else if (mode == PipeMode::kOk) {
+      const auto send_bb = w.NewTarget("pump.ok.send");
+      w.Terminate(BranchInstr::New(is_err, loop_hdr, send_bb, nullptr));
+      w.Enter(send_bb);
+      Value* unwrapped = w.Bind(UnwrapErrorInstr::New(raw));
+      EmitSendToSink(w, sink, /*cap_offset=*/1, unwrapped, is_spill);
+      w.Terminate(GotoInstr::New(loop_hdr));
+    } else {
+      // PipeMode::kErr (`~!>`): forward Error(e) payload to sink, drop non-errors
+      const auto send_bb = w.NewTarget("pump.err.send");
+      w.Terminate(BranchInstr::New(is_err, send_bb, loop_hdr, nullptr));
+      w.Enter(send_bb);
+      Value* err_payload = w.Bind(LoadVariantPayloadInstr::New(raw, "Error"));
+      EmitSendToSink(w, sink, /*cap_offset=*/1, err_payload, is_spill);
+      w.Terminate(GotoInstr::New(loop_hdr));
+    }
+
+    w.Enter(exit_blk);
+    // Manual close + defer: do NOT close user sink channels here
+    w.Terminate(ReturnInstr::New(w.Bind(ConstantInstr::New(None::Get()))));
+    return true;
+  });
+
+  if (!spawned)
+    return false;
+
+  if (WantsValue())
+    ReturnNone();
+
+  return true;
+}
+
+auto EffectVisitor::VisitStreamFork(expr::StreamForkExpr* expr) -> VisitResult {
+  Value* rx = nullptr;
+  if (!LowerStreamSource(this, owner_, expr->GetSource(), &rx))
+    return false;
+
+  EvaluatedSink ok_sink{};
+  EvaluatedSink err_sink{};
+  if (!EvalSink(this, expr->GetOkTarget(), &ok_sink) || !EvalSink(this, expr->GetErrTarget(), &err_sink))
+    return false;
+
+  std::vector<Definition*> captures{rx->GetDefinition()};
+  const size_t ok_offset = captures.size();
+  captures.insert(captures.end(), ok_sink.channels.begin(), ok_sink.channels.end());
+  const size_t err_offset = captures.size();
+  captures.insert(captures.end(), err_sink.channels.begin(), err_sink.channels.end());
+
+  Value* spawned = SpawnStreamWorker("stream.fork", captures, [&](FlowGraphBuilder& w) -> bool {
+    Value* w_rx = Value::New(w.graph_->GetParameters()[0]);
+    const auto loop_hdr = w.NewJoin("fork.loop");
+    const auto exit_blk = w.NewTarget("fork.exit");
+    w.Terminate(GotoInstr::New(loop_hdr));
+    w.Enter(loop_hdr);
+
+    const uint32_t recv_step = w.NextSuspendStep();
+    const auto recv_resume = w.NewTarget("fork.recv.resume." + std::to_string(recv_step));
+    w.Terminate(SuspendChanInstr::New(/*is_send=*/false, w_rx, nullptr, recv_resume, recv_step));
+    w.Enter(recv_resume);
+    Value* raw = w.Bind(ResumeValueInstr::New(recv_step));
+
+    Value* is_err = w.Bind(TestVariantInstr::New(raw, "Error"));
+    const auto check_closed_bb = w.NewTarget("fork.check_closed");
+    const auto ok_bb = w.NewTarget("fork.ok");
+    const auto err_bb = w.NewTarget("fork.err");
+    w.Terminate(BranchInstr::New(is_err, check_closed_bb, ok_bb, nullptr));
+
+    w.Enter(check_closed_bb);
+    Value* closed = w.Bind(CallNativeInstr::New("kura_rt_chan_is_closed", ValueList{w_rx}, CompileType::Bool()));
+    w.Terminate(BranchInstr::New(closed, exit_blk, err_bb, nullptr));
+
+    w.Enter(err_bb);
+    Value* err_payload = w.Bind(LoadVariantPayloadInstr::New(raw, "Error"));
+    EmitSendToSink(w, err_sink, err_offset, err_payload, /*is_spill=*/false);
+    w.Terminate(GotoInstr::New(loop_hdr));
+
+    w.Enter(ok_bb);
+    Value* unwrapped = w.Bind(UnwrapErrorInstr::New(raw));
+    EmitSendToSink(w, ok_sink, ok_offset, unwrapped, /*is_spill=*/false);
+    w.Terminate(GotoInstr::New(loop_hdr));
+
+    w.Enter(exit_blk);
+    w.Terminate(ReturnInstr::New(w.Bind(ConstantInstr::New(None::Get()))));
+    return true;
+  });
+
+  if (!spawned)
+    return false;
+
+  if (WantsValue())
+    ReturnNone();
+
+  return true;
+}
+
 auto EffectVisitor::VisitPerform(expr::PerformExpr* expr) -> VisitResult {
   ValueList args{};
   if (!EvalList(expr->GetArgs(), &args))
@@ -89,6 +588,48 @@ auto CollectCapturesForArm(const expr::WithExpr::Arm& arm) -> std::vector<LocalV
   }
 
   return captures;
+}
+
+auto EffectVisitor::VisitChannelJoin(expr::ChannelJoinExpr*) -> VisitResult {
+  return Fail(
+      "`&` channel combinator can only be used as the source or sink of a stream operator (`~>`, `<~`, `~=>`, `<=~`, "
+      "`~:>`)");
+}
+
+auto EffectVisitor::VisitChannelMerge(expr::ChannelMergeExpr*) -> VisitResult {
+  return Fail(
+      "`|` channel combinator can only be used as the source or sink of a stream operator (`~>`, `<~`, `~=>`, `<=~`, "
+      "`~:>`)");
+}
+
+auto EffectVisitor::SpawnStreamWorker(const std::string& prefix, const std::vector<Definition*>& captures,
+                                      const std::function<bool(FlowGraphBuilder&)>& build_body) -> Value* {
+  const auto name = prefix + "." + std::to_string(owner_->ctx_->lambda_count++);
+  FlowGraphBuilder worker(owner_->ctx_, name, nullptr);
+  worker.graph_->MarkLambda(true);
+
+  ValueList cap_vals{};
+  std::vector<LocalVariable*> cap_locals{};
+  cap_vals.reserve(captures.size());
+  cap_locals.reserve(captures.size());
+
+  for (size_t i = 0; i < captures.size(); ++i) {
+    auto* synthetic = new LocalVariable(String::New("%stream_cap_" + std::to_string(i)));
+    cap_locals.push_back(synthetic);
+    cap_vals.push_back(Value::New(captures[i]));
+  }
+
+  worker.AddParameters(/*params=*/{}, cap_locals);
+  if (!build_body(worker))
+    return nullptr;
+
+  auto* graph = worker.Finish();
+  owner_->ctx_->graph->Add(graph);
+  if (!owner_->ctx_->errors.empty())
+    return nullptr;
+
+  auto* closure = Bind(NewClosureInstr::New(graph, std::move(cap_vals)));
+  return Bind(CallNativeInstr::New("kura_rt_coro_spawn", ValueList{closure}, CompileType::None()));
 }
 
 auto EffectVisitor::VisitCancel(expr::CancelExpr*) -> VisitResult {
@@ -182,10 +723,10 @@ auto IsComparison(const BinaryOp op) -> bool {
   switch (op) {
     case BinaryOp::kEq:
     case BinaryOp::kNeq:
-    case BinaryOp::kGreaterThan:
-    case BinaryOp::kGreaterThanEqual:
-    case BinaryOp::kLessThan:
-    case BinaryOp::kLessThanEqual:
+    case BinaryOp::kGt:
+    case BinaryOp::kGe:
+    case BinaryOp::kLt:
+    case BinaryOp::kLe:
       return true;
     default:
       return false;
@@ -302,8 +843,10 @@ auto EffectVisitor::VisitSelect(expr::SelectExpr* expr) -> VisitResult {
     if (!EvalArm(arms[i]->GetBody(), &arm_val))
       return false;
 
-    incoming.push_back({owner_->block_, arm_val});
-    owner_->Terminate(GotoInstr::New(join));
+    if (!owner_->IsClosed()) {
+      incoming.push_back({owner_->block_, arm_val});
+      owner_->Terminate(GotoInstr::New(join));
+    }
     owner_->Enter(next_bb);
   }
 
@@ -312,13 +855,21 @@ auto EffectVisitor::VisitSelect(expr::SelectExpr* expr) -> VisitResult {
     Value* def_val = nullptr;
     if (!EvalArm(arms[default_arm_idx]->GetBody(), &def_val))
       return false;
-    incoming.push_back({owner_->block_, def_val});
-    owner_->Terminate(GotoInstr::New(join));
+
+    if (!owner_->IsClosed()) {
+      incoming.push_back({owner_->block_, def_val});
+      owner_->Terminate(GotoInstr::New(join));
+    }
   } else {
     // All cases covered; jump to join with `None` on unreachable fallthrough
-    incoming.push_back({owner_->block_, WantsValue() ? NoneValue() : nullptr});
-    owner_->Terminate(GotoInstr::New(join));
+    if (!owner_->IsClosed()) {
+      incoming.push_back({owner_->block_, WantsValue() ? NoneValue() : nullptr});
+      owner_->Terminate(GotoInstr::New(join));
+    }
   }
+
+  if (incoming.empty())
+    return true;
 
   owner_->Enter(join);
   if (WantsValue()) {
@@ -427,6 +978,7 @@ auto EffectVisitor::Eval(expr::Expr* expr) -> Value* {
     return nullptr;
   }
 
+  FlowGraphBuilder::TailScope not_tail(owner_->in_tail_position_, false);
   ValueVisitor for_expr(owner_);
   if (!expr->Accept(&for_expr))
     return nullptr;
@@ -443,6 +995,7 @@ auto EffectVisitor::EvalForEffect(expr::Expr* expr) -> bool {
   if (!expr)
     return true;
 
+  FlowGraphBuilder::TailScope not_tail(owner_->in_tail_position_, false);
   EffectVisitor for_expr(owner_);
   return expr->Accept(&for_expr);
 }
@@ -593,7 +1146,7 @@ auto EffectVisitor::LowerShortCircuit(expr::BinaryExpr* expr) -> VisitResult {
   const auto join = owner_->NewJoin("sc.join");
   owner_->Terminate(BranchInstr::New(CoerceToBool(left), then_block, else_block, join));
 
-  const auto is_and = expr->IsBinaryAnd();
+  const auto is_and = expr->IsAnd();
   Value* then_value = nullptr;
   Value* else_value = nullptr;
 
@@ -628,7 +1181,7 @@ auto EffectVisitor::LowerShortCircuit(expr::BinaryExpr* expr) -> VisitResult {
 }
 
 auto EffectVisitor::VisitBinary(expr::BinaryExpr* expr) -> VisitResult {
-  if (expr->IsBinaryAnd() || expr->IsBinaryOr())
+  if (expr->IsAnd() || expr->IsOr())
     return LowerShortCircuit(expr);
 
   if (expr->IsPipe())
@@ -644,12 +1197,14 @@ auto EffectVisitor::VisitBinary(expr::BinaryExpr* expr) -> VisitResult {
 
   const auto op = expr->GetOp();
   switch (expr->GetOp()) {
-    case BinaryOp::kBinaryAnd:
+    case BinaryOp::kAnd:
       ReturnDefinition(BinaryOpInstr::New(op, CoerceToBool(left), CoerceToBool(right)));
       break;
-    case BinaryOp::kBinaryOr:
+
+    case BinaryOp::kOr:
       ReturnDefinition(BinaryOpInstr::New(op, CoerceToBool(left), CoerceToBool(right)));
       break;
+
     default:
       ReturnDefinition(BinaryOpInstr::New(op, left, right));
       break;
@@ -676,20 +1231,75 @@ auto EffectVisitor::VisitSeq(expr::SeqExpr* expr) -> VisitResult {
     return true;
   }
 
-  for (auto idx = 0; idx < children.size() - 1; idx++) {
-    if (!EvalForEffect(children[idx]))
+  const size_t defer_checkpoint = owner_->active_defers_.size();
+  for (size_t idx = 0; idx < children.size() - 1; idx++) {
+    if (auto* defer = children[idx]->AsDefer()) {
+      owner_->active_defers_.push_back(defer);
+      continue;
+    }
+
+    if (!EvalForEffect(children[idx])) {
+      owner_->active_defers_.resize(defer_checkpoint);
       return false;
+    }
   }
 
   const auto last = children.back();
-  if (!WantsValue())
-    return EvalForEffect(last);
+  if (auto* defer = last->AsDefer()) {
+    owner_->active_defers_.push_back(defer);
+    for (size_t i = owner_->active_defers_.size(); i-- > defer_checkpoint;) {
+      if (!EvalForEffect(owner_->active_defers_[i]->GetBody())) {
+        owner_->active_defers_.resize(defer_checkpoint);
+        return false;
+      }
+    }
 
-  const auto value = Eval(last);
-  if (!value)
+    owner_->active_defers_.resize(defer_checkpoint);
+    if (WantsValue())
+      ReturnValue(NoneValue());
+
+    return true;
+  }
+
+  if (!WantsValue()) {
+    const bool ok = EvalForEffect(last);
+    for (size_t i = owner_->active_defers_.size(); i-- > defer_checkpoint;) {
+      if (!EvalForEffect(owner_->active_defers_[i]->GetBody())) {
+        owner_->active_defers_.resize(defer_checkpoint);
+        return false;
+      }
+    }
+
+    owner_->active_defers_.resize(defer_checkpoint);
+    return ok;
+  }
+
+  // `last` is in tail position if the enclosing `SeqExpr` is in tail position!
+  ValueVisitor for_last(owner_);
+  const bool ok = last->Accept(&for_last);
+  if (!ok) {
+    owner_->active_defers_.resize(defer_checkpoint);
     return false;
+  }
 
-  ReturnValue(value);
+  // If `last` was NOT a tail self-call (block is still open), run block defers now before returning value
+  if (!owner_->IsClosed()) {
+    for (size_t i = owner_->active_defers_.size(); i-- > defer_checkpoint;) {
+      if (!EvalForEffect(owner_->active_defers_[i]->GetBody())) {
+        owner_->active_defers_.resize(defer_checkpoint);
+        return false;
+      }
+    }
+
+    owner_->active_defers_.resize(defer_checkpoint);
+    if (!for_last.HasValue())
+      return Fail(std::string("expression produced no value: ") + std::string(last->GetName()));
+
+    ReturnValue(for_last.GetValue());
+  } else {
+    owner_->active_defers_.resize(defer_checkpoint);
+  }
+
   return true;
 }
 
@@ -710,24 +1320,34 @@ auto EffectVisitor::VisitIf(expr::IfExpr* expr) -> VisitResult {
     return false;
 
   const auto then_end = owner_->block_;
-  owner_->Terminate(GotoInstr::New(join));
+  const bool then_open = !owner_->IsClosed();
+  if (then_open)
+    owner_->Terminate(GotoInstr::New(join));
 
   Value* else_value = nullptr;
   EntryInstr* else_end = nullptr;
+  bool else_open = false;
   if (else_block) {
     owner_->Enter(else_block);
     if (!EvalArm(expr->GetElse(), &else_value))
       return false;
 
     else_end = owner_->block_;
-    owner_->Terminate(GotoInstr::New(join));
+    else_open = !owner_->IsClosed();
+    if (else_open)
+      owner_->Terminate(GotoInstr::New(join));
   }
+
+  if (!then_open && !else_open)
+    return true;  // Both arms jumped via TCO; no join block reachable!
 
   owner_->Enter(join);
   if (WantsValue()) {
     const auto phi = join->NewPhi();
-    phi->AddIncoming(then_end, then_value);
-    phi->AddIncoming(else_end, else_value);
+    if (then_open)
+      phi->AddIncoming(then_end, then_value);
+    if (else_open)
+      phi->AddIncoming(else_end, else_value);
     ReturnValue(Bind(phi));
   }
 
@@ -814,10 +1434,13 @@ auto EffectVisitor::LowerPattern(expr::PatternExpr* pattern, Value* subject, Tar
       owner_->Terminate(BranchInstr::New(holds, next, fail, nullptr));
       owner_->Enter(next);
     };
+
     if (range->HasBegin())
-      test(BinaryOp::kGreaterThanEqual, range->GetBegin());
+      test(BinaryOp::kGe, range->GetBegin());
+
     if (range->HasEnd())
-      test(range->IsInclusive() ? BinaryOp::kLessThanEqual : BinaryOp::kLessThan, range->GetEnd());
+      test(range->IsInclusive() ? BinaryOp::kLe : BinaryOp::kLt, range->GetEnd());
+
     return true;
   }
 
@@ -959,8 +1582,10 @@ auto EffectVisitor::VisitMatch(expr::MatchExpr* expr) -> VisitResult {
     if (!EvalArm(c->GetBody(), &value))
       return false;
 
-    incoming.push_back({owner_->block_, value});
-    owner_->Terminate(GotoInstr::New(join));
+    if (!owner_->IsClosed()) {
+      incoming.push_back({owner_->block_, value});
+      owner_->Terminate(GotoInstr::New(join));
+    }
 
     if (irrefutable) {
       exhausted = true;
@@ -979,9 +1604,14 @@ auto EffectVisitor::VisitMatch(expr::MatchExpr* expr) -> VisitResult {
       value = NoneValue();
     }
 
-    incoming.push_back({owner_->block_, value});
-    owner_->Terminate(GotoInstr::New(join));
+    if (!owner_->IsClosed()) {
+      incoming.push_back({owner_->block_, value});
+      owner_->Terminate(GotoInstr::New(join));
+    }
   }
+
+  if (incoming.empty())
+    return true;
 
   owner_->Enter(join);
   if (WantsValue()) {
@@ -1093,7 +1723,7 @@ auto EffectVisitor::VisitBenchmarkLoop(expr::BenchmarkLoopExpr* expr) -> VisitRe
   const auto index = header->NewPhi();
   index->AddIncoming(preheader, zero);
   const auto idx_val = Bind(index);
-  const auto in_range = Bind(BinaryOpInstr::New(BinaryOp::kLessThan, idx_val, count));
+  const auto in_range = Bind(BinaryOpInstr::New(BinaryOp::kLt, idx_val, count));
   owner_->Terminate(BranchInstr::New(in_range, body, exit, nullptr));
 
   owner_->Enter(body);
@@ -1168,7 +1798,7 @@ auto EffectVisitor::BeginLoop(Value* iterable, Loop* loop) -> bool {
   loop->index = loop->header->NewPhi();
   loop->index->AddIncoming(loop->preheader, zero);
   const auto index = Bind(loop->index);
-  const auto in_range = Bind(BinaryOpInstr::New(BinaryOp::kLessThan, index, loop->length));
+  const auto in_range = Bind(BinaryOpInstr::New(BinaryOp::kLt, index, loop->length));
   owner_->Terminate(BranchInstr::New(in_range, body, loop->exit, nullptr));
 
   owner_->Enter(body);
@@ -1513,6 +2143,25 @@ auto EffectVisitor::VisitCall(expr::CallExpr* expr) -> VisitResult {
         return false;
 
       ReturnCast(BuiltinTypes::kAnyType, target_type, value);
+      return true;
+    }
+
+    if (owner_->in_tail_position_ && owner_->tco_header_ != nullptr &&
+        owner_->FindFunction(load->GetLocal()) == owner_->function_ &&
+        expr->GetArgs().size() == owner_->param_phis_.size()) {
+      ValueList args{};
+      if (!EvalList(expr->GetArgs(), &args))
+        return false;
+
+      for (size_t i = owner_->active_defers_.size(); i-- > 0;) {
+        if (!EvalForEffect(owner_->active_defers_[i]->GetBody()))
+          return false;
+      }
+
+      for (size_t i = 0; i < args.size(); ++i)
+        owner_->param_phis_[i]->AddIncoming(owner_->block_, args[i]);
+
+      owner_->Terminate(GotoInstr::New(owner_->tco_header_));
       return true;
     }
   }

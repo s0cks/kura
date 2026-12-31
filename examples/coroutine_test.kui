@@ -2,7 +2,7 @@ use "std/coro.kui"
 
 test "spawn + unbuffered channel(0) rendezvous" {
   let ch: chan Int = channel(0)
-  spawn(() => {
+  spawn(() -> {
     (ch <- 99)
     None
   })

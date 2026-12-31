@@ -682,24 +682,24 @@ class Analyzer {
   auto Arithmetic(BinaryOp op, CompileType* a, CompileType* b, Instruction* at) -> CompileType* {
     // Vec2/Vec3 component-wise +, -, *, /
     if ((a->IsVec2() && b->IsVec2()) || (a->IsVec3() && b->IsVec3())) {
-      if (op == BinaryOp::kAdd || op == BinaryOp::kSubtract || op == BinaryOp::kMultiply || op == BinaryOp::kDivide)
+      if (op == BinaryOp::kAdd || op == BinaryOp::kSub || op == BinaryOp::kMul || op == BinaryOp::kDiv)
         return a;
     }
 
     // Vec2/Vec3 scalar scaling: `v * s`, `s * v`, `v / s`
-    if ((a->IsVec2() || a->IsVec3()) && b->IsNumeric() && (op == BinaryOp::kMultiply || op == BinaryOp::kDivide))
+    if ((a->IsVec2() || a->IsVec3()) && b->IsNumeric() && (op == BinaryOp::kMul || op == BinaryOp::kDiv))
       return a;
-    if (a->IsNumeric() && (b->IsVec2() || b->IsVec3()) && op == BinaryOp::kMultiply)
+    if (a->IsNumeric() && (b->IsVec2() || b->IsVec3()) && op == BinaryOp::kMul)
       return b;
 
     // Rect translation by Vec2: `rect + offset`, `rect - offset`
-    if (a->IsRect() && b->IsVec2() && (op == BinaryOp::kAdd || op == BinaryOp::kSubtract))
+    if (a->IsRect() && b->IsVec2() && (op == BinaryOp::kAdd || op == BinaryOp::kSub))
       return a;
 
     // Color alpha scaling: `color * opacity` or `opacity * color`
-    if (a->IsColor() && (b->IsNumeric() || b->IsPct()) && op == BinaryOp::kMultiply)
+    if (a->IsColor() && (b->IsNumeric() || b->IsPct()) && op == BinaryOp::kMul)
       return a;
-    if ((a->IsNumeric() || a->IsPct()) && b->IsColor() && op == BinaryOp::kMultiply)
+    if ((a->IsNumeric() || a->IsPct()) && b->IsColor() && op == BinaryOp::kMul)
       return b;
 
     if (a->IsNumeric() && b->IsNumeric()) {
@@ -727,17 +727,17 @@ class Analyzer {
       if (a == b) {
         switch (op) {
           case BinaryOp::kAdd:
-          case BinaryOp::kSubtract:
-          case BinaryOp::kModulus:
+          case BinaryOp::kSub:
+          case BinaryOp::kMod:
             return a;
-          case BinaryOp::kDivide:
+          case BinaryOp::kDiv:
             return CompileType::Float();
           default:
             break;
         }
-      } else if (a->IsUnit() && b->IsNumeric() && (op == BinaryOp::kMultiply || op == BinaryOp::kDivide)) {
+      } else if (a->IsUnit() && b->IsNumeric() && (op == BinaryOp::kMul || op == BinaryOp::kDiv)) {
         return a;
-      } else if (a->IsNumeric() && b->IsUnit() && op == BinaryOp::kMultiply) {
+      } else if (a->IsNumeric() && b->IsUnit() && op == BinaryOp::kMul) {
         return b;
       }
     }
@@ -785,10 +785,10 @@ class Analyzer {
           Report(instr, "can't compare " + a->ToString() + " with " + b->ToString());
 
         return CompileType::Bool();
-      case BinaryOp::kLessThan:
-      case BinaryOp::kLessThanEqual:
-      case BinaryOp::kGreaterThan:
-      case BinaryOp::kGreaterThanEqual:
+      case BinaryOp::kLt:
+      case BinaryOp::kLe:
+      case BinaryOp::kGt:
+      case BinaryOp::kGe:
         if (a->IsAny() || b->IsAny())
           return CompileType::Bool();
 
@@ -802,8 +802,8 @@ class Analyzer {
 
         Report(instr, "can't order " + a->ToString() + " and " + b->ToString());
         return CompileType::Bool();
-      case BinaryOp::kBinaryAnd:
-      case BinaryOp::kBinaryOr:
+      case BinaryOp::kAnd:
+      case BinaryOp::kOr:
         if (!(a->IsBool() || a->IsAny()) || !(b->IsBool() || b->IsAny()))
           Report(instr, "`&&` and `||` need Bool operands, not " + a->ToString() + " and " + b->ToString());
 
@@ -1294,6 +1294,13 @@ class Analyzer {
     if (!def)
       return false;
 
+    if (const auto lf = instr->AsLoadFrame()) {
+      const auto& slots = ctx.graph->GetCoroLayout().slots;
+      CompileType* slot_ty =
+          (lf->GetSlot() < slots.size() && slots[lf->GetSlot()].type) ? slots[lf->GetSlot()].type : CompileType::Any();
+      return Set(def, slot_ty);
+    }
+
     if (const auto ts = instr->AsTrySend()) {
       const auto ch_ty = TypeOf(ts->GetTarget());
       const auto val_ty = TypeOf(ts->GetValue());
@@ -1772,14 +1779,15 @@ class Analyzer {
     }
 
     if (const auto p = instr->AsLoadVariantPayload()) {
+      if (p->GetVariantName() == "Error")
+        return Set(def, GetOrCreateDistinctType("Error", CompileType::String()));
+
       const auto subject = TypeOf(p->GetValue());
       if (subject->IsNever() || subject->IsAny())
         return Set(def, subject);
 
       if (p->GetVariantName() == "Some")
         return Set(def, subject->WithoutNone());
-      if (p->GetVariantName() == "Error")
-        return Set(def, GetOrCreateDistinctType("Error", CompileType::String()));
 
       const auto variant = subject->FindVariant(p->GetVariantName());
       if (!variant || !variant->GetPayload())

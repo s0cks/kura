@@ -13,7 +13,9 @@
 #include "compiler/frontend/cst/token.h"
 #include "compiler/frontend/source.h"
 #include "runtime/assert_op.h"
+#include "runtime/binary_op.h"
 #include "runtime/channel.h"
+#include "runtime/pipe.h"
 
 namespace kura::cst {
 // The syntax tree is *only* syntax: it mirrors what was written, keeps a Span
@@ -81,6 +83,16 @@ namespace kura::cst {
   V(Member)              \
   V(Call)                \
   V(Pipe)                \
+  V(PipeBack)            \
+  V(PipeFork)            \
+  V(StreamPipe)          \
+  V(ChannelMerge)        \
+  V(ChannelJoin)         \
+  V(ChannelSend)         \
+  V(ChannelRecv)         \
+  V(BlackholeSink)       \
+  V(SelectArm)           \
+  V(Select)              \
   V(WildcardPattern)     \
   V(BindingPattern)      \
   V(NonePattern)         \
@@ -93,7 +105,6 @@ namespace kura::cst {
   V(IsExpr)              \
   V(WhenExpr)            \
   V(Index)               \
-  V(PipeBack)            \
   V(Cast)                \
   V(PropagateError)      \
   V(ErrorCoalesce)       \
@@ -110,10 +121,6 @@ namespace kura::cst {
   V(Ensures)             \
   V(Uses)                \
   V(GivenExpr)           \
-  V(SelectArm)           \
-  V(Select)              \
-  V(ChannelSend)         \
-  V(ChannelRecv)         \
   V(LawDecl)             \
   V(Defer)
 // clang-format on
@@ -1110,30 +1117,8 @@ struct Unary : Node {
 };
 
 struct Binary : Node {
-  // `??` is the default for a None; `>>` and `<<` compose functions.
-  enum Op : uint8_t {
-    kAdd,
-    kSub,
-    kMul,
-    kDiv,
-    kLt,
-    kLe,
-    kGt,
-    kGe,
-    kEq,
-    kNeq,
-    kAnd,
-    kOr,
-    kMod,
-    kCoalesce,
-    kCompose,
-    kComposeBack,
-    kImplies,
-    kIntersect,
-  };
-
   DEFINE_NODE(Binary)
-  Op op = kAdd;
+  BinaryOp op = BinaryOp::kAdd;
   Span op_span{};
   Node* lhs = nullptr;
   Node* rhs = nullptr;
@@ -1143,49 +1128,6 @@ struct Binary : Node {
     detail::Visit(fn, rhs);
   }
 };
-
-static inline auto operator<<(std::ostream& stream, const Binary::Op& rhs) -> std::ostream& {
-  switch (rhs) {
-    case Binary::Op::kAdd:
-      return stream << "Add";
-    case Binary::Op::kSub:
-      return stream << "Sub";
-    case Binary::Op::kMul:
-      return stream << "Mul";
-    case Binary::Op::kDiv:
-      return stream << "Div";
-    case Binary::Op::kLt:
-      return stream << "Lt";
-    case Binary::Op::kLe:
-      return stream << "Le";
-    case Binary::Op::kGt:
-      return stream << "Gt";
-    case Binary::Op::kGe:
-      return stream << "Ge";
-    case Binary::Op::kEq:
-      return stream << "Eq";
-    case Binary::Op::kNeq:
-      return stream << "Neq";
-    case Binary::Op::kAnd:
-      return stream << "And";
-    case Binary::Op::kOr:
-      return stream << "Or";
-    case Binary::Op::kMod:
-      return stream << "Mod";
-    case Binary::Op::kCoalesce:
-      return stream << "Coalesce";
-    case Binary::Op::kCompose:
-      return stream << "Compose";
-    case Binary::Op::kComposeBack:
-      return stream << "ComposeBack";
-    case Binary::Op::kImplies:
-      return stream << "Implies";
-    case Binary::Op::kIntersect:
-      return stream << "Intersect";
-    default:
-      return stream << "unknown";
-  }
-}
 
 struct Cast : Node {
   DEFINE_NODE(Cast);
@@ -1234,6 +1176,7 @@ struct Call : Node {
 //    value. `stage` holds the whole expression, and `callee` is null.
 struct Pipe : Node {
   DEFINE_NODE(Pipe)
+  PipeMode mode = PipeMode::kDefault;
   Node* lhs = nullptr;
   Node* callee = nullptr;  // VarRef, VariantRef, Member chain, or Paren
   std::vector<Node*> args{};
@@ -1246,11 +1189,13 @@ struct Pipe : Node {
     detail::Visit(fn, stage);
   }
 };
+static_assert(HasPipeMode<Pipe>);
 
 // `f <| x`: apply the function on the left to the value on the right.
 // Right associative, so `f <| g <| x` is `f(g(x))`.
 struct PipeBack : Node {
   DEFINE_NODE(PipeBack)
+  PipeMode mode = PipeMode::kDefault;
   Node* function = nullptr;
   Node* argument = nullptr;
 
@@ -1258,6 +1203,106 @@ struct PipeBack : Node {
     detail::Visit(fn, function);
     detail::Visit(fn, argument);
   }
+};
+static_assert(HasPipeMode<PipeBack>);
+
+#define FOR_EACH_PIPE_FORK_KIND(V) \
+  V(Eager)                         \
+  V(Lazy)                          \
+  V(Stream)
+
+// clang-format off
+enum class PipeForkKind : uint8_t {
+#define KIND(Name) k##Name,
+  FOR_EACH_PIPE_FORK_KIND(KIND)
+#undef KIND
+  kTotalNumberOfPipeForkKinds,
+  kDefault = kEager,
+};
+// clang-format on
+
+static inline auto ToString(const PipeForkKind rhs) -> std::string_view {
+  switch (rhs) {
+#define TO_STRING(Name)       \
+  case PipeForkKind::k##Name: \
+    return #Name;
+    FOR_EACH_PIPE_FORK_KIND(TO_STRING)
+
+#undef TO_STRING
+    default:
+      return "Unknown PipeForkKind";
+  }
+}
+
+static inline auto operator<<(std::ostream& stream, const PipeForkKind& rhs) -> std::ostream& {
+  return stream << ToString(rhs);
+}
+
+struct PipeFork : Node {
+  DEFINE_NODE(PipeFork);
+  PipeForkKind fork_kind = PipeForkKind::kEager;
+  Node* input = nullptr;
+  Node* ok_branch = nullptr;
+  Node* err_branch = nullptr;
+
+#define KIND_CHECK(Name)                       \
+  inline auto Is##Name() const -> bool {       \
+    return fork_kind == PipeForkKind::k##Name; \
+  }
+
+  FOR_EACH_PIPE_FORK_KIND(KIND_CHECK)
+#undef KIND_CHECK
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, input);
+    detail::Visit(fn, ok_branch);
+    detail::Visit(fn, err_branch);
+  }
+};
+
+struct StreamPipe : Node {
+  DEFINE_NODE(StreamPipe);
+  StreamPipeOp op = StreamPipeOp::kDefault;
+  Node* lhs = nullptr;
+  Node* rhs = nullptr;
+
+#define CHECK(Name)                      \
+  inline auto Is##Name() const -> bool { \
+    return op == StreamPipeOp::k##Name;  \
+  }
+
+  FOR_EACH_STREAM_OP(CHECK)
+#undef CHECK
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, lhs);
+    detail::Visit(fn, rhs);
+  }
+};
+
+struct BlackholeSink : Node {
+  DEFINE_NODE(BlackholeSink)
+};
+
+struct ChannelOpNode : Node {
+ protected:
+  explicit ChannelOpNode(const Node::Kind kind) :
+    Node(kind) {}
+
+ public:
+  std::vector<Node*> channels{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, channels);
+  }
+};
+
+struct ChannelJoin : ChannelOpNode {
+  _DEFINE_NODE(ChannelJoin, ChannelOpNode);
+};
+
+struct ChannelMerge : ChannelOpNode {
+  _DEFINE_NODE(ChannelMerge, ChannelOpNode);
 };
 
 // `_` in an expression: the value of the enclosing `|>`, or the missing

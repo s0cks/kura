@@ -14,12 +14,12 @@ type State = {
   value: Int,
 }
 
-fn init(): State => { value: 0 }
+fn init(): State -> { value: 0 }
 
-fn update(msg: Message, state: State): State => match msg {
-  Reset => { state | value: 0 },
+fn update(msg: Message, state: State): State -> match msg {
+  Reset -> { state | value: 0 },
 }
 
-fn view(state: State): Node => #block {
+fn view(state: State): Node -> #block {
     #inv
   }

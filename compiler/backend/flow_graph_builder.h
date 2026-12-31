@@ -103,6 +103,32 @@ class FreeLocals : public expr::ExprVisitor {
     return Walk(expr->GetValue());
   }
 
+  auto VisitChannelJoin(expr::ChannelJoinExpr* expr) -> VisitResult override {
+    for (const auto ch : expr->GetChildren()) {
+      if (!Walk(ch))
+        return false;
+    }
+
+    return true;
+  }
+
+  auto VisitChannelMerge(expr::ChannelMergeExpr* expr) -> VisitResult override {
+    for (const auto ch : expr->GetChildren()) {
+      if (!Walk(ch))
+        return false;
+    }
+
+    return true;
+  }
+
+  auto VisitStreamPipe(expr::StreamPipeExpr* expr) -> VisitResult override {
+    return Walk(expr->GetSource()) && Walk(expr->GetTarget());
+  }
+
+  auto VisitStreamFork(expr::StreamForkExpr* expr) -> VisitResult override {
+    return Walk(expr->GetSource()) && Walk(expr->GetOkTarget()) && Walk(expr->GetErrTarget());
+  }
+
   auto VisitSend(expr::SendExpr* expr) -> VisitResult override {
     return Walk(expr->GetChannel()) && Walk(expr->GetValue());
   }
@@ -421,9 +447,31 @@ class FlowGraphBuilder {
   uint32_t next_suspend_step_ = 1;  // 0 is initial entry; 1..N are resume points
   bool in_tail_resumptive_arm_ = false;
 
-  auto NextSuspendStep() -> uint32_t {
-    return next_suspend_step_++;
-  }
+  EntryInstr* tco_preheader_ = nullptr;
+  JoinEntryInstr* tco_header_ = nullptr;
+  std::vector<LocalVariable*> param_locals_{};
+  std::vector<PhiInstr*> param_phis_{};
+  bool in_tail_position_ = false;
+  std::vector<expr::DeferExpr*> active_defers_{};
+
+  struct TailScope {
+    bool& flag;
+    bool saved;
+
+    TailScope(bool& f, const bool v) :
+      flag(f),
+      saved(v) {
+      flag = saved;
+    }
+    TailScope(TailScope&&) = delete;
+    TailScope(const TailScope&) = delete;
+    ~TailScope() {
+      flag = saved;
+    }
+
+    auto operator=(TailScope&&) -> TailScope& = delete;
+    auto operator=(const TailScope&) -> TailScope& = delete;
+  };
 
   std::unordered_map<LocalVariable*, Definition*> env_{};
 
@@ -442,42 +490,12 @@ class FlowGraphBuilder {
 
   FlowGraphBuilder(Context* ctx, const std::string& name, Function* function);
 
-  template <HasBlockId I = TargetEntryInstr>
-  inline auto CreateNewBlock() -> I* {
-    const auto entry = I::New();
-    entry->SetBlockId(current_block_id_++);
-    return entry;
-  }
-
-  inline auto NewTarget(const std::string& label) -> TargetEntryInstr* {
-    const auto target = CreateNewBlock<TargetEntryInstr>();
-    target->SetLabel(String::New(label + "." + std::to_string(target->GetBlockId())));
-    return target;
-  }
-
-  inline auto NewJoin(const std::string& label) -> JoinEntryInstr* {
-    const auto join = CreateNewBlock<JoinEntryInstr>();
-    join->SetLabel(String::New(label + "." + std::to_string(join->GetBlockId())));
-    return join;
-  }
-
-  void Emit(Instruction* instr);
-  auto Bind(Definition* defn) -> Value*;
-  void Terminate(Instruction* instr);
-  void Enter(EntryInstr* block);
-
-  inline auto IsClosed() const -> bool {
-    return tail_ == nullptr;
-  }
-
   void Define(LocalVariable* local, Definition* defn) {
     env_[local] = defn;
   }
 
   auto Lookup(LocalVariable* local) const -> Definition*;
   auto FindFunction(LocalVariable* local) const -> Function*;
-
-  auto Fail(const std::string& message) -> VisitResult;
 
   // The constant `local` holds in this graph, or null if it isn't one.
   auto FoldableLocal(LocalVariable* local) const -> Object*;
@@ -504,6 +522,47 @@ class FlowGraphBuilder {
 
  public:
   ~FlowGraphBuilder() = default;
+
+  auto GetGraph() const -> FlowGraph* {
+    return graph_;
+  }
+
+  auto GetBlock() const -> EntryInstr* {
+    return block_;
+  }
+
+  void Emit(Instruction* instr);
+  void Terminate(Instruction* instr);
+  void Enter(EntryInstr* block);
+  auto Bind(Definition* defn) -> Value*;
+  auto Fail(const std::string& message) -> VisitResult;
+
+  auto NextSuspendStep() -> uint32_t {
+    return next_suspend_step_++;
+  }
+
+  template <HasBlockId I = TargetEntryInstr>
+  inline auto CreateNewBlock() -> I* {
+    const auto entry = I::New();
+    entry->SetBlockId(current_block_id_++);
+    return entry;
+  }
+
+  inline auto NewTarget(const std::string& label) -> TargetEntryInstr* {
+    const auto target = CreateNewBlock<TargetEntryInstr>();
+    target->SetLabel(String::New(label + "." + std::to_string(target->GetBlockId())));
+    return target;
+  }
+
+  inline auto NewJoin(const std::string& label) -> JoinEntryInstr* {
+    const auto join = CreateNewBlock<JoinEntryInstr>();
+    join->SetLabel(String::New(label + "." + std::to_string(join->GetBlockId())));
+    return join;
+  }
+
+  inline auto IsClosed() const -> bool {
+    return tail_ == nullptr;
+  }
 
   static auto IsGlobal(LocalVariable* local) -> bool;
   static auto BuildLambda(Context* ctx, expr::LambdaExpr* lambda, const std::vector<LocalVariable*>& captures)

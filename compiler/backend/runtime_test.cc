@@ -288,13 +288,13 @@ auto OpText(const uint64_t op) -> std::string_view {
       return "==";
     case kura::BinaryOp::kNeq:
       return "!=";
-    case kura::BinaryOp::kGreaterThan:
+    case kura::BinaryOp::kGt:
       return ">";
-    case kura::BinaryOp::kGreaterThanEqual:
+    case kura::BinaryOp::kGe:
       return ">=";
-    case kura::BinaryOp::kLessThan:
+    case kura::BinaryOp::kLt:
       return "<";
-    case kura::BinaryOp::kLessThanEqual:
+    case kura::BinaryOp::kLe:
       return "<=";
     default:
       return "?";

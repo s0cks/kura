@@ -8,7 +8,7 @@
 // let v = test-if(2)
 // assert(v == 4)
 // ```
-fn test-if(x: Int): Int? => {
+fn test-if(x: Int): Int? -> {
   if x > 1 {
     None
   } else {

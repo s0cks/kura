@@ -7,14 +7,14 @@ type State = {
   inv: inv.State,
 }
 
-fn init(): State => { value: 0, inv: {} }
+fn init(): State -> { value: 0, inv: {} }
 
-fn update(msg: Message, state: State): State => match msg {
-  Reset => { state | value: 0 },
-  inv.Message => { state | inv: inv.update(msg, state.inv) },
+fn update(msg: Message, state: State): State -> match msg {
+  Reset -> { state | value: 0 },
+  inv.Message -> { state | inv: inv.update(msg, state.inv) },
 }
 
-fn view(state: State): Node => 
+fn view(state: State): Node -> 
   #block {
     #inv
   }

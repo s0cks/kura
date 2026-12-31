@@ -29,6 +29,7 @@ static inline auto ToString(const ChanDir rhs) -> std::string_view {
     return #Name;
 
     FOR_EACH_CHAN_DIR(TO_STRING)
+#undef TO_STRING
     default:
       return "Unknown ChanDir";
   }

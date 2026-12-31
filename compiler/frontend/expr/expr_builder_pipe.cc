@@ -30,6 +30,55 @@ static auto IsStageCallee(const cst::Node* node) -> bool {
   return false;
 }
 
+auto ExprBuilder::ApplyPipeMode(Expr* lhs, const PipeMode mode, const Span& where,
+                                const std::function<Expr*(Expr*)>& apply) -> Expr* {
+  if (mode == PipeMode::kPlain)
+    return apply(lhs);
+
+  const auto match = MatchExpr::New(lhs)->AsMatch();
+  const auto err_type = QualifyType("Error");
+
+  if (mode == PipeMode::kOk) {
+    {
+      LocalsScope err_scope(this);
+      const auto err_name = "%pipe_err" + std::to_string(pipe_count_++);
+      const auto err_local = CreateLocal(where, err_name);
+      const auto pat = VariantPatternExpr::New(err_type, BindingPatternExpr::New(err_local));
+      match->AppendCase(CaseExpr::New(pat, ToSeq(LoadLocalExpr::New(err_local)))->AsCase());
+    }
+
+    {
+      LocalsScope ok_scope(this);
+      const auto ok_name = "%pipe_ok" + std::to_string(pipe_count_++);
+      const auto ok_local = CreateLocal(where, ok_name);
+      const auto pat = BindingPatternExpr::New(ok_local);
+      Expr* unwrapped = PropagateErrorExpr::New(LoadLocalExpr::New(ok_local));
+      match->AppendCase(CaseExpr::New(pat, ToSeq(apply(unwrapped)))->AsCase());
+    }
+
+    return match;
+  }
+
+  // PipeMode::kErr: invoke stage on Error(e), pass non-errors straight through
+  {
+    LocalsScope err_scope(this);
+    const auto err_name = "%pipe_err" + std::to_string(pipe_count_++);
+    const auto err_local = CreateLocal(where, err_name);
+    const auto pat = VariantPatternExpr::New(err_type, BindingPatternExpr::New(err_local));
+    match->AppendCase(CaseExpr::New(pat, ToSeq(apply(LoadLocalExpr::New(err_local))))->AsCase());
+  }
+
+  {
+    LocalsScope ok_scope(this);
+    const auto ok_name = "%pipe_ok" + std::to_string(pipe_count_++);
+    const auto ok_local = CreateLocal(where, ok_name);
+    const auto pat = BindingPatternExpr::New(ok_local);
+    match->AppendCase(CaseExpr::New(pat, ToSeq(LoadLocalExpr::New(ok_local)))->AsCase());
+  }
+
+  return match;
+}
+
 auto ExprBuilder::BuildPipedStage(const cst::Node* value_node, const cst::Node* stage, const Span& where) -> Expr* {
   return BuildStageWith(Build(value_node), stage, where);
 }
@@ -45,35 +94,41 @@ auto ExprBuilder::BuildStageWith(Expr* value, const cst::Node* stage, const Span
 }
 
 auto ExprBuilder::BuildStagedPipe(const cst::Pipe* pipe) -> Expr* {
-  return BuildPipedStage(pipe->lhs, pipe->stage, pipe->span);
+  return ApplyPipeMode(Build(pipe->lhs), pipe->mode, pipe->span, [&](Expr* v) {
+    return BuildStageWith(v, pipe->stage, pipe->span);
+  });
 }
 
 auto ExprBuilder::BuildPipeBack(const cst::PipeBack* back) -> Expr* {
-  if (HasPlaceholder(back->function))
-    return BuildPipedStage(back->argument, back->function, back->span);
+  return ApplyPipeMode(Build(back->argument), back->mode, back->span, [&](Expr* arg_val) -> Expr* {
+    if (HasPlaceholder(back->function))
+      return BuildStageWith(arg_val, back->function, back->span);
 
-  if (const auto* var = back->function->As<cst::VarRef>()) {
-    const auto qname = Qualify(var->name.text);
-    if (generic_functions_.contains(qname))
-      return call_specializer_.SpecializeGenericCall(back, qname, {back->argument});
-  }
-
-  if (const auto* variant = back->function->As<cst::VariantRef>()) {
-    const auto& name = variant->name.text;
-    const auto qtype = QualifyType(name);
-    if (distinct_types_.contains(qtype)) {
-      Expr* checked = type_refiner_.EnforceRefinementByName(back->argument, qtype, Build(back->argument));
-      return CastExpr::New(qtype, checked);
+    if (const auto* var = back->function->As<cst::VarRef>()) {
+      const auto qname = Qualify(var->name.text);
+      if (generic_functions_.contains(qname)) {
+        // Bind arg_val to a temporary local if needed, or pass directly
+        return BuildCall(LoadName(back->function, var->name.text), ExprList{arg_val});
+      }
     }
 
-    if (IsCastTargetName(name))
-      return CastExpr::New(name, Build(back->argument));
+    if (const auto* variant = back->function->As<cst::VariantRef>()) {
+      const auto& name = variant->name.text;
+      const auto qtype = QualifyType(name);
+      if (distinct_types_.contains(qtype)) {
+        Expr* checked = type_refiner_.EnforceRefinementByName(back->argument, qtype, arg_val);
+        return CastExpr::New(qtype, checked);
+      }
 
-    return VariantExpr::New(QualifyVariant(name), Build(back->argument));
-  }
+      if (IsCastTargetName(name))
+        return CastExpr::New(name, arg_val);
 
-  const auto target = Build(back->function);
-  return BuildCall(target, ExprList{Build(back->argument)});
+      return VariantExpr::New(QualifyVariant(name), arg_val);
+    }
+
+    const auto target = Build(back->function);
+    return BuildCall(target, ExprList{arg_val});
+  });
 }
 
 auto ExprBuilder::BuildPartial(const cst::Call* call) -> Expr* {
@@ -120,14 +175,16 @@ auto ExprBuilder::ApplyStage(Expr* value, const cst::Node* stage, const Span& wh
 }
 
 auto ExprBuilder::BuildPipe(const cst::Pipe* pipe) -> Expr* {
-  if (pipe->stage != nullptr) {
-    if (const auto* cast = pipe->stage->As<cst::Cast>())
-      return CastExpr::New(cast->target.text, Build(pipe->lhs));
+  return ApplyPipeMode(Build(pipe->lhs), pipe->mode, pipe->span, [&](Expr* lhs_val) -> Expr* {
+    if (pipe->stage != nullptr) {
+      if (const auto* cast = pipe->stage->As<cst::Cast>())
+        return CastExpr::New(cast->target.text, lhs_val);
 
-    return BuildStagedPipe(pipe);
-  }
+      return BuildStageWith(lhs_val, pipe->stage, pipe->span);
+    }
 
-  return PipeInto(Build(pipe->lhs), pipe->callee, pipe->args);
+    return PipeInto(lhs_val, pipe->callee, pipe->args);
+  });
 }
 
 auto ExprBuilder::PipeInto(Expr* lhs, const cst::Node* callee, const std::vector<cst::Node*>& pipe_args) -> Expr* {
@@ -179,6 +236,8 @@ auto ExprBuilder::PipeInto(Expr* lhs, const cst::Node* callee, const std::vector
       const auto qname = Qualify(head_name);
       if (generic_functions_.contains(qname))
         return call_specializer_.SpecializeGenericCall(callee, qname, pipe_args, lhs);
+
+      target = LoadName(callee, head_name);
     } else {
       target = LoadName(callee, head_name);
     }
