@@ -16,11 +16,11 @@ This error occurs when a `for` loop specifies three bindings or uses a non-ident
 
 {.bad}
 ```kura
-fn render(items: Seq<Item>) =>
-  for i, item, extra in items => #text(item.name)
+fn render(items: Seq<Item>) ->
+  for i, item, extra in items -> #text(item.name)
 
-fn bad-index(points: Seq<Point>) =>
-  for { x, y }, pt in points => #text("{x}")
+fn bad-index(points: Seq<Point>) ->
+  for { x, y }, pt in points -> #text("{x}")
 ```
 
 ## Solution
@@ -29,9 +29,9 @@ Use either a single index binding (`for i in xs`) or an `index, element` pair (`
 
 {.good}
 ```kura
-fn render(items: Seq<Item>) =>
-  for _, item in items => #text(item.name)
+fn render(items: Seq<Item>) ->
+  for _, item in items -> #text(item.name)
 
-fn render-points(points: Seq<Point>) =>
-  for i, { x, y } in points => #text("{i}: {x}, {y}")
+fn render-points(points: Seq<Point>) ->
+  for i, { x, y } in points -> #text("{i}: {x}, {y}")
 ```

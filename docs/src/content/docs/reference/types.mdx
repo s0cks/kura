@@ -57,7 +57,7 @@ ordinary arithmetic:
 ```kura
 let x: Float = 10                  // becomes 10.0
 
-fn add(x: Int, y: Int): Float => x + y
+fn add(x: Int, y: Int): Float -> x + y
 add(10, 10)                        // 20.0, no explicit cast
 ```
 
@@ -89,11 +89,11 @@ A list of numbers is converted to geometry wherever the geometry is asked for, w
 | `Rect` | 4 numbers: `x`, `y`, `width`, `height` |
 
 ```kura
-fn center(): Vec2 => [100, 50]
+fn center(): Vec2 -> [100, 50]
 
-fn draw-box(r: Rect): Int => 1
+fn draw-box(r: Rect): Int -> 1
 
-fn demo(): Int => draw-box([0.0, 0.0, 200.0, 100.0])
+fn demo(): Int -> draw-box([0.0, 0.0, 200.0, 100.0])
 ```
 
 The numbers have to be of one type, all `Int` or all `Float` (an `Int` list is converted to floats), and there have
@@ -123,7 +123,7 @@ There is no literal for them. Their parts can be read; see [components and swizz
 ```kura
 type Position = { x: Int, y: Int, z?: Int }
 type Message  = Click(Position) | Tick | Set(Int)
-type Op       = (Int, Int) => Int
+type Op       = (Int, Int) -> Int
 type Content  = Node | None
 ```
 
@@ -141,9 +141,9 @@ patterns:
 
 ```kura
 match m {
-  Some(Click(p)) => 1,
-  Some(other)    => 2,
-  None           => 3,
+  Some(Click(p)) -> 1,
+  Some(other)    -> 2,
+  None           -> 3,
 }
 ```
 

@@ -8,7 +8,7 @@ import PropertyTable from "../../../../components/PropertyTable.astro";
 A container for grouping and arranging children. It takes the same properties as `#block`.
 
 ```kura
-fn view(): Node =>
+fn view(): Node ->
   #surface(direction: "column", gap: 8px, padding: 12px, fill: white) {
     #text("Title")
     #text("Body")

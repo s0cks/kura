@@ -14,16 +14,16 @@ use "raylib.h" as rl
 
 type Model = { count: Int }
 
-fn init(): Model => { count: 0 }
+fn init(): Model -> { count: 0 }
 
-fn update(msg: Int, model: Model): Model => {
+fn update(msg: Int, model: Model): Model -> {
   let shown = rl.SetWindowTitle("count")
   { count: model.count + msg }
 }
 
-fn view(model: Model): Node => #text("count")
+fn view(model: Model): Node -> #text("count")
 
-extern fn damage_for(level: c.int): c.int => level * 10
+extern fn damage_for(level: c.int): c.int -> level * 10
 ```
 
 ## Using C
@@ -74,7 +74,7 @@ extern fn getenv(name: String): String | None
 extern "getenv" fn getenv-checked(name: String): String
 extern fn printf(fmt: String, ...): c.int
 extern fn frexp(x: Float, exp: c.out<c.int>): Float
-extern fn qsort_like(f: c.callback<(c.int) => c.int>): c.int
+extern fn qsort_like(f: c.callback<(c.int) -> c.int>): c.int
 ```
 
 `extern fn` declares a C function without a header. `extern "symbol" fn name` gives the C
@@ -105,8 +105,8 @@ is marked [`@pure`](/kura/reference/directives/#pure).
 An `extern fn` **with a body** is a function C can call, using C's types:
 
 ```kura
-extern fn add(a: c.int, b: c.int): c.int => a + b
-extern fn greet(name: String): String => "hello, " + name
+extern fn add(a: c.int, b: c.int): c.int -> a + b
+extern fn greet(name: String): String -> "hello, " + name
 ```
 
 `kurac` writes the object file and the header:

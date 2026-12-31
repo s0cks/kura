@@ -1,0 +1,54 @@
+---
+title: Streams
+description: Operators that connect channels - forwarding, zip, merge, broadcast, route, fork and spill.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Stream operators start a background coroutine that moves values from a source channel to a target. They suspend, so use them inside a `co fn`.
+
+## Forwarding
+
+| Forward | Reverse | Items carried |
+| :--- | :--- | :--- |
+| `rx ~> tx` | `tx <~ rx` | every item |
+| `rx ~?> tx` | `tx <?~ rx` | non-errors only |
+| `rx ~!> tx` | `tx <!~ rx` | errors only (the error is unwrapped) |
+| `rx ~=> tx` | `tx <=~ rx` | every item, dropped if `tx` cannot accept it |
+
+`_` is a sink that discards everything: `_ <~ rx`.
+
+## Stages
+
+If the target is a function, the result is a new channel of mapped values. With `~?>` errors pass through untouched. With `~!>` only errors reach the function.
+
+```kura
+let parsed = rx ~> parse-positive
+```
+
+## Topologies
+
+| Form | Name | Behaviour |
+| :--- | :--- | :--- |
+| `a & b ~> tx` | zip | Waits for one item from each and sends a tuple |
+| `a \| b ~> tx` | merge | Sends whatever arrives first |
+| `rx ~> a & b` | broadcast | Sends each item to every target |
+| `rx ~> a \| b` | route | Sends each item to one ready target |
+
+## Fork (`~:>`)
+
+```kura
+rx ~> parse-positive
+  ~:> valid-tx
+    : err-tx
+```
+
+Successes go to the first branch and errors to the second. Both branches must be channel sinks.
+
+## Closing
+
+Stages, merge and zip close the channel they create when their input ends. Channels you name as sinks are never closed for you.
+
+<Aside type="caution">
+Closure is signalled as an `Error`. If a buffered `Error` item is the last thing left in a closed channel, a stream operator treats it as the end of the stream and drops it.
+</Aside>

@@ -16,7 +16,7 @@ This error occurs when a stray `else` appears on its own or when a second `else`
 
 {.bad}
 ```kura
-fn label(flag: Bool): String =>
+fn label(flag: Bool): String ->
   if flag {
     "yes"
   } else {
@@ -32,7 +32,7 @@ Remove the extra `else` branch, or chain additional conditions using `else if`:
 
 {.good}
 ```kura
-fn label(flag: Bool, other: Bool): String =>
+fn label(flag: Bool, other: Bool): String ->
   if flag {
     "yes"
   } else if other {

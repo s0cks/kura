@@ -26,9 +26,9 @@ A command lists its operations as fields with function types, the same way a
 
 ```kura
 cmd CounterCmd {
-  step-size: () => Int,
-  fetch-bonus: co (Int) => Int,
-  get-delay: () => Float,
+  step-size: () -> Int,
+  fetch-bonus: co (Int) -> Int,
+  get-delay: () -> Float,
 }
 ```
 
@@ -39,8 +39,8 @@ A command can take type parameters:
 
 ```kura
 cmd State<S> {
-  get: () => S,
-  set: (S) => None,
+  get: () -> S,
+  set: (S) -> None,
 }
 ```
 
@@ -57,7 +57,7 @@ use "std/coro.kui"
 
 co fn compute-score(start: Int): Int
   uses CounterCmd, coro.Timer
-=> {
+-> {
   let step = step-size()
   sleep(get-delay())
   start + step + fetch-bonus(start + step)
@@ -85,9 +85,9 @@ suspendable operation is written with `co`:
 
 ```kura
 let counter: CounterCmd = {
-  step-size: () => 5,
-  get-delay: () => 1.0,
-  fetch-bonus: co(base: Int) => base * 2,
+  step-size: () -> 5,
+  get-delay: () -> 1.0,
+  fetch-bonus: co(base: Int) -> base * 2,
 }
 ```
 
@@ -114,9 +114,9 @@ with one that returns a fixed answer:
 ```kura
 test "compute-score" {
   let counter: CounterCmd = {
-    step-size: () => 5,
-    get-delay: () => 0.0,
-    fetch-bonus: co(base: Int) => base * 2,
+    step-size: () -> 5,
+    get-delay: () -> 0.0,
+    fetch-bonus: co(base: Int) -> base * 2,
   }
 
   given counter & coro.c-timer
@@ -134,8 +134,8 @@ isn't provided.
 
 | Command    | Operations                                                      |
 | ---------- | --------------------------------------------------------------- |
-| `Timer`    | `sleep: co (Float) => None`, `now: () => Float`                 |
-| `Random`   | `next-int: (Int, Int) => Int`, `next-float: () => Float`        |
-| `State<S>` | `get: () => S`, `set: (S) => None`                              |
+| `Timer`    | `sleep: co (Float) -> None`, `now: () -> Float`                 |
+| `Random`   | `next-int: (Int, Int) -> Int`, `next-float: () -> Float`        |
+| `State<S>` | `get: () -> S`, `set: (S) -> None`                              |
 
 Import it with `use "std/coro.kui"`, then name them through the module, as in `coro.Timer`.

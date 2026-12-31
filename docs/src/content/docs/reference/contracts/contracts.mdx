@@ -11,14 +11,14 @@ while the program runs when it can't.
 
 ## `requires` and `ensures`
 
-Contract clauses go between the signature and the `=>`:
+Contract clauses go between the signature and the `->`:
 
 ```kura
 fn multiply(x: Int, y: Int): Int
   requires (x >= 1)
   requires (y >= 1)
   ensures (_ > 0)
-  =>
+  ->
   x * y
 ```
 
@@ -57,7 +57,7 @@ decide them, and it stops with an error if it can't.
 ```kura
 fn buffer-size(count: Int): Int
   static-requires (count > 0)
-  =>
+  ->
   count * 64
 ```
 
@@ -78,7 +78,7 @@ fn divide-or-zero(num: Int, den: Int, fallback-zero: Bool): Int
   requires(!fallback-zero implies den != 0)
   ensures(den == 0 implies _ == 0)
   ensures((num >= 0 && den > 0) implies _ >= 0)
-  =>
+  ->
   if den == 0 { 0 } else { num / den }
 ```
 

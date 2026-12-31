@@ -8,7 +8,7 @@ They are written with `@` and attach to the item that follows.
 
 ```kura
 @meta(tags: [ Player ])
-fn view(count: Int): Node => ...
+fn view(count: Int): Node -> ...
 
 @vec
 let pos = [ 10, 10, 10 ]
@@ -62,7 +62,7 @@ There are no user-defined directives.
 ### `@meta`
 
 ```kura
-fn view(): Node =>
+fn view(): Node ->
   @meta(tags: [ Button, User ])
   #button {
     // inherits Button and User from its parent
@@ -103,7 +103,7 @@ itself, and it's an error if a `@pure` function reaches an impure C function.
 
 ```kura
 @pure
-fn distance(a: Point, b: Point): Float => ...
+fn distance(a: Point, b: Point): Float -> ...
 ```
 
 On a **C function**, the compiler has no body to inspect, so `@pure` is *trusted*. This is

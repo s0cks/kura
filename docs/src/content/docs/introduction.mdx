@@ -40,14 +40,14 @@ Kura sits alongside your engine code rather than replacing it: **your host owns 
 type State = { count: Int }
 type Message = Click
 
-fn init(): State => { count: 0 }
+fn init(): State -> { count: 0 }
 
-fn update(msg: Message, state: State): State =>
+fn update(msg: Message, state: State): State ->
   match msg {
-    Click => { state | count += 1 },
+    Click -> { state | count += 1 },
   }
 
-fn view(state: State): Content =>
+fn view(state: State): Content ->
   #button(on-click: Click) {
     #text("Clicked")
     #text("{state.count}")

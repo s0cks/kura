@@ -10,15 +10,15 @@ tags: [parse, syntax, function, return-type, type-annotation]
 description: "Function declaration is missing a ': ReturnType' annotation"
 ---
 
-Function declarations require an explicit `: ReturnType` annotation between the parameter list `(...)` and `=>`.
+Function declarations require an explicit `: ReturnType` annotation between the parameter list `(...)` and `->`.
 
-This error occurs when `=>` immediately follows the parameter list without a `: Type` return annotation:
+This error occurs when `->` immediately follows the parameter list without a `: Type` return annotation:
 
 {.bad}
 ```kura
-fn add(a: Int, b: Int) => a + b
+fn add(a: Int, b: Int) -> a + b
 
-fn greeting() => #text("Hello")
+fn greeting() -> #text("Hello")
 ```
 
 ## Solution
@@ -27,7 +27,7 @@ Add `: Type` after the parameter list to specify the function's return type:
 
 {.good}
 ```kura
-fn add(a: Int, b: Int): Int => a + b
+fn add(a: Int, b: Int): Int -> a + b
 
-fn greeting(): Element => #text("Hello")
+fn greeting(): Element -> #text("Hello")
 ```

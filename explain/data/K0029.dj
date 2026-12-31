@@ -18,7 +18,7 @@ This error occurs when an `else` clause is attached to a `when` expression:
 
 {.bad}
 ```kura
-fn badge(unread: Int) =>
+fn badge(unread: Int) ->
   when unread > 0 {
     #text("{unread}")
   } else {
@@ -32,14 +32,14 @@ Use `if ... else` when you need an explicit fallback branch, or remove the `else
 
 {.good}
 ```kura
-fn badge(unread: Int) =>
+fn badge(unread: Int) ->
   if unread > 0 {
     #text("{unread}")
   } else {
     #text("0")
   }
 
-fn optional-badge(unread: Int) =>
+fn optional-badge(unread: Int) ->
   when unread > 0 {
     #text("{unread}")
   }

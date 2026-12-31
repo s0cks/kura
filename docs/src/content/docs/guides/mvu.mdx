@@ -51,15 +51,15 @@ type State = {
   value: Int,
 }
 
-fn init(): State => { value: 1 }
+fn init(): State -> { value: 1 }
 
-fn update(msg: Message, state: State): State =>
+fn update(msg: Message, state: State): State ->
   match msg {
-    Increment => { state | value += 1 },
-    Decrement => { state | value -= 1 },
-    Reset => { state | value = 0 },
-    Set(n) => { state | value = n },
-    _ => state,
+    Increment -> { state | value += 1 },
+    Decrement -> { state | value -= 1 },
+    Reset -> { state | value = 0 },
+    Set(n) -> { state | value = n },
+    _ -> state,
   }
 ```
 
@@ -136,14 +136,14 @@ type Message = Increment | SystemMessage // opt in to all system messages
 
 type State = { value: Int, width: Float, height: Float }
 
-fn update(msg: Message, state: State): State =>
+fn update(msg: Message, state: State): State ->
   match msg {
-    Increment => { state | value += 1 },
-    Resized(size) => { state | width = size.width, height = size.height },
-    _ => state,
+    Increment -> { state | value += 1 },
+    Resized(size) -> { state | width = size.width, height = size.height },
+    _ -> state,
   }
 
-fn view(state: State): Content =>
+fn view(state: State): Content ->
   // Switch layout direction responsively based on viewport width
   #block(direction: if state.width > 700.0 { "row" } else { "column" }, width: 1fr, height: 1fr) {
     #text("Hello")

@@ -16,11 +16,11 @@ For any other concept it is a record with one entry per field:
 ```kura
 type User = { id: Int, age: Int }
 
-let UserEq: Eq<User> = (a, b) => a.id == b.id
-let UserHash: Hash<User> = (u) => u.id * 31
+let UserEq: Eq<User> = (a, b) -> a.id == b.id
+let UserHash: Hash<User> = (u) -> u.id * 31
 
 let UserByAge: Ord<User> = {
-  compare: (a, b) => a.age - b.age,
+  compare: (a, b) -> a.age - b.age,
 }
 ```
 
@@ -32,7 +32,7 @@ You can derive one witness from another with a spread:
 ```kura
 let UserByAgeDesc: Ord<User> = {
   ...UserByAge,
-  compare: (a, b) => b.age - a.age,
+  compare: (a, b) -> b.age - a.age,
 }
 ```
 
@@ -47,7 +47,7 @@ A function asks for a witness with a parameter whose type is a concept.
 Write it as a record pattern to bring the operations into scope:
 
 ```kura
-fn check-same<T>(a: T, b: T, { eq, hash }: Eq<T> & Hash<T>): Bool =>
+fn check-same<T>(a: T, b: T, { eq, hash }: Eq<T> & Hash<T>): Bool ->
   eq(a, b) && hash(a) == hash(b)
 ```
 
@@ -70,7 +70,7 @@ conflicting implementation.
 A witness parameter on a concrete type can have a default, so callers may leave it out:
 
 ```kura
-fn pick-first(a: User, b: User, { compare }: Ord<User> = UserByAge): User =>
+fn pick-first(a: User, b: User, { compare }: Ord<User> = UserByAge): User ->
   if compare(a, b) <= 0 { a } else { b }
 
 pick-first(u1, u2)                // uses UserByAge

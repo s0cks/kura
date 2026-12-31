@@ -6,8 +6,8 @@ description: Converting between String, Int, Float, Bool, distinct types and col
 A cast is written as a call to the target type, either directly or through a pipe.
 
 ```kura
-fn label(count: Int): String => String(count)
-fn ratio(text: String): Float => text |> Float()
+fn label(count: Int): String -> String(count)
+fn ratio(text: String): Float -> text |> Float()
 ```
 
 The only implicit conversion is `Int` to `Float`. Everything else is written out.
@@ -52,7 +52,7 @@ cast to its base type.
 ```kura
 type UserId = distinct Int
 
-fn raw(id: UserId): Int => Int(id)
+fn raw(id: UserId): Int -> Int(id)
 ```
 
 ## Colors
@@ -60,8 +60,8 @@ fn raw(id: UserId): Int => Int(id)
 `rgb`, `hsl` and `hsb` with one color argument convert that color to the model.
 
 ```kura
-fn lighter(c: Color): Hsla => hsl(c)
-fn back(c: Hsla): Color => rgb(c)
+fn lighter(c: Color): Hsla -> hsl(c)
+fn back(c: Hsla): Color -> rgb(c)
 ```
 
 With three arguments they construct a color instead. `rgba`, `hsla` and `hsba` only construct, with

@@ -14,7 +14,7 @@ import PropertyTable from "../../../../components/PropertyTable.astro";
 
 ```kura
 #list(height: 240px, gap: 6px) {
-  for _, item in model.items =>
+  for _, item in model.items ->
     #text(item.label)
 }
 ```

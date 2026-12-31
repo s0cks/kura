@@ -15,7 +15,7 @@ Kura is a functional-first language. Control flow constructs are **expressions**
 <Example level="3" heading="if / else">
 
 ```kura
-fn get-text(count: Int): String =>
+fn get-text(count: Int): String ->
   if count > 10 {
     "Too much"
   } else {
@@ -30,7 +30,7 @@ Branches can be chained with `else if`:
 <Example level="3" heading="else if chains">
 
 ```kura
-fn get-text(count: Int): String =>
+fn get-text(count: Int): String ->
   if count > 10 {
     "Too much"
   } else if count > 5 {
@@ -82,11 +82,11 @@ Match arms can inspect primitives, record fields, and algebraic variants, bindin
 type Position = { x: Int, y: Int }
 type Message = Click(Position) | Tick
 
-fn update(message: Message, count: Int): Int =>
+fn update(message: Message, count: Int): Int ->
   match message {
-    Click(position) => count + 1,
-    Tick            => count,
-    _               => 0, // Catch-all wildcard
+    Click(position) -> count + 1,
+    Tick            -> count,
+    _               -> 0, // Catch-all wildcard
   }
 ```
 
@@ -97,17 +97,17 @@ Patterns can match arbitrarily nested structures—such as variants inside `Opti
 ```kura
 type Optional<T> = Some(T) | None
 
-fn nested(m: Optional<Message>): Int =>
+fn nested(m: Optional<Message>): Int ->
   match m {
-    Some(Click(p)) => 1, // Matches Some wrapping a Click variant
-    Some(other)    => 2, // Matches any other wrapped Message variant
-    None           => 3, // Matches the absence of a value
+    Some(Click(p)) -> 1, // Matches Some wrapping a Click variant
+    Some(other)    -> 2, // Matches any other wrapped Message variant
+    None           -> 3, // Matches the absence of a value
   }
 
-fn only-clicks(m: Optional<Message>): Int =>
+fn only-clicks(m: Optional<Message>): Int ->
   match m {
-    Some(Click(p)) => 1, // Matches Some wrapping a Click variant
-    _              => 0, // Matches None or any other Message variant
+    Some(Click(p)) -> 1, // Matches Some wrapping a Click variant
+    _              -> 0, // Matches None or any other Message variant
   }
 ```
 
@@ -120,15 +120,15 @@ Kura replaces imperative loops (`while`, C-style `for`) with declarative collect
 Loop variable bindings follow Go conventions: one binding receives the **index**, two bindings receive the **index and element**, and `_` ignores a position:
 
 ```kura
-for i in items => i               // index only
-for i, item in items => i * item  // index and element
-for _, item in items => item      // element only
+for i in items -> i               // index only
+for i, item in items -> i * item  // index and element
+for _, item in items -> item      // element only
 ```
 
 Elements can also be destructured inline:
 
 ```kura
-for _, { x, y } in points => x + y
+for _, { x, y } in points -> x + y
 ```
 
 ### Sequence Comprehensions
@@ -145,8 +145,8 @@ let big = [ x for _, x in items if x > 10 ]
 Attach a `fold` clause to accumulate a single result across a sequence, optionally filtering elements with an `if` guard:
 
 ```kura
-fn sum-positive(items: Seq<Number>): Number =>
-  for _, item in items if item > 0 fold total = 0 => total + item
+fn sum-positive(items: Seq<Number>): Number ->
+  for _, item in items if item > 0 fold total = 0 -> total + item
 ```
 
 * `fold total = 0` declares the accumulator (`total`) and its initial seed value (`0`).

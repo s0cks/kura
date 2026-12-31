@@ -15,7 +15,7 @@ A `// kura-ignore` comment or `// kura-ignore-begin` block did not match any war
 {.bad}
 ```kura
 // kura-ignore K0031
-fn foo(): Int => 1 // warning[K0056]: unused `kura-ignore` comment
+fn foo(): Int -> 1 // warning[K0056]: unused `kura-ignore` comment
 ```
 
 ## Fix

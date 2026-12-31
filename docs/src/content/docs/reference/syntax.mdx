@@ -17,7 +17,7 @@ Kura supports single-line comments starting with `//`:
 
 * **Variables, functions, and record fields** use `kebab-case`:
   ```kura
-  fn get-text(item-count: Int): String => ...
+  fn get-text(item-count: Int): String -> ...
   ```
 * **Hyphens vs. subtraction:** A hyphen continues an identifier only when the segment after it contains non-digit characters. `pos-2d-to-3d` is a single identifier, whereas `x-1` is ambiguous and must be written with spaces (`x - 1`).
 * **Types and `None`:** Type names (`Message`, `Seq`, `Optional`) are `PascalCase`. `None` is always capitalized.
@@ -41,26 +41,26 @@ user.name = "Person 2"            // error: values are immutable
 Functions are introduced with `fn`. Parentheses are always required, even when a function takes no parameters:
 
 ```kura
-fn add(x: Int, y: Int): Int => x + y
+fn add(x: Int, y: Int): Int -> x + y
 
-fn answer(): Int => 42
+fn answer(): Int -> 42
 ```
 
-A function body is a single expression following `=>`. Use a `{ ... }` block to sequence `let` bindings—the final expression in the block is its return value:
+A function body is a single expression following `->`. Use a `{ ... }` block to sequence `let` bindings—the final expression in the block is its return value:
 
 ```kura
-fn total(): Int => {
+fn total(): Int -> {
   let base = 10
   let padding = 4
   base + padding * 2
 }
 ```
 
-Functions are first-class values (see [Functions](/kura/reference/types/functions/)). Anonymous functions (lambdas) use `(params) => expr`:
+Functions are first-class values (see [Functions](/kura/reference/types/functions/)). Anonymous functions (lambdas) use `(params) -> expr`:
 
 ```kura
-fn add-one(x: Int): Int =>
-  apply((a, b) => a + b, x, 1)
+fn add-one(x: Int): Int ->
+  apply((a, b) -> a + b, x, 1)
 ```
 
 ## Braces: Record or Block?
@@ -68,8 +68,8 @@ fn add-one(x: Int): Int =>
 Curly braces `{}` are disambiguated by syntactic position: they parse as a **record** in value position and as a **block** everywhere else (function bodies, `if` branches, and element children).
 
 ```kura
-fn pos(): Position => { x: 1, y: 2 }   // record
-fn sum(): Int => { let a = 1  a + 2 }  // block
+fn pos(): Position -> { x: 1, y: 2 }   // record
+fn sum(): Int -> { let a = 1  a + 2 }  // block
 ```
 
 ### Field Punning and Element IDs

@@ -7,7 +7,7 @@ The strings accepted by `align` on a container and `align-self` on a child: `"st
 `"end"` and `"stretch"`.
 
 ```kura
-fn view(): Node =>
+fn view(): Node ->
   #block(direction: "row", align: "center") {
     #text("centered")
     #text(align-self: "end", "bottom")

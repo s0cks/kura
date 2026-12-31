@@ -12,7 +12,7 @@ They can be assigned to identifiers, passed as parameters, and returned from oth
 <Example level="2">
 
 ```kura
-fn multiply(x: Int, y: Int): Int => x * y
+fn multiply(x: Int, y: Int): Int -> x * y
 ```
 
 </Example>
@@ -24,11 +24,11 @@ Kura also allows you to pass functions as a parameter (lambda).
 <Example level="3">
 
 ```kura
-fn apply(op: (Int, Int) => Int, lhs: Int, rhs: Int): Int =>
+fn apply(op: (Int, Int) -> Int, lhs: Int, rhs: Int): Int ->
   op(lhs, rhs)
 
-fn add-one(x: Int): Int =>
-  apply((a, b) => a + b, x, 1)
+fn add-one(x: Int): Int ->
+  apply((a, b) -> a + b, x, 1)
 ```
 
 </Example>

@@ -19,7 +19,7 @@ This error occurs when stray punctuation, an invalid keyword, or a directive att
 @deprecated
 set button(fill: red)
 
-pub fn helper(): Int => 1
+pub fn helper(): Int -> 1
 ```
 
 ## Solution
@@ -30,5 +30,5 @@ Ensure every top-level item starts with a supported declaration keyword, and rem
 ```kura
 set button(fill: red)
 
-fn helper(): Int => 1
+fn helper(): Int -> 1
 ```

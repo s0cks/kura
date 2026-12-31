@@ -15,7 +15,7 @@ Every `// kura-ignore-begin` comment requires a matching `// kura-ignore-end` co
 {.bad}
 ```kura
 // kura-ignore-begin K0031
-fn foo() => 1
+fn foo() -> 1
 // warning[K0055]: unclosed `kura-ignore-begin` comment
 ```
 

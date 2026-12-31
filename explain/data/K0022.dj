@@ -10,25 +10,25 @@ tags: [parse, syntax, pattern-matching, match]
 description: "'match' expression must contain at least one pattern arm"
 ---
 
-A `match` expression must contain at least one pattern arm (`pattern => expression`). Empty `match target {}` blocks are not permitted.
+A `match` expression must contain at least one pattern arm (`pattern -> expression`). Empty `match target {}` blocks are not permitted.
 
 This error occurs when a `match` block has no arms inside its braces:
 
 {.bad}
 ```kura
-fn describe(x: Int): String =>
+fn describe(x: Int): String ->
   match x {}
 ```
 
 ## Solution
 
-Add one or more `pattern => expression` arms (including a catch-all `_` arm if needed):
+Add one or more `pattern -> expression` arms (including a catch-all `_` arm if needed):
 
 {.good}
 ```kura
-fn describe(x: Int): String =>
+fn describe(x: Int): String ->
   match x {
-    0 => "zero"
-    _ => "non-zero"
+    0 -> "zero"
+    _ -> "non-zero"
   }
 ```

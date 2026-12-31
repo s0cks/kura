@@ -55,7 +55,7 @@
             "1": { "name": "storage.type.function.kura" },
             "2": { "name": "entity.name.function.kura" }
           },
-          "end": "(?==>|{)",
+          "end": "(?=->|{)",
           "patterns": [
             { "include": "#comments" },
             { "include": "#contracts" },
@@ -98,7 +98,7 @@
           "beginCaptures": {
             "1": { "name": "punctuation.separator.type.kura" }
           },
-          "end": "(?=[,)]|=>|{)",
+          "end": "(?=[,)]|->|{)",
           "patterns": [
             { "include": "#primitive-types" },
             {
@@ -157,11 +157,11 @@
       "patterns": [
         {
           "name": "keyword.operator.arrow.kura",
-          "match": "=>|->"
+          "match": "->|<-"
         },
         {
           "name": "keyword.operator.pipeline.kura",
-          "match": "\\|>|>>|<<"
+          "match": "\\|[?!:]>|<[?!]\\||~[?!:=]?>|<[?!=]?~|<\\?-|\\?>|!>|:>|<\\?|<!|!!|\\|>|<\\||>>|<<"
         },
         {
           "name": "keyword.operator.comparison.kura",

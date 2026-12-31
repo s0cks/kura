@@ -14,9 +14,9 @@ You cannot call or reference a function whose body is `???`.
 
 {.bad}
 ```kura
-fn parse-config(): Config => ???
+fn parse-config(): Config -> ???
 
-fn run(): Config =>
+fn run(): Config ->
   parse-config() // error[K0059]: call to unimplemented function `parse-config`
 ```
 

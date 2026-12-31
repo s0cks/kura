@@ -15,7 +15,7 @@ import { Aside } from '@astrojs/starlight/components';
 ## Where it goes
 
 ```kura
-ghost fn sum-of(xs: Seq<Int>): Int => for _, x in xs fold acc = 0 => acc + x
+ghost fn sum-of(xs: Seq<Int>): Int -> for _, x in xs fold acc = 0 -> acc + x
 
 ~let limit = 100
 
@@ -24,10 +24,10 @@ type Account = {
   ghost history: Seq<Int>,
 }
 
-fn pop(xs: Seq<Int>, ~depth: Int): Seq<Int> => xs
+fn pop(xs: Seq<Int>, ~depth: Int): Seq<Int> -> xs
 
 ~{
-  fn helper(): Int => 1
+  fn helper(): Int -> 1
 }
 ```
 

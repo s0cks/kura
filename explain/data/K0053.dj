@@ -18,7 +18,7 @@ With no `#name` anywhere in the file, the module's state and messages are part o
 use "inventory.kui" as inv
 mount inv
 
-fn view(state: State): Node => #block {}
+fn view(state: State): Node -> #block {}
 ```
 
 ## Solution
@@ -27,7 +27,7 @@ Put `#inv` where the view belongs:
 
 {.good}
 ```kura
-fn view(state: State): Node => #block {
+fn view(state: State): Node -> #block {
   #inv
 }
 ```

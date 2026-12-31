@@ -10,13 +10,13 @@ tags: [parse, syntax, loop, for, arrow]
 description: "'for' loop header is missing '=>' before its body expression"
 ---
 
-A `for` loop expression requires `=>` separating the loop header (and optional `fold` accumulator) from the loop body expression.
+A `for` loop expression requires `->` separating the loop header (and optional `fold` accumulator) from the loop body expression.
 
-This error occurs when a block or expression immediately follows `for ... in ...` without `=>`:
+This error occurs when a block or expression immediately follows `for ... in ...` without `->`:
 
 {.bad}
 ```kura
-fn render-list(items: Seq<String>) => {
+fn render-list(items: Seq<String>) -> {
   for _, item in items {
     #text(item)
   }
@@ -25,16 +25,16 @@ fn render-list(items: Seq<String>) => {
 
 ## Solution
 
-Insert `=>` between the `for` header (or `fold` clause) and the body expression:
+Insert `->` between the `for` header (or `fold` clause) and the body expression:
 
 {.good}
 ```kura
-fn render-list(items: Seq<String>) => {
-  for _, item in items => #text(item)
+fn render-list(items: Seq<String>) -> {
+  for _, item in items -> #text(item)
 }
 
-fn sum(xs: Seq<Int>): Int =>
-  for _, x in xs fold acc = 0 => acc + x
+fn sum(xs: Seq<Int>): Int ->
+  for _, x in xs fold acc = 0 -> acc + x
 ```
 
-Note that list comprehensions (`[ expr for x in xs ]`) use `[ ... ]` brackets and do not take `=>` or `fold`.
+Note that list comprehensions (`[ expr for x in xs ]`) use `[ ... ]` brackets and do not take `->` or `fold`.

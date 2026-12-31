@@ -12,7 +12,7 @@ Put the constraint in the file's leading comments, before any code. Only the fir
 ```kura
 //kura:build linux && (x86_64 || arm64) && !headless
 
-fn platform(): String => "linux"
+fn platform(): String -> "linux"
 ```
 
 The expression takes tag names, `!`, `&&`, `||` and parentheses. A tag that isn't set is false. A

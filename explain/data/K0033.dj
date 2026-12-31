@@ -16,10 +16,10 @@ This error occurs when `:` in the first element argument position is not followe
 
 {.bad}
 ```kura
-fn header() =>
+fn header() ->
   #text(:123, "Title")
 
-fn footer() =>
+fn footer() ->
   #text(:, "Footer")
 ```
 
@@ -29,6 +29,6 @@ Follow `:` with a valid kebab-case identifier as the first argument to the UI el
 
 {.good}
 ```kura
-fn header() =>
+fn header() ->
   #text(:page-title, "Title")
 ```

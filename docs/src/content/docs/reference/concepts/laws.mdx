@@ -21,15 +21,15 @@ If a witness breaks a law, the test run fails.
 
 ```kura
 concept Ord<T> {
-  compare: (T, T) => Int,
+  compare: (T, T) -> Int,
 
-  law reflexive(a: T) =>
+  law reflexive(a: T) ->
     compare(a, a) == 0
 
-  law antisymmetric(a: T, b: T) =>
+  law antisymmetric(a: T, b: T) ->
     (compare(a, b) == 0) == (compare(b, a) == 0)
 
-  law transitive(a: T, b: T, c: T) =>
+  law transitive(a: T, b: T, c: T) ->
     compare(a, b) <= 0 && compare(b, c) <= 0 implies compare(a, c) <= 0
 }
 ```

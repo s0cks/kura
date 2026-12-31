@@ -32,7 +32,7 @@ Attempting to bind a function inside a record literal triggers a compilation err
 // will produce a compilation error:
 let bad-record = {
   x: 10,
-  add: (x: Int, y: Int): Int =>
+  add: (x: Int, y: Int): Int ->
     x + y,
 }
 ```
@@ -50,7 +50,7 @@ type Position = {
   y: Int,
 }
 
-fn get-pos(): Position =>
+fn get-pos(): Position ->
   {
     x: 10,
     y: 20,
@@ -67,13 +67,13 @@ type Position = {
   z?: Int, // Sugar for Optional<Int>
 }
 
-fn get-pos-2d(): Position =>
+fn get-pos-2d(): Position ->
   {
     x: 10,
     y: 10,
   }
 
-fn get-pos-3d(): Position =>
+fn get-pos-3d(): Position ->
   {
     x: 10,
     y: 10,

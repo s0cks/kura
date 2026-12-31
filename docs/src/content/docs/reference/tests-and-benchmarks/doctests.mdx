@@ -16,7 +16,7 @@ Blocks in any other language (`text`, `c`, `bash`, ...) are only documentation.
 // assert(add(1, 2) == 3)
 // assert(add(-1, 1) == 0)
 // ```
-fn add(a: Int, b: Int): Int => a + b
+fn add(a: Int, b: Int): Int -> a + b
 ```
 
 Run them with `kura test`; doctests are on by default:
@@ -42,7 +42,7 @@ rendered. Use it for setup the reader doesn't need to see:
 // # let base = 40
 // assert(add(base, 2) == 42)
 // ```
-fn add(a: Int, b: Int): Int => a + b
+fn add(a: Int, b: Int): Int -> a + b
 ```
 
 The rendered example shows only the `assert` line.

@@ -18,7 +18,7 @@ This error occurs when attempting to assign directly to a member path on a recor
 
 {.bad}
 ```kura
-fn move-right(pos: Point): Point => {
+fn move-right(pos: Point): Point -> {
   pos.x = 10
   pos
 }
@@ -30,12 +30,12 @@ Use a record update expression (`{ record | field: value }`) to produce a new re
 
 {.good}
 ```kura
-fn move-right(pos: Point): Point => { pos | x: 10 }
+fn move-right(pos: Point): Point -> { pos | x: 10 }
 ```
 
 If you are updating a field relative to its existing value, Kura supports compound update operators inside record updates (such as `+=`, `-=`, `*=`, `/=`, and `%=`):
 
 {.good}
 ```kura
-fn advance(pos: Point): Point => { pos | x += 10 }
+fn advance(pos: Point): Point -> { pos | x += 10 }
 ```

@@ -37,10 +37,10 @@ names.
 | 4 | the same color type for a color, otherwise `Rect` |
 
 ```kura
-fn flip(p: Vec2): Vec2 => p.yx
-fn size-of(r: Rect): Vec2 => r.wh
-fn channels(c: Color): Vec3 => c.rgb
-fn swapped(c: Color): Color => c.bgra
+fn flip(p: Vec2): Vec2 -> p.yx
+fn size-of(r: Rect): Vec2 -> r.wh
+fn channels(c: Color): Vec3 -> c.rgb
+fn swapped(c: Color): Color -> c.bgra
 ```
 
 Swizzles read values. There is no swizzle assignment, since values are immutable.

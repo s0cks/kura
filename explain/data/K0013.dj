@@ -33,7 +33,7 @@ Wrap the expression in a `fn` declaration (such as a view or helper function), b
 
 {.good}
 ```kura
-fn main() => #text("Hello, world!")
+fn main() -> #text("Hello, world!")
 
 let result = compute(10, 20)
 

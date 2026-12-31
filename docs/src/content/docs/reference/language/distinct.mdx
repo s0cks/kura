@@ -10,7 +10,7 @@ won't accept one where the other is expected.
 type UserId = distinct Int
 type OrderId = distinct Int
 
-fn get-user(id: UserId): String => "user-{Int(id)}"
+fn get-user(id: UserId): String -> "user-{Int(id)}"
 
 test "distinct" {
   let id = UserId(7)
@@ -30,7 +30,7 @@ A `when` clause is checked once, when the value is constructed. `_` is the value
 ```kura
 type UserId = distinct Int when _ > 0
 
-fn admin(): UserId => UserId(1)
+fn admin(): UserId -> UserId(1)
 ```
 
 A constant that breaks the rule is a compile error. A run-time value that breaks it panics.

@@ -14,7 +14,7 @@ The parser encountered a token that cannot legally appear at the current positio
 
 {.bad}
 ```kura
-fn add(a: Int b: Int): Int => a + b
+fn add(a: Int b: Int): Int -> a + b
 ```
 
 ## Solution
@@ -23,7 +23,7 @@ Provide the expected syntax token (such as a [`,`]{.expected} between parameters
 
 {.good}
 ```kura
-fn add(a: Int, b: Int): Int => a + b
+fn add(a: Int, b: Int): Int -> a + b
 ```
 
 ::: note

@@ -16,7 +16,7 @@ This error occurs when a positional argument is followed by a named property, pu
 
 {.bad}
 ```kura
-fn greeting() =>
+fn greeting() ->
   #text("Hello, world!", fill: red)
 ```
 
@@ -26,6 +26,6 @@ Move the positional argument to the end of the argument list after all named and
 
 {.good}
 ```kura
-fn greeting() =>
+fn greeting() ->
   #text(fill: red, "Hello, world!")
 ```

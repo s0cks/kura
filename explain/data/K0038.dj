@@ -16,9 +16,9 @@ This error occurs when a function is declared with uppercase letters or undersco
 
 {.bad}
 ```kura
-fn renderHeader() => #text("Welcome")
+fn renderHeader() -> #text("Welcome")
 
-fn compute_offset(x: Int): Int => x + 4
+fn compute_offset(x: Int): Int -> x + 4
 ```
 
 ## Solution
@@ -27,7 +27,7 @@ Rename the function using lowercase `kebab-case`:
 
 {.good}
 ```kura
-fn render-header() => #text("Welcome")
+fn render-header() -> #text("Welcome")
 
-fn compute-offset(x: Int): Int => x + 4
+fn compute-offset(x: Int): Int -> x + 4
 ```

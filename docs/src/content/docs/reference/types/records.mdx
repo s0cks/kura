@@ -6,7 +6,7 @@ description: Named fields, construction, access and update.
 ```kura
 type User = { name: String, age: Int }
 
-fn birthday(u: User): User => { u | age += 1 }
+fn birthday(u: User): User -> { u | age += 1 }
 
 test "records" {
   let name = "Ada"

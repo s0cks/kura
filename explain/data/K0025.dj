@@ -23,7 +23,7 @@ let bad-arg = compute(_ + 1, 10)
 
 ## Solution
 
-Use `_` as a whole call argument for partial application, place the expression on the right side of a `|>` pipe, or write an explicit lambda `(x) => ...`:
+Use `_` as a whole call argument for partial application, place the expression on the right side of a `|>` pipe, or write an explicit lambda `(x) -> ...`:
 
 {.good}
 ```kura
@@ -31,5 +31,5 @@ let add-ten = add(_, 10)
 
 let piped = 5 |> _ + 1
 
-let mapped = (x) => compute(x + 1, 10)
+let mapped = (x) -> compute(x + 1, 10)
 ```

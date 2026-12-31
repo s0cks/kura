@@ -9,7 +9,7 @@ import PropertyTable from "../../../../components/PropertyTable.astro";
 A divider or rule. It is painted as a box, so give it a `fill`.
 
 ```kura
-fn view(): Node =>
+fn view(): Node ->
   #surface(direction: "column", gap: 4px) {
     #text("above")
     #line(fill: black)

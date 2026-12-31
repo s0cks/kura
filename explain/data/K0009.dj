@@ -25,7 +25,7 @@ It also occurs when a return type annotation is provided without an explicit par
 
 {.bad}
 ```kura
-fn default_padding: Float =>  {
+fn default_padding: Float ->  {
   8.0
 }
 ```
@@ -40,7 +40,7 @@ fn greet() {
   #text("Hello")
 }
 
-fn default_padding() => Float {
+fn default_padding() -> Float {
   8.0
 }
 ```

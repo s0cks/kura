@@ -16,7 +16,7 @@ This error occurs when `assert` is used inside a regular `fn` or nested inside a
 
 {.bad}
 ```kura
-fn check(x: Int): Int => {
+fn check(x: Int): Int -> {
   assert(x > 0)
   x
 }

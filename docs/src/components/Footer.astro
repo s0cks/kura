@@ -1,11 +1,16 @@
 ---
 
-const lastUpdated = "000000";
+const lastUpdated = "2026-12-31";
+// Compiler commit these docs were last checked against.
+const commit = "3bd0f05";
 ---
 
 <footer class="full-width-footer">
   <span class="copyright">© {new Date().getFullYear()} @s0cks.</span>
-  <span class="last-updated">Last Updated: {lastUpdated}</span>
+  <span class="last-updated">
+    Last Updated: {lastUpdated} ·
+    <a href={`https://github.com/s0cks/kura/commit/${commit}`}>{commit}</a>
+  </span>
 </footer>
 
 <style>

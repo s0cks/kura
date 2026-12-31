@@ -16,7 +16,7 @@ This error occurs when a block, argument list, sequence, record, or generic type
 
 {.bad}
 ```kura
-fn compute(x: Int, y: Int: Int => {
+fn compute(x: Int, y: Int: Int -> {
   let items = [1, 2, 3
   x + y
 }
@@ -28,7 +28,7 @@ Match every opening delimiter with its closing counterpart:
 
 {.good}
 ```kura
-fn compute(x: Int, y: Int): Int => {
+fn compute(x: Int, y: Int): Int -> {
   let items = [1, 2, 3]
   x + y
 }

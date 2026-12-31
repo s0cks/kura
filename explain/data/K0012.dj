@@ -20,9 +20,9 @@ This error occurs when `_` is used where a binding or declaration name is expect
 ```kura
 let _ = compute()
 
-fn _(x: Int): Int => x + 1
+fn _(x: Int): Int -> x + 1
 
-fn add(_: Int, y: Int): Int => y
+fn add(_: Int, y: Int): Int -> y
 ```
 
 ## Solution
@@ -33,9 +33,9 @@ Give the declaration a valid identifier name, or prefix it with an underscore if
 ```kura
 let _result = compute()
 
-fn identity(x: Int): Int => x + 1
+fn identity(x: Int): Int -> x + 1
 
-fn add(_x: Int, y: Int): Int => y
+fn add(_x: Int, y: Int): Int -> y
 ```
 
 If you are destructuring a record, matching a variant, or iterating in a `for` loop and want to discard a value, use `_` in a pattern position instead of a bare `let _` binding:
@@ -44,5 +44,5 @@ If you are destructuring a record, matching a variant, or iterating in a `for` l
 ```kura
 let { status, ..._ } = response
 
-for _, item in items => #text(item)
+for _, item in items -> #text(item)
 ```

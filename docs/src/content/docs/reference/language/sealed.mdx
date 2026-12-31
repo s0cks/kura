@@ -9,7 +9,7 @@ the module that declares it. Write them in that order: `pub sealed`.
 ```kura
 pub sealed type Token = { id: Int }
 
-pub fn issue(id: Int): Token => { id: }
+pub fn issue(id: Int): Token -> { id: }
 ```
 
 | Sealed | Other modules can't |

@@ -11,8 +11,8 @@ Kura provides pipeline and composition operators to express multi-step data tran
 | :--- | :--- | :--- |
 | `x \|> f()` | Forward pipe | Evaluates immediately: passes `x` as the first argument to `f`. |
 | `f <\| x` | Reverse application | Evaluates immediately: applies `f` to `x` (`f(x)`). |
-| `f >> g` | Forward composition | Returns a new function `x => g(f(x))`. |
-| `f << g` | Reverse composition | Returns a new function `x => f(g(x))`. |
+| `f >> g` | Forward composition | Returns a new function `x -> g(f(x))`. |
+| `f << g` | Reverse composition | Returns a new function `x -> f(g(x))`. |
 | `_` | Placeholder | Targets non-first argument positions or inline stage expressions. |
 
 ## Forward Pipe (`|>`)
@@ -20,7 +20,7 @@ Kura provides pipeline and composition operators to express multi-step data tran
 The forward pipe operator (`|>`) evaluates its left-hand expression and passes the result as the **first argument** to the function call on the right:
 
 ```kura
-fn piped(p: Position): Message =>
+fn piped(p: Position): Message ->
   p |> Click()
 
 // Lowers directly to:
@@ -48,9 +48,9 @@ Unlike `|>`, which evaluates immediately, `>>` and `<<` are **compositional oper
 The examples below use these helpers:
 
 ```kura
-fn add(a: Int, b: Int): Int => a + b
-fn mul(a: Int, b: Int): Int => a * b
-fn div(a: Int, b: Int): Int => a / b
+fn add(a: Int, b: Int): Int -> a + b
+fn mul(a: Int, b: Int): Int -> a * b
+fn div(a: Int, b: Int): Int -> a / b
 ```
 
 ### Forward Composition (`>>`)
@@ -109,3 +109,24 @@ let message = Click <| center-bounds <| scale-dimensions(raw-coords)
 ```
 
 Forward (`|>`) and reverse (`<|`) application cannot be mixed in the same unparenthesized chain; wrap sub-chains in parentheses when combining directions (for example, `f <| (x |> g())`).
+
+## Success and Error Tracks
+
+These operators act on [failible values](/kura/reference/control-flow/errors/).
+
+| | Eager | Eager reverse | Composition | Composition reverse |
+| :--- | :--- | :--- | :--- | :--- |
+| Non-errors | `x \|?> f()` | `f <?\| x` | `f ?> g` | `g <? f` |
+| Errors | `x \|!> f()` | `f <!\| x` | `f !> g` | `g <! f` |
+
+The non-error track passes an `Error` through unchanged. The error track calls its stage with the error and passes other values through. Both tracks test only for `Error`, so `None` follows the non-error track.
+
+### Fork
+
+`|:>` (eager) and `:>` (composition) take one input and two branches.
+
+```kura
+let n = parse-positive(7) |:> ((x: Int) -> x + 10) : ((err: Error) -> -1)
+```
+
+For channels, see [Streams](/kura/reference/concurrency/streams/).

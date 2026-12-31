@@ -110,6 +110,11 @@ export default defineConfig({
               ],
             },
             {
+              label: "Concurrency",
+              collapsed: true,
+              items: [{ autogenerate: { directory: "reference/concurrency" } }],
+            },
+            {
               label: "Concepts",
               collapsed: true,
               items: [{ autogenerate: { directory: "reference/concepts" } }],

@@ -17,7 +17,7 @@ In Kura, `when condition { body }` evaluates `body` when `condition` is true and
 {.bad}
 ```kura
 // Triggers K0060
-fn greet(show: Bool): String? =>
+fn greet(show: Bool): String? ->
   if show {
     "Hello World"
   } else {
@@ -29,7 +29,7 @@ Replace `if ... else { None }` with `when`:
 
 {.good}
 ```kura
-fn greet(show: Bool): String? =>
+fn greet(show: Bool): String? ->
   when show {
     "Hello World"
   }

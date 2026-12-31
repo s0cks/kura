@@ -28,7 +28,7 @@ file's base name unless you rename it with `as`:
 use "health.kui"                // qualified as `health`
 use "health.kui" as hp          // qualified as `hp`
 
-fn bar(h: hp.Health): Int => hp.percent(h)
+fn bar(h: hp.Health): Int -> hp.percent(h)
 ```
 
 Unqualified imports are not supported. Paths resolve relative to the file that contains the `use`.
@@ -41,9 +41,9 @@ Unqualified imports are not supported. Paths resolve relative to the file that c
 // health.kui
 pub type Health = { current: Int, max: Int }
 
-pub fn percent(h: Health): Int => h.current * 100 / h.max
+pub fn percent(h: Health): Int -> h.current * 100 / h.max
 
-fn helper(x: Int): Int => x + 1
+fn helper(x: Int): Int -> x + 1
 ```
 
 <Aside type="caution">
@@ -98,14 +98,14 @@ mount inv
 type Message = Reset
 type State = { value: Int }
 
-fn init(): State => { value: 0 }
+fn init(): State -> { value: 0 }
 
-fn update(msg: Message, state: State): State =>
+fn update(msg: Message, state: State): State ->
   match msg {
-    Reset => { state | value: 0 }
+    Reset -> { state | value: 0 }
   }
 
-fn view(state: State): Node => #block {
+fn view(state: State): Node -> #block {
   #inv
 }
 ```
@@ -117,7 +117,7 @@ fn view(state: State): Node => #block {
 | `type Message` | the member `inv.Message` |
 | `type State` | the field `inv: inv.State` |
 | `fn init` | `inv: inv.init()` in the record it returns |
-| `fn update` | first in the `match msg`, the arm `inv.Message => { state \| inv: inv.update(msg, state.inv) }` |
+| `fn update` | first in the `match msg`, the arm `inv.Message -> { state \| inv: inv.update(msg, state.inv) }` |
 | `#inv` | `inv.view(state.inv)` |
 
 The pattern `inv.Message` matches a message of that type, whatever its variant.
@@ -159,13 +159,13 @@ HUD widget, with its own `view`:
 
 ```kura
 // health-bar.kui
-fn view(hp: Int): Content =>
+fn view(hp: Int): Content ->
   #progress(max: 100, hp)
 ```
 
 ```kura
 // map.kui
-fn view(): Content =>
+fn view(): Content ->
   #block(width: 160px, height: 160px) {
     #text("Minimap")
   }
@@ -173,7 +173,7 @@ fn view(): Content =>
 
 ```kura
 // hotbar.kui
-fn view(): Content =>
+fn view(): Content ->
   #block(direction: "row", gap: 4px) {
     #button { #text("1") }
     #button { #text("2") }

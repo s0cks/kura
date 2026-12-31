@@ -18,7 +18,7 @@ This error occurs when a `set` rule is missing its target name or argument list,
 ```kura
 set (fill: black)
 
-fn helper() => {
+fn helper() -> {
   set view(fill: white)
   #text("Invalid placement")
 }
@@ -32,7 +32,7 @@ Specify a valid element name and parenthesized property arguments, and place `se
 ```kura
 set button(fill: black)
 
-fn view() =>
+fn view() ->
   set view(fill: white)
   #button("Click me")
 ```

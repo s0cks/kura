@@ -1,0 +1,69 @@
+---
+title: Channels
+description: Go-style channels for coroutines, with send, receive, close and select.
+---
+
+Channels pass values between coroutines.
+
+## Creating Channels
+
+`channel(N)` creates a channel that buffers `N` values. `channel(0)` is unbuffered: a send waits for a receiver.
+
+```kura
+let ch: chan Int = channel(2)
+```
+
+| Type | Allows |
+| :--- | :--- |
+| `chan T` | send and receive |
+| `chan<- T` | send only |
+| `<-chan T` | receive only |
+
+## Send, Receive and Close
+
+| Expression | Result |
+| :--- | :--- |
+| `(ch <- v)` | `None!` |
+| `(<-ch)` | `T!` |
+| `close(ch)` | `None!`; closing twice is an `Error` |
+| `(ch <?- v)` | Does not wait: `true`, `false` if it would block, or `Error` if closed |
+| `(<?-ch)` | Does not wait: the value, `None` if empty, or `Error` if closed |
+
+Wrap a receive in parentheses before applying `!`. `(<-ch)!` propagates the result of the receive, while `<-ch!` applies `!` to the channel.
+
+Waiting operations are used inside a `co fn` (or a test). They are not allowed in `view`, in `defer`, or at the top level.
+
+```kura
+co fn run(): Int! -> {
+  let ch: chan Int = channel(1)
+  defer close(ch)
+
+  (ch <- 7)!
+  (<-ch)!
+}
+```
+
+## `spawn`
+
+`spawn` starts a coroutine.
+
+```kura
+spawn(() -> {
+  (ch <- 99)
+  None
+})
+```
+
+## `select`
+
+`select` runs the arm of whichever operation is ready. If several are ready, one is picked at random. A `_` arm makes it non-blocking.
+
+```kura
+let result = select {
+  <-a -> "got-a",
+  <-b -> "got-b",
+  _   -> "idle",
+}
+```
+
+Use `let x = <-ch -> ...` to bind the received value. Send arms are written `ch <- v -> ...`.

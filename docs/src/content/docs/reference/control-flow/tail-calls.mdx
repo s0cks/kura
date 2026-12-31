@@ -1,0 +1,17 @@
+---
+title: Recursion and Tail Calls
+description: Self-recursive tail calls compile to loops.
+---
+
+A named function that calls itself in tail position is compiled to a jump, so it runs in constant stack space.
+
+```kura
+fn sum-to(n: Int, acc: Int): Int ->
+  if n <= 0 { acc } else { sum-to(n - 1, acc + n) }
+```
+
+`match` arms can be tail positions too. A `co fn` can loop this way, which suits long-running actors.
+
+Only direct self-calls are optimized. Mutual recursion, recursive lambdas and calls that are not in tail position still use the stack.
+
+`defer` blocks that are active at a tail call run before the jump, once per iteration.

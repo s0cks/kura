@@ -100,15 +100,15 @@ This is the whole of a small, complete doc (`explain/data/K0040.dj`):
 
 ````text
 Function declarations require an explicit `: ReturnType` annotation between the parameter list
-`(...)` and `=>`.
+`(...)` and `->`.
 
 ## Example
 
-This error occurs when `=>` immediately follows the parameter list:
+This error occurs when `->` immediately follows the parameter list:
 
 {.bad}
 ```kura
-fn add(a: Int, b: Int) => a + b
+fn add(a: Int, b: Int) -> a + b
 ```
 
 ## Solution
@@ -117,7 +117,7 @@ Add `: Type` after the parameter list:
 
 {.good}
 ```kura
-fn add(a: Int, b: Int): Int => a + b
+fn add(a: Int, b: Int): Int -> a + b
 ```
 ````
 

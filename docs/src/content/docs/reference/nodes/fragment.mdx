@@ -17,7 +17,7 @@ import Example from "../../../../components/Example.astro";
 <Example heading="Example #1">
 
 ```kura
-fn view(state: State): Node =>
+fn view(state: State): Node ->
   #fragment {
     #text(state.count)
     #button(on-click: Increment) { #text("Increment") }
@@ -31,7 +31,7 @@ Returning `None` or when using `when` expressions behave identically to an empty
 <Example heading="Example #2">
 
 ```kura
-fn my-helper(x: Int): Content =>
+fn my-helper(x: Int): Content ->
   when x > 0 {
     #text("Hello World")
   }
@@ -40,7 +40,7 @@ fn my-helper(x: Int): Content =>
 Is identical to
 
 ```kura
-fn my-helper(x: Int): Content =>
+fn my-helper(x: Int): Content ->
   if x > 0 {
     #text("Hello World")
   } else {
@@ -51,7 +51,7 @@ fn my-helper(x: Int): Content =>
 Or
 
 ```kura
-fn my-helper(x: Int): Content =>
+fn my-helper(x: Int): Content ->
   if x > 0 {
     #text("Hello World")
   } else {

@@ -4,7 +4,7 @@ description: Literals, interpolation and conversion.
 ---
 
 ```kura
-fn greet(name: String, count: Int): String => "Hello, {name}. You have {count}."
+fn greet(name: String, count: Int): String -> "Hello, {name}. You have {count}."
 
 test "strings" {
   assert("ab" + "cd" == "abcd")

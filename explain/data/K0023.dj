@@ -25,6 +25,6 @@ Break deeply nested expressions into intermediate `let` bindings or smaller help
 
 {.good}
 ```kura
-fn step-a(x: Int): Int => x + 1
-fn step-b(x: Int): Int => step-a(x) * 2
+fn step-a(x: Int): Int -> x + 1
+fn step-b(x: Int): Int -> step-a(x) * 2
 ```

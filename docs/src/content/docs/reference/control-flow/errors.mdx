@@ -1,0 +1,57 @@
+---
+title: Error Handling
+description: The Error type, failible types (T!), propagation with !, and recovery with !!.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Errors in Kura are values. There is no `try`/`catch`.
+
+## `Error`
+
+`Error` is a distinct type over `String`, so a plain string is never mistaken for a failure.
+
+```kura
+let e = Error("not allowed")
+let message = String(e)
+```
+
+## Failible Types
+
+| Type | Meaning |
+| :--- | :--- |
+| `T!` | `T \| Error` |
+| `T?!` or `T!?` | A flat union of `T`, `None` and `Error` |
+
+```kura
+fn check(allow: Bool): String! ->
+  if allow { "Hello World" } else { Error("not allowed") }
+```
+
+## Propagation (`!`)
+
+A postfix `!` unwraps a success value. If the value is an `Error`, the enclosing function returns it immediately.
+
+```kura
+fn forward(allow: Bool): String! ->
+  check(allow)!
+```
+
+`!` must be on the same line as its operand, and the operand must be failible.
+
+## Coalescing (`!!`)
+
+`!!` works like `??`, but applies when the left side is an `Error`.
+
+```kura
+let a = check(false) !! "fallback"
+let b = check(false) !! (err) -> "recovered"
+```
+
+A one-parameter lambda written directly on the right is called with the error. Anything else is used as the fallback value.
+
+<Aside type="caution">
+A named function on the right of `!!` is not called. Write `x !! (e) -> recover(e)`.
+</Aside>
+
+`!` and `!!` react only to `Error`. Use `??` for `None`.
