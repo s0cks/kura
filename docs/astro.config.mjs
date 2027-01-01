@@ -130,15 +130,6 @@ export default defineConfig({
               items: [{ autogenerate: { directory: "reference/commands" } }],
             },
             {
-              label: "Tests & Benchmarks",
-              collapsed: true,
-              items: [
-                {
-                  autogenerate: { directory: "reference/tests-and-benchmarks" },
-                },
-              ],
-            },
-            {
               label: "UI Primitives",
               collapsed: true,
               items: [
@@ -187,6 +178,14 @@ export default defineConfig({
                 { label: "???", slug: "reference/language/todo" },
                 { label: "Build Tags", slug: "reference/language/build-tags" },
               ],
+            },
+            {
+              label: "Tests",
+              slug: "reference/tests",
+            },
+            {
+              label: "Benchmarks",
+              slug: "reference/benchmarks",
             },
             {
               label: "Tooling",

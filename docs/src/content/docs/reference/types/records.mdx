@@ -1,26 +1,425 @@
 ---
 title: Records
-description: Named fields, construction, access and update.
+description: Structural product types, optional fields, pattern destructuring, and row polymorphism in Kura.
 ---
 
+Records are Kura's primary composite data structure. 
+
+## Basic Shape
+
+A record shape defines a set of named fields and their types, written inside curly braces `{ ... }`.
+
+Field names follow Kura's `kebab-case` convention.
+
 ```kura
-type User = { name: String, age: Int }
+type Pos = {
+  x: Float,
+  y: Float,
+}
 
-fn birthday(u: User): User -> { u | age += 1 }
-
-test "records" {
-  let name = "Ada"
-  let user: User = { name:, age: 36 }
-  assert(birthday(user).age == 37)
-  assert(user.age == 36)
+type User = {
+  id: Int,
+  display-name: String,
+  active: Bool,
 }
 ```
 
-- `name:` with no value uses the variable of the same name.
-- `{ u | field: value }` returns a changed copy. Records are immutable.
-- `{ ...other, field: value }` builds a new record from another one's fields.
-- Records can be destructured and matched. See
-  [spread, rest and destructuring](/kura/reference/language/spread-rest-ranges/).
+### Construction
 
-Fields can be marked [`ghost`](/kura/reference/language/ghost/), and a type can be
-[`sealed`](/kura/reference/language/sealed/).
+You can construct a record by providing values for *all required* fields.
+
+```kura
+let origin: Pos = { x: 0.0, y: 0.0 }
+
+let user: User = {
+  id: 101,
+  display-name: "s0cks",
+  active: true,
+}
+```
+
+### Field Access
+
+You can access record fields using dot notation.
+
+```kura
+let user: User = {
+  id: 101,
+  display-name: "s0cks",
+  active: true,
+}
+
+let user-name = user.display-name
+``` 
+
+### Updates
+
+Records are immutable by default. 
+
+You can produce a new record with updated fields by applying a record update.
+
+```kura
+let user: User = {
+  id: 101,
+  display-name: "s0cks",
+  active: true,
+}
+
+let deactivated-user = { user | active: false }
+// {
+//   id: 101,
+//   display-name: "s0cks",
+//   active: false,
+// }
+```
+
+The following forms are valid operators when updating a record:
+
+| Operator | Description |
+|:---|:---|
+| `{ record \| field: value }` | Sets the field to the specified value |
+| `{ record \| field += value }` | Adds the value to the specified field |
+| `{ record \| field -= value }` | Subtracts the value from the specified field |
+| `{ record \| field *= value }` | Multiplies the specified field by the value |
+| `{ record \| field /= value }` | Divides the specified field by the value |
+
+You can also apply an update to a nested field.
+
+```kura
+type Pos = { x: Int, y: Int }
+
+type Entity = {
+  id: String,
+  pos: Pos,
+}
+
+let player: Entity = {
+  id: "player",
+  pos: { x: 10, y: 111 },
+}
+// {
+//   id: "player",
+//   pos: {
+//     x: 10,
+//     y: 111,
+//   },
+// }
+
+let updated-player = { player | pos.x += 32 }
+// {
+//   id: "player",
+//   pos: {
+//     x: 42,
+//     y: 111,
+//   },
+// }
+```
+
+---
+
+## Optional Fields
+
+Fields marked with a trailing `?` (shorthand for `Optional<T>`) are optional.
+
+```kura
+type Tooltip = {
+  text: String,
+  delay-ms: Int?,
+  anchor: String?,
+}
+
+let basic: Tooltip = {
+  text: "Save file",
+}
+// {
+//   text: "Save file",
+//   delay-ms: None,
+//   anchor: None,
+// }
+
+let delayed: Tooltip = {
+  text: "Close window",
+  delay-ms: 250,
+}
+// {
+//   text: "Close window",
+//   delay-ms: 250,
+//   anchor: None,
+// }
+```
+
+### Null-Coalescing
+
+To safely read an optional field, you can use the null-coalescing operator `??`.
+
+```kura
+type Tooltip = {
+  text: String,
+  anchor: String?,
+}
+
+let tooltip: Tooltip = {
+  text: "Open",
+}
+
+let anchor = tooltip.anchor ?? "left" // "left"
+```
+
+### Safe Navigation
+
+To safely read a nested record's value you can combine the safe-navigation operator `?.` with the null-coalescing operator `??`.
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+type Tooltip = {
+  text: String,
+  anchor: String?,
+  pos: Pos?,
+}
+
+let tooltip: Tooltip = {
+  text: "Open",
+}
+// {
+//   text: "Open",
+//   anchor: None,
+//   pos: None,
+// }
+
+let x = tooltip.pos?.x ?? 100 // 100
+
+let new-tooltip: Tooltip = {
+  text: "Open File",
+  pos: {
+    x: 10,
+    y: 10,
+  },
+}
+// {
+//   text: "Open File",
+//   anchor: None,
+//   pos: {
+//     x: 10,
+//     y: 10,
+//   }
+// }
+
+let new-x = new-tooltip.pos?.x ?? 100 // 10
+```
+
+---
+
+## Destructuring
+
+Records can be destructured to extract fields into the current scope.
+
+### Let Bindings
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+let pos = { x: 10, y: 10 }
+let { x, y } = pos // x = 10, y = 10
+```
+
+### Function Parameters
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+fn format-pos({ x, y }: Pos): String ->
+  "({x}, {y})"
+
+let pos = { x: 11, y: 101 }
+let formatted-pos = format-pos(pos) // (11, 101)
+```
+
+### Match 
+
+```kura
+type User = {
+  id: String,
+  name: String?,
+  active: Bool,
+}
+
+fn label(u: User): String ->
+  match u {
+    { id, active: true, name } -> "{name} (online)",
+    { id, active: false, name } -> "{name} (offline)",
+  }
+
+let user = {
+  id: "my-user-id",
+  name: "s0cks",
+  active: true,
+}
+
+let user-label = label(user) // "s0cks (online)"
+```
+
+---
+
+## Merging
+
+You can combine records together during construction using `+`.
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+type Rect = {
+  pos: Pos,
+  width: Int,
+  height: Int,
+}
+
+let rect: Rect = { width: 120, height: 32 } + { pos: { x: 32, y: 64, }, }
+// {
+//   pos: {
+//     x: 32,
+//     y: 64,
+//   },
+//   width: 120,
+//   height: 32,
+// }
+```
+
+---
+
+## Spreading
+
+You can use the spread operator `...` to copy properties into a new record.
+
+The *last property defined* is the value.
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+type Rect = {
+  x: Int,
+  y: Int,
+  width: Int,
+  height: Int,
+}
+
+let pos: Pos = { x: 44, y: 191 }
+
+let rect-one: Rect = { ...pos, width: 120, height: 32 }
+// {
+//   x: 44,
+//   y: 191,
+//   width: 120,
+//   height: 32,
+// }
+
+let rect-two: Rect = { ...pos, x: 99, width: 120, height: 32 }
+// {
+//   x: 99,
+//   y: 191,
+//   width: 120,
+//   height: 32,
+// }
+```
+
+---
+
+## Punning
+
+When constructing a record you can use a pun as shorthand for same names.
+
+To pun a record field, you omit the value.
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+type Rect = {
+  x: Int,
+  y: Int,
+  width: Int,
+  height: Int,
+}
+
+fn create-rect({ x, y }: Pos, width: Int, height: Int): Rect ->
+  {
+    x:,
+    y:,
+    width:,
+    height:,
+  }
+
+let pos: Pos = { x: 44, y: 191, }
+
+let rect-one = create-rect(pos, 120, 32)
+// {
+//   x: 44,
+//   y: 191,
+//   width: 120,
+//   height: 32,
+// }
+```
+
+The colon `:` is required when punning.
+
+```kura
+{
+  x:,
+  y, // will error during compilation
+  width:,
+  height:,
+}
+```
+
+---
+
+## Row Polymorphism
+
+Row polymorphism lets functions accept any Record that contains *at least* a required set of fields,
+preserving the rest of the record's fields through the type system without losing type information.
+
+```kura
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+type Entity = {
+  name: String,
+  x: Int,
+  y: Int,
+}
+
+fn get-translated-pos(pos: Pos, dir: Pos): Pos ->
+  {
+    pos |
+    x += dir.x,
+    y += dir.y,
+  }
+
+let player: Entity = {
+  name: "Hero",
+  x: 230,
+  y: 111,
+}
+
+let dir: Pos = { x: 0, y: 22, }
+let new-player-pos = get-translated-pos(player, dir) // { x: 230, y: 133 }
+```
