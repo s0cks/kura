@@ -1,3 +1,8 @@
+macro scoped-channel ($name:ident: $ty:type = $init:expr) -> {
+  let $name: chan $ty = channel($init)
+  defer close($name)
+}
+
 // 1. Synchronous Tail-Call Optimization (TCO)
 fn sum-to(n: Int, acc: Int): Int ->
   if n <= 0 {
@@ -61,50 +66,16 @@ co fn accumulator-actor(rx: <-chan Int, out: chan<- Int, total: Int): None! -> {
   }
 }
 
-co fn run-actor-test(): Int! -> {
-  let inbox: chan Int = channel(16)
-  let outbox: chan Int = channel(4)
-  defer close(inbox)
-  defer close(outbox)
-
-  spawn(() -> accumulator-actor(inbox, outbox, 0))
-
-  (inbox <- 10)!
-  (inbox <- 25)!
-  (inbox <- -1)!   // flush batch 1 -> 35
-  let first = (<-outbox)!
-
-  (inbox <- 7)!
-  (inbox <- 8)!
-  (inbox <- -1)!   // flush batch 2 -> 15
-  let second = (<-outbox)!
-
-  first + second
-}
-
-test "co fn actor with TCO maintains state across messages" {
-  assert((run-actor-test() !! -1) == 50)
-}
-
 // 4. Stream Forwarding (`~>`, `<~`), Auto-Lifting, Merge (`|`), Zip (`&`), Fork (`~:>`), Spill (`~=>`), & Blackhole (`_`)
 co fn run-stream-topology(): Int! -> {
-  let src-a: chan Int = channel(8)
-  let src-b: chan Int = channel(8)
-  let valid-tx: chan Int = channel(8)
-  let err-tx: chan Error = channel(8)
-  let sink1: chan Int = channel(8)
-  let sink2: chan Int = channel(8)
-  let spill-tx: chan Int = channel(1)
-  let drain-tx: chan Int = channel(8)
-
-  defer close(src-a)
-  defer close(src-b)
-  defer close(valid-tx)
-  defer close(err-tx)
-  defer close(sink1)
-  defer close(sink2)
-  defer close(spill-tx)
-  defer close(drain-tx)
+  scoped-channel!(src-a: Int = 8)
+  scoped-channel!(src-b: Int = 8)
+  scoped-channel!(valid-tx: Int = 8)
+  scoped-channel!(err-tx: Error = 8)
+  scoped-channel!(sink1: Int = 8)
+  scoped-channel!(sink2: Int = 8)
+  scoped-channel!(spill-tx: Int = 1)
+  scoped-channel!(drain-tx: Int = 1)
 
   // Merge `src-a | src-b`, auto-lift `parse-positive`, and fork valid vs error items (`~:>`)
   src-a | src-b
@@ -119,8 +90,7 @@ co fn run-stream-topology(): Int! -> {
   _ <~ drain-tx
 
   // Non-blocking spill pipe `~=>` drops items when `spill-tx` (capacity 1) is full
-  let noisy: chan Int = channel(8)
-  defer close(noisy)
+  scoped-channel!(noisy: Int = 8)
   noisy ~=> spill-tx
 
   (src-a <- 4)!
@@ -147,13 +117,9 @@ co fn run-stream-topology(): Int! -> {
 }
 
 co fn run-zip-test(): Int! -> {
-  let left: chan Int = channel(4)
-  let right: chan Int = channel(4)
-  let zipped: chan (Int, Int) = channel(4)
-  defer close(left)
-  defer close(right)
-  defer close(zipped)
-
+  scoped-channel!(left: Int = 4)
+  scoped-channel!(right: Int = 4)
+  scoped-channel!(zipped: (Int, Int) = 4)
   left & right ~> zipped
 
   (left <- 3)!
@@ -169,4 +135,26 @@ test "stream merge, fork, broadcast, spill, and blackhole sink" {
 
 test "stream zip combinator" {
   assert((run-zip-test() !! -1) == 12)
+}
+
+co fn run-actor-test(): Int! -> {
+  scoped-channel!(inbox: Int = 16)
+  scoped-channel!(outbox: Int = 4)
+  spawn(() -> accumulator-actor(inbox, outbox, 0))
+
+  (inbox <- 10)!
+  (inbox <- 25)!
+  (inbox <- -1)!   // flush batch 1 -> 35
+  let first = (<-outbox)!
+
+  (inbox <- 7)!
+  (inbox <- 8)!
+  (inbox <- -1)!   // flush batch 2 -> 15
+  let second = (<-outbox)!
+
+  first + second
+}
+
+test "co fn actor with TCO maintains state across messages" {
+  assert((run-actor-test() !! -1) == 50)
 }

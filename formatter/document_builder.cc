@@ -3,9 +3,11 @@
 #include <iostream>
 #include <rang.hpp>
 
+#include "channel.h"
 #include "compiler/frontend/cst/cst.h"
 #include "formatter/config.h"
 #include "formatter/document.h"
+#include "pipe.h"
 
 namespace kura::fmt {
 using Name = cst::Name;
@@ -82,6 +84,201 @@ struct Parts {
   }
 };
 
+auto FragmentKindToString(const FragmentKind kind) -> std::string_view {
+  switch (kind) {
+    case FragmentKind::kIdent:
+      return "ident";
+    case FragmentKind::kExpr:
+      return "expr";
+    case FragmentKind::kType:
+      return "type";
+    case FragmentKind::kStmt:
+      return "stmt";
+    case FragmentKind::kBlock:
+      return "block";
+    case FragmentKind::kPattern:
+      return "pat";
+    case FragmentKind::kLiteral:
+      return "lit";
+    case FragmentKind::kToken:
+      return "tt";
+    default:
+      return "tt";
+  }
+}
+
+auto DelimPair(const cst::Token::Kind open_delim) -> std::pair<std::string_view, std::string_view> {
+  if (open_delim == cst::Token::kLBrack)
+    return {"[", "]"};
+  if (open_delim == cst::Token::kLBrace)
+    return {"{", "}"};
+  return {"(", ")"};
+}
+
+// Determines whether a space is needed between two adjacent tokens inside a TokenTree / MacroPattern.
+auto NeedsSpaceBetween(const cst::Token::Kind prev, const cst::Token::Kind next) -> bool {
+  using K = cst::Token;
+  if (prev == K::kInvalid || next == K::kInvalid)
+    return false;
+  if (prev == K::kDollar || prev == K::kHash || prev == K::kDirective || prev == K::kDot || prev == K::kQDot)
+    return false;
+  if (next == K::kComma || next == K::kColon || next == K::kDot || next == K::kQDot || next == K::kBang ||
+      next == K::kQMark || next == K::kRParen || next == K::kRBrack || next == K::kRBrace)
+    return false;
+  if (prev == K::kLParen || prev == K::kLBrack)
+    return false;
+  if ((prev == K::kIdent || prev == K::kUpperIdent) && (next == K::kLParen || next == K::kLBrack))
+    return false;
+  return true;
+}
+
+auto FormatTokenTreeSlice(const SourceFile& source, const std::vector<TokenTree>& trees, uint32_t tab_width)
+    -> NodePtr {
+  Parts parts{};
+  cst::Token::Kind prev_kind = cst::Token::kInvalid;
+
+  for (size_t i = 0; i < trees.size(); ++i) {
+    const auto& tt = trees[i];
+    if (tt.kind == TokenTree::kToken) {
+      if (NeedsSpaceBetween(prev_kind, tt.token.kind))
+        parts.push_back(" ");
+
+      const auto& src = tt.token.source != nullptr ? *tt.token.source : source;
+      parts.push_back(std::string(src.GetText(tt.token.span)));
+      prev_kind = tt.token.kind;
+    } else {
+      const auto [open_str, close_str] = DelimPair(tt.open_delim);
+      if (NeedsSpaceBetween(prev_kind, tt.open_delim))
+        parts.push_back(" ");
+
+      if (tt.children.empty()) {
+        parts.push_back(open_str);
+        parts.push_back(close_str);
+      } else if (tt.open_delim == cst::Token::kLBrace) {
+        // Multi-line braced block inside macro body or trailing `$body`
+        // Group children by source line so multi-statement macro blocks format cleanly
+        std::vector<NodePtr> lines{};
+        std::vector<TokenTree> current_line{};
+        uint32_t last_line = source.GetPosition(tt.children.front().span.begin).line;
+
+        for (const auto& child : tt.children) {
+          const uint32_t line = source.GetPosition(child.span.begin).line;
+          if (!current_line.empty() && line > last_line) {
+            lines.push_back(FormatTokenTreeSlice(source, current_line, tab_width));
+            current_line.clear();
+          }
+          current_line.push_back(child);
+          last_line = source.GetPosition(child.span.end).line;
+        }
+        if (!current_line.empty())
+          lines.push_back(FormatTokenTreeSlice(source, current_line, tab_width));
+
+        parts.push_back(NewConcat({
+            NewText("{"),
+            NewIndent(tab_width, NewConcat({
+                                     NewHardLine(),
+                                     Punctuate(NewHardLine(), lines),
+                                 })),
+            NewHardLine(),
+            NewText("}"),
+        }));
+      } else {
+        parts.push_back(open_str);
+        parts.push_back(FormatTokenTreeSlice(source, tt.children, tab_width));
+        parts.push_back(close_str);
+      }
+
+      prev_kind = (tt.open_delim == cst::Token::kLParen) ? cst::Token::kRParen
+                : (tt.open_delim == cst::Token::kLBrack) ? cst::Token::kRBrack
+                                                         : cst::Token::kRBrace;
+    }
+  }
+
+  return NewConcat(std::move(parts.nodes));
+}
+
+auto FormatMacroPatternList(const SourceFile& source, const std::vector<MacroPattern>& patterns, uint32_t tab_width)
+    -> NodePtr {
+  Parts parts{};
+  cst::Token::Kind prev_kind = cst::Token::kInvalid;
+
+  for (size_t i = 0; i < patterns.size(); ++i) {
+    const auto& pat = patterns[i];
+    switch (pat.kind) {
+      case MacroPattern::kLiteral: {
+        if (NeedsSpaceBetween(prev_kind, pat.literal.kind))
+          parts.push_back(" ");
+
+        const auto& src = pat.literal.source != nullptr ? *pat.literal.source : source;
+        parts.push_back(std::string(src.GetText(pat.literal.span)));
+        prev_kind = pat.literal.kind;
+        break;
+      }
+
+      case MacroPattern::kCapture: {
+        if (NeedsSpaceBetween(prev_kind, cst::Token::kDollar))
+          parts.push_back(" ");
+
+        parts.push_back("$");
+        parts.push_back(pat.name);
+        parts.push_back(":");
+        parts.push_back(FragmentKindToString(pat.fragment_kind));
+        prev_kind = cst::Token::kIdent;
+        break;
+      }
+
+      case MacroPattern::kDelimited: {
+        const auto [open_str, close_str] = DelimPair(pat.open_delim);
+        if (NeedsSpaceBetween(prev_kind, pat.open_delim))
+          parts.push_back(" ");
+
+        parts.push_back(open_str);
+        if (!pat.subpatterns.empty()) {
+          if (pat.open_delim == cst::Token::kLBrace)
+            parts.push_back(" ");
+          parts.push_back(FormatMacroPatternList(source, pat.subpatterns, tab_width));
+          if (pat.open_delim == cst::Token::kLBrace)
+            parts.push_back(" ");
+        }
+        parts.push_back(close_str);
+        prev_kind = (pat.open_delim == cst::Token::kLParen) ? cst::Token::kRParen
+                  : (pat.open_delim == cst::Token::kLBrack) ? cst::Token::kRBrack
+                                                            : cst::Token::kRBrace;
+        break;
+      }
+
+      case MacroPattern::kOptional: {
+        if (NeedsSpaceBetween(prev_kind, cst::Token::kDollar))
+          parts.push_back(" ");
+
+        parts.push_back("$(");
+        parts.push_back(FormatMacroPatternList(source, pat.subpatterns, tab_width));
+        parts.push_back(")?");
+        prev_kind = cst::Token::kQMark;
+        break;
+      }
+
+      case MacroPattern::kRepeat: {
+        if (NeedsSpaceBetween(prev_kind, cst::Token::kDollar))
+          parts.push_back(" ");
+
+        parts.push_back("$(");
+        parts.push_back(FormatMacroPatternList(source, pat.subpatterns, tab_width));
+        parts.push_back(")");
+        if (pat.separator.has_value()) {
+          const auto& src = pat.separator->source != nullptr ? *pat.separator->source : source;
+          parts.push_back(std::string(src.GetText(pat.separator->span)));
+        }
+        parts.push_back(pat.allow_zero ? "*" : "+");
+        prev_kind = pat.allow_zero ? cst::Token::kStar : cst::Token::kPlus;
+        break;
+      }
+    }
+  }
+
+  return NewConcat(std::move(parts.nodes));
+}
+
 static inline auto FormatTypeParams(const std::vector<Name>& type_params) -> NodePtr {
   Parts parts{};
   for (const auto& type : type_params)
@@ -122,93 +319,294 @@ LOWER_FN(RefType) {
   return parts;
 }
 
+static inline auto GetSymbol(const StreamPipeOp& rhs) -> std::string_view {
+  switch (rhs) {
+    case StreamPipeOp::kForwardOk:
+      return "-?>";
+
+    case StreamPipeOp::kBackwardOk:
+      return "<?-";
+
+    case StreamPipeOp::kForwardErr:
+      return "-!>";
+
+    case StreamPipeOp::kBackwardErr:
+      return "<!-";
+
+    case StreamPipeOp::kBackward:
+      return "<-";
+
+    case StreamPipeOp::kForward:
+      return "->";
+
+    case StreamPipeOp::kSpill:
+      return "-=>";
+
+    case StreamPipeOp::kSpillBack:
+      return "<=-";
+
+    default:
+      return "Unknown StreamPipeOp";
+  }
+}
+
 LOWER_FN(StreamPipe) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(Lower(*rhs.lhs));
+  parts.push_back(" ");
+  parts.push_back(GetSymbol(rhs.op));
+  parts.push_back(" ");
+  parts.push_back(Lower(*rhs.rhs));
   return parts;
 }
 
 LOWER_FN(MacroCall) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  if (!rhs.qualifier.missing && !rhs.qualifier.text.empty()) {
+    parts.push_back(rhs.qualifier);
+    parts.push_back(".");
+  }
+
+  parts.push_back(rhs.name);
+  parts.push_back("!");
+
+  const auto [open_str, close_str] = DelimPair(rhs.open_delim);
+  parts.push_back(open_str);
+  if (!rhs.args.empty()) {
+    if (rhs.open_delim == cst::Token::kLBrace)
+      parts.push_back(" ");
+
+    parts.push_back(FormatTokenTreeSlice(source_, rhs.args, GetTabWidth()));
+    if (rhs.open_delim == cst::Token::kLBrace)
+      parts.push_back(" ");
+  }
+
+  parts.push_back(close_str);
+
+  if (rhs.body.has_value()) {
+    parts.push_back(" ");
+    parts.push_back(FormatTokenTreeSlice(source_, {*rhs.body}, GetTabWidth()));
+  }
+
   return parts;
 }
 
 LOWER_FN(MacroDecl) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  LowerDocCommentIfExists(parts, rhs);
+  LowerDirectivesIfExists(parts, rhs);
+
+  if (rhs.is_pub)
+    parts.push_back("pub ");
+
+  parts.push_back("macro ");
+  parts.push_back(rhs.name);
+
+  const auto format_arm = [&](const MacroArm& arm, bool wrap_pattern_parens) -> NodePtr {
+    Parts arm_parts{};
+    arm_parts.push_back(" ");
+    if (wrap_pattern_parens)
+      arm_parts.push_back("(");
+
+    arm_parts.push_back(FormatMacroPatternList(source_, arm.patterns, GetTabWidth()));
+    if (wrap_pattern_parens)
+      arm_parts.push_back(")");
+
+    arm_parts.push_back(" -> ");
+    arm_parts.push_back(FormatTokenTreeSlice(source_, arm.body, GetTabWidth()));
+    return NewConcat(std::move(arm_parts.nodes));
+  };
+
+  if (rhs.arms.size() == 1) {
+    const auto& arm = rhs.arms[0];
+    const bool has_trailing_opt = arm.patterns.size() >= 2 && arm.patterns.back().kind == MacroPattern::kOptional;
+    if (has_trailing_opt) {
+      std::vector<MacroPattern> head(arm.patterns.begin(), arm.patterns.end() - 1);
+      std::vector<MacroPattern> tail{arm.patterns.back()};
+      parts.push_back(" (");
+      parts.push_back(FormatMacroPatternList(source_, head, GetTabWidth()));
+      parts.push_back(") ");
+      parts.push_back(FormatMacroPatternList(source_, tail, GetTabWidth()));
+      parts.push_back(" -> ");
+      parts.push_back(FormatTokenTreeSlice(source_, arm.body, GetTabWidth()));
+    } else {
+      parts.push_back(format_arm(arm, /*wrap_pattern_parens=*/true));
+    }
+  } else if (!rhs.arms.empty()) {
+    Parts formatted_arms{};
+    for (const auto& arm : rhs.arms) {
+      Parts arm_parts{};
+      arm_parts.push_back("(");
+      arm_parts.push_back(FormatMacroPatternList(source_, arm.patterns, GetTabWidth()));
+      arm_parts.push_back(") -> ");
+      arm_parts.push_back(FormatTokenTreeSlice(source_, arm.body, GetTabWidth()));
+      formatted_arms.push_back(NewConcat(std::move(arm_parts.nodes)));
+    }
+
+    parts.push_back(" {");
+    parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                                 NewHardLine(),
+                                                 Punctuate(NewHardLine(), formatted_arms),
+                                             })));
+    parts.push_back(NewHardLine());
+    parts.push_back("}");
+  }
+
   return parts;
 }
 
 LOWER_FN(BlackholeSink) {
-  Parts parts{};
-  // TODO(@s0cks): implement
-  return parts;
+  return NewText("_");
 }
 
 LOWER_FN(ChannelJoin) {
   Parts parts{};
-  // TODO(@s0cks): implement
-  return parts;
+  for (const auto& ch : rhs.channels)
+    parts.push_back(Lower(*ch));
+
+  return NewGroup(Punctuate(NewConcat({NewText(" & ")}), parts));
 }
 
 LOWER_FN(ChannelMerge) {
   Parts parts{};
-  // TODO(@s0cks): implement
-  return parts;
+  for (const auto& ch : rhs.channels)
+    parts.push_back(Lower(*ch));
+
+  return NewGroup(Punctuate(NewConcat({NewText(" | ")}), parts));
+}
+
+static inline auto GetSymbol(const cst::PipeForkKind rhs) -> std::string_view {
+  switch (rhs) {
+    case cst::PipeForkKind::kEager:
+      return "|:>";
+
+    case cst::PipeForkKind::kLazy:
+      return ":>";
+
+    case cst::PipeForkKind::kStream:
+      return "~:>";
+
+    default:
+      return "Unknown cst::PipeForkKind";
+  }
 }
 
 LOWER_FN(PipeFork) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(Lower(*rhs.input));
+  parts.push_back(" ");
+  parts.push_back(GetSymbol(rhs.fork_kind));
+  parts.push_back(" ");
+  parts.push_back(Lower(*rhs.ok_branch));
+  parts.push_back(" : ");
+  parts.push_back(Lower(*rhs.err_branch));
   return parts;
 }
 
 LOWER_FN(ErrorCoalesce) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(Lower(*rhs.lhs));
+  parts.push_back(NewIndent(GetTabWidth(), NewConcat({
+                                               NewLine(),
+                                               NewText("!!"),
+                                               NewText(" "),
+                                               Lower(*rhs.rhs),
+                                           })));
   return parts;
 }
 
 LOWER_FN(PropagateError) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(Lower(*rhs.target));
+  parts.push_back("!");
   return parts;
 }
 
 LOWER_FN(FailibleType) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(Lower(*rhs.inner));
+  parts.push_back("!");
   return parts;
 }
 
 LOWER_FN(SelectArm) {
   Parts parts{};
-  // TODO(@s0cks): implement
+
+  if (rhs.mode == cst::SelectArm::kDefault)
+    parts.push_back("_");
+
+  if (rhs.has_binding) {
+    parts.push_back("let ");
+    parts.push_back(rhs.binding);
+    parts.push_back(" = ");
+  }
+
+  if (rhs.op)
+    parts.push_back(Lower(*rhs.op));
+
+  parts.push_back(" -> ");
+  parts.push_back(Lower(*rhs.body));
   return parts;
 }
 
 LOWER_FN(Select) {
-  Parts parts{};
-  // TODO(@s0cks): implement
-  return parts;
+  if (rhs.arms.empty())
+    return NewConcat({NewText("select "), NewText(" {}")});
+
+  Parts arms{};
+  for (const auto& arm : rhs.arms)
+    arms.push_back(Lower(*arm));
+
+  return NewConcat({
+      NewText("select "),
+      NewText("{"),
+      NewIndent(GetTabWidth(), NewConcat({
+                                   NewHardLine(),
+                                   Punctuate(NewConcat({NewText(","), NewHardLine()}), arms),
+                                   NewText(","),
+                               })),
+      NewHardLine(),
+      NewText("}"),
+  });
 }
 
 LOWER_FN(ChanType) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  switch (rhs.dir) {
+    case kura::ChanDir::kRecv: {
+      parts.push_back("<-chan");
+      break;
+    }
+    case kura::ChanDir::kSend: {
+      parts.push_back("chan<-");
+      break;
+    }
+    case kura::ChanDir::kBoth:
+    default:
+      parts.push_back("chan");
+      break;
+  }
+  parts.push_back(" ");
+  parts.push_back(Lower(*rhs.inner));
   return parts;
 }
 
 LOWER_FN(ChannelSend) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  parts.push_back(Lower(*rhs.channel));
+  parts.push_back(" <- ");
+  parts.push_back(Lower(*rhs.value));
   return parts;
 }
 
 LOWER_FN(ChannelRecv) {
   Parts parts{};
-  // TODO(@s0cks): implement
+  if (rhs.is_blocking) {
+    parts.push_back("<-");
+  } else {
+    parts.push_back("<?-");
+  }
+  parts.push_back(Lower(*rhs.value));
   return parts;
 }
 

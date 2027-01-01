@@ -3292,7 +3292,8 @@ auto ExprBuilder::BuildBlock(const cst::Block* block) -> SeqExpr* {
   SetScope block_rules(&set_rule_tracker_);
   ExprList body{};
   std::vector<DeferExpr*> deferred{};
-  for (const auto* stmt : block->statements) {
+
+  const auto lower_stmt = [&](auto& self, const cst::Node* stmt) -> void {
     if (const auto* binding = stmt->As<cst::Binding>()) {
       for (const auto store : BuildBindings(binding))
         body.push_back(store);
@@ -3323,16 +3324,22 @@ auto ExprBuilder::BuildBlock(const cst::Block* block) -> SeqExpr* {
         Error(macro_call, "macro `" + macro_call->name.text + "!` failed to expand");
 
       ExpansionScope exp_scope(this, macro_call->span, macro_call->name.text);
-      if (const auto* expanded_bind = macro_call->expanded->As<cst::Binding>()) {
-        for (const auto store : BuildBindings(expanded_bind))
-          body.push_back(store);
+      if (const auto* expanded_block = macro_call->expanded->As<cst::Block>()) {
+        // Splice multi-statement macro expansion directly into the enclosing block scope!
+        for (const auto* inner_stmt : expanded_block->statements)
+          self(self, inner_stmt);
+        if (expanded_block->result != nullptr)
+          self(self, expanded_block->result);
       } else {
-        body.push_back(Build(macro_call->expanded));
+        self(self, macro_call->expanded);
       }
     } else {
       body.push_back(Build(stmt));
     }
-  }
+  };
+
+  for (const auto* stmt : block->statements)
+    lower_stmt(lower_stmt, stmt);
 
   Expr* result = block->result ? Build(block->result) : Literal(None::Get());
   if (deferred.empty()) {

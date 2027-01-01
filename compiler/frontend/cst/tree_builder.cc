@@ -1600,6 +1600,7 @@ auto TreeBuilder::ParseSelect() -> Node* {
         } else if (Accept(K::kLet)) {
           // `let x = <-ch -> body` or `let res = ch <- val -> body`
           arm->binding = ParseName("a binding name");
+          arm->has_binding = true;
           Expect(K::kAssign);
           auto* op_expr = ParseOperation(4);
           if (auto* recv = op_expr->As<ChannelRecv>(); recv && recv->is_blocking) {

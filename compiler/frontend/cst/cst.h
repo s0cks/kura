@@ -1575,6 +1575,7 @@ struct SelectArm : Node {
   DEFINE_NODE(SelectArm);
   Mode mode = kRecv;
   Name binding{};
+  bool has_binding = false;
   Node* op = nullptr;
   Node* body = nullptr;
 
