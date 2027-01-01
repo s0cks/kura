@@ -1,27 +1,25 @@
 ---
 title: Functions
-description: First-class functions, higher-order parameters and C extern declarations.
+description: First-class functions, lambdas, C extern declarations, and function modifiers in Kura.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
-import Example from "../../../../components/Example.astro"
 
-Functions are first-class citizens in Kura.
-They can be assigned to identifiers, passed as parameters, and returned from other evaluation blocks.
-
-<Example level="2">
+Functions are first-class citizens in Kura. They can be assigned to identifiers, passed as parameters, and returned from other expressions.
 
 ```kura
-fn multiply(x: Int, y: Int): Int -> x * y
-```
+type BinaryOp = (x: Int, y: Int) -> Int
 
-</Example>
+fn multiply(x: Int, y: Int): Int ->
+  x * y
+
+let op: BinaryOp = multiply
+let result = op(6, 7) // 42
+```
 
 ## Lambda Functions
 
-Kura also allows you to pass functions as a parameter (lambda).
-
-<Example level="3">
+Kura supports anonymous lambda functions using `(params) -> expr` syntax, which can be passed directly as arguments to higher-order functions.
 
 ```kura
 fn apply(op: (Int, Int) -> Int, lhs: Int, rhs: Int): Int ->
@@ -29,35 +27,40 @@ fn apply(op: (Int, Int) -> Int, lhs: Int, rhs: Int): Int ->
 
 fn add-one(x: Int): Int ->
   apply((a, b) -> a + b, x, 1)
+
+let value = add-one(10) // 11
 ```
 
-</Example>
+For multi-statement bodies, wrap the lambda body in curly braces `{ ... }`:
 
+```kura
+let clamp-positive = (n: Int) -> {
+  do-work()
+  if n < 0 { 0 } else { n }
+}
+```
+
+---
 
 ## Extern Functions
 
-Kura allows you to apply an `extern` modifier to functions allowing you to declare them in Kura
-and define them using C.
-
-<Example level="3">
+Kura allows you to apply the `extern` modifier to declare a function in Kura and define its implementation in C.
 
 ```kura
+// my-module.kui
 extern fn do-work(): Int
 ```
 
-And in C
+And in C:
 
 ```c
+// my-module.c
 #include <stdint.h>
 
 uint64_t do_work() {
   return 1;
 }
 ```
-
-</Example>
-
----
 
 <Aside>
 
@@ -66,3 +69,71 @@ Hyphens in Kura function names map to underscores in C symbols.
 See [C Interop](/kura/reference/c-interop/) for more details.
 
 </Aside>
+
+## Pub
+
+Functions are private to their defining module by default. 
+
+Apply the `pub` modifier to export a function so it can be imported and called from other modules.
+
+```kura
+// math.kui
+pub fn square(x: Int): Int ->
+  x * x
+
+fn helper(x: Int): Int ->
+  x + 1
+```
+
+```kura
+// main.kui
+use "math.kui"
+
+let squared = math.square(10) // 100
+
+let invalid = math.helper(1)
+// Compile error: math.helper is not public
+```
+
+## Co
+
+Apply the `co` modifier to define a coroutine function that can suspend execution and yield intermediate values
+across multiple steps.
+
+```kura
+co fn count-up(max: Int): Int ->
+  for i in [..max] fold acc = 0 -> acc + i
+```
+
+By default, a `co` function resumes implicitly when returning its result.
+
+<Aside>
+
+Functions returning `None` resume implicitly with `None`.
+
+</Aside>
+
+You can also control suspension explicitly:
+
+| Op | Description |
+|:---:|:---|
+| `resume(value)` | Yield a value and resume execution. |
+| `cancel()`      | Suspend and abort execution. |
+
+## Ghost
+
+Apply the `ghost` modifier to define a compile-time-only function.
+
+Ghost functions have no runtime overhead and cannot be called from runtime code.
+
+They are completely elided from the compiled build.
+
+```kura
+ghost fn is-sorted(xs: Seq<Int>): Bool ->
+  // Specification logic checked statically at compile time
+  true
+
+pub fn binary-search(xs: Seq<Int>, target: Int): Int?
+  requires is-sorted(xs)
+  -> None
+```

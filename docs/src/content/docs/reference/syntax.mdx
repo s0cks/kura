@@ -63,42 +63,6 @@ fn add-one(x: Int): Int ->
   apply((a, b) -> a + b, x, 1)
 ```
 
-## Braces: Record or Block?
-
-Curly braces `{}` are disambiguated by syntactic position: they parse as a **record** in value position and as a **block** everywhere else (function bodies, `if` branches, and element children).
-
-```kura
-fn pos(): Position -> { x: 1, y: 2 }   // record
-fn sum(): Int -> { let a = 1  a + 2 }  // block
-```
-
-### Field Punning and Element IDs
-
-* **Record and argument punning:** `{ x }` is a block evaluating to `x`, whereas `{ x: }` is a single-field record shorthand for `{ x: x }`. Element arguments pun the same way (`#block(width:)` means `#block(width: width)`), with positional arguments placed last:
-  ```kura
-  let width = 300px
-  #block(width:)            // equivalent to #block(width: width)
-  ```
-* **Element IDs:** Prefix an element's first argument with `:` to assign a unique view-scoped identifier:
-  ```kura
-  #button(:my-button, fill: red)
-  ```
-
-## Records
-
-Kura supports immutable record composition and functional updates (see [Records](/kura/reference/types/records/)):
-
-```kura
-// Composition
-let p2 = { ...p1, y: 20 }            // spread: later fields override earlier ones
-let p3 = p1 + { z: 30 }              // merge: combines fields from two records
-
-// Functional updates (copies only changed paths)
-let p4 = { p1 | x: 5 }               // sets x to 5
-let p5 = { p1 | x += 1, y -= 2 }     // updates x and y relative to p1
-let m2 = { model | player.hp -= 1 }  // updates nested record fields
-```
-
 ## Sequences and Ranges
 
 ### Sequences

@@ -1,0 +1,167 @@
+---
+title: Type Basics
+description: Algebraic data types, structural unions, tagged sum types, nominal distinct types, and module-sealed types in Kura.
+---
+
+Kura uses a static, expressive type system built around algebraic data types, structural composition, and opt-in nominal guarantees.
+
+## Algebraic Types
+
+Algebraic data types (ADTs) let you model domain data by combining simpler types into
+**Sum Types** and **Product Types**.
+
+```kura
+type LoadError = {
+  code: Int,
+  message: String,
+}
+
+type AsyncState<T> =
+  | Idle
+  | Loading
+  | Ready(T)
+  | Failed(LoadError)
+```
+
+---
+
+## Unions
+
+A union type (`A | B`) represents a value that may hold any one of the listed types without wrapping them in named tags.
+
+```kura
+type Id = Int | String
+
+fn format-id(id: Id): String ->
+  match id {
+    n: Int -> "#{n}",
+    s: String -> s,
+  }
+
+let a = format-id(42)         // "#42"
+let b = format-id("usr-101")  // "usr-101"
+```
+
+### Built-in Shorthands
+
+Kura provides postfix shorthands for common two-way and three-way unions:
+
+| Shorthand | Equivalent Union | Purpose |
+|:---|:---|:---|
+| `T?` | `T \| None` | Optional values |
+| `T!` | `T \| Error` | Fallible operations |
+| `T?!` or `T!?` | `T \| None \| Error` | Fallible operations that may yield no value |
+
+---
+
+Fallible optional types (`T?!`) will be folded into a three-way union:
+
+`String?!`, `String!?`, `(String?)!`, `(String!)?` --> `String | None | Error`
+
+---
+
+## Sum Types
+
+Sum types define a closed set of named variants (constructors),
+where each variant can carry its own typed payload.
+
+```kura
+type Alignment =
+  | Start
+  | Center
+  | End
+
+type Padding =
+  | Uniform(Float)
+  | Symmetric(Float, Float)
+  | Sides({ top: Float, right: Float, bottom: Float, left: Float })
+```
+
+---
+
+## Refined Types
+
+Refined types allow you to define constraints around a type.
+
+You specify the constraints using `when`.
+
+```kura
+type Port = Int when _ > 1 && _ < 9090 // `_` is a placeholder for the value
+
+let port = Port(10)
+let other-port = Port(0) // Compile Error: value is less than 1
+let other-other-port = Port(9091) // Compile Error: value is greater than 9090
+```
+
+---
+
+## Distinct Types
+
+By default, `type` aliases are transparent.
+
+Two types with the same underlying structure are interchangeable.
+
+Marking a type `distinct` creates a new nominal type that is incompatible with its underlying representation unless
+explicitly converted.
+
+```kura
+type UserId = distinct Int
+type ItemId = distinct Int
+
+fn fetch-user(id: UserId): String ->
+  "user-{id}"
+
+let uid = UserId(101)
+let iid = ItemId(101)
+
+let name = fetch-user(uid) // "user-101"
+// fetch-user(iid)         // Compile error: expected `UserId`, found `ItemId`
+// fetch-user(101)         // Compile error: expected `UserId`, found `Int`
+```
+
+Use `distinct` types to prevent accidentally mixing values that share the same primitive layout,
+such as IDs, pixel units, or normalized coordinates.
+
+You can unwrap a distinct type into its underlying representation with a cast.
+
+```kura
+type Port = distinct Int when _ > 1
+
+let port = Port(9090)
+let port-value = Int(port)
+```
+
+---
+
+## Sealed Types
+
+A `sealed` type restricts construction and extension to the module in which it is defined.
+
+External modules can inspect, pass around, and `match` on values of a sealed type, but cannot forge new instances or
+add new variants outside the defining module.
+
+```kura
+// auth.kui
+pub sealed type SessionToken = {
+  user-id: UserId,
+  issued-at: Int,
+}
+
+pub fn issue-token(user-id: UserId, now: Int): SessionToken ->
+  SessionToken({ user-id:, issued-at: now })
+```
+
+```kura
+// app.kui
+use "auth.kui"
+
+fn verify(token: auth.SessionToken): Bool ->
+  token.issued-at > 0
+
+// Compile error: cannot construct sealed type `SessionToken` outside module `auth`
+// let forged = auth.SessionToken({ user-id: UserId(1), issued-at: 9999 })
+```
+
+`sealed` is especially useful for capability tokens,
+validated domain wrappers, and invariant-preserving data structures where construction must
+pass through a smart constructor.

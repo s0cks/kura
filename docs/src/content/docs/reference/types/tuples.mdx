@@ -1,0 +1,113 @@
+---
+title: Tuples
+description: Fixed-size groups of values, matched and destructured by position.
+---
+
+A tuple groups values of possibly different types into a fixed-size sequence. 
+
+Its type lists each element's type by position.
+
+```kura
+type Pos = (Int, Int)
+type Entry = (String, Int, Bool)
+
+let origin: Pos = (0, 0)
+let item: Entry = ("sword", 1, true)
+```
+
+## Indexing
+
+Tuple elements are zero-indexed and accessed by compile-time constants.
+
+```kura
+let point = (32, 64)
+
+let x = point[0] // 32
+let y = point[1] // 64
+
+let z = point[2] // Compile error: index 2 out of bounds for tuple of length 2
+```
+
+## Destructuring
+
+Tuples can be destructured by position to bind their elements directly into scope.
+
+### Let
+
+```kura
+let point = (10, 20)
+let (x, y) = point     // x = 10, y = 20
+
+// Use `_` to ignore elements you don't need
+let (first, _) = point // first = 10
+```
+
+### Parameters
+
+```kura
+fn distance-sq((x, y): (Int, Int)): Int ->
+  x * x + y * y
+
+let d = distance-sq((3, 4)) // 25
+```
+
+### For
+
+When iterating over a sequence of tuples, you can destructure each tuple directly in the `for` binding:
+
+```kura
+let pairs = [(1, 10), (2, 20), (3, 30)]
+
+let total = for (k, v) in pairs fold acc = 0 -> acc + k * v // 140
+```
+
+### Match
+
+```kura
+fn describe-point(pt: (Int, Int)): String ->
+  match pt {
+    (0, 0) -> "origin",
+    (x, 0) -> "on x-axis at {x}",
+    (0, y) -> "on y-axis at {y}",
+    (x, y) -> "({x}, {y})",
+  }
+
+let label = describe-point((0, 5)) // "on y-axis at 5"
+```
+
+## Spreading
+
+You can use the spread operator `...` to flatten an existing Tuple's elements into a new tuple.
+
+```kura
+let xy = (10, 20)
+let xyz = (...xy, 30)        // (10, 20, 30)
+let wxyz = (0, ...xy, 30)    // (0, 10, 20, 30)
+```
+
+## Rest
+
+When destructuring a tuple, use `...rest` to capture a sub-tuple of the remaining elements—
+either as a trailing suffix, a leading prefix, or the middle between fixed positions.
+
+```kura
+let stats = ("s0cks", 100, 50, 25)
+
+// Capture trailing elements
+let (name, ...scores) = stats
+// name = "s0cks", scores = (100, 50, 25)
+
+// Capture leading elements
+let (...init, last) = stats
+// init = ("s0cks", 100, 50), last = 25
+
+// Capture middle elements
+let (first, ...middle, final) = stats
+// first = "s0cks", middle = (100, 50), final = 25
+```
+
+Use `...` without a binding name to discard remaining elements:
+
+```kura
+let (player, ...) = stats // player = "s0cks"
+```

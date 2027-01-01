@@ -1,0 +1,84 @@
+---
+title: Numbers
+description: Integer and floating-point types, numeric literals, arithmetic operators, and explicit conversions in Kura.
+---
+
+Kura provides statically typed integer and floating-point primitives with no implicit narrowing or mixed-type coercion.
+
+```kura
+let count: Int = 42
+let ratio: Float = 0.75
+```
+
+---
+
+## Numeric Types
+
+### Integers
+
+`Int` is Kura's default signed integer type. 
+
+Fixed-width signed and unsigned integer types are also available when exact memory layout or bit width is required:
+
+| Type | Width | Signedness | Range |
+|:---|:---|:---|:---|
+| `Int` | 64-bit | Signed | $-2^{63}$ to $2^{63} - 1$ |
+| `Int8` | 8-bit | Signed | $-128$ to $127$ |
+| `Int16` | 16-bit | Signed | $-32,768$ to $32,767$ |
+| `Int32` | 32-bit | Signed | $-2^{31}$ to $2^{31} - 1$ |
+| `Int64` | 64-bit | Signed | $-2^{63}$ to $2^{63} - 1$ |
+| `UInt8` | 8-bit | Unsigned | $0$ to $255$ |
+| `UInt16` | 16-bit | Unsigned | $0$ to $65,535$ |
+| `UInt32` | 32-bit | Unsigned | $0$ to $2^{32} - 1$ |
+| `UInt64` | 64-bit | Unsigned | $0$ to $2^{64} - 1$ |
+
+### Floating-Point
+
+`Float` is Kura's default IEEE-754 floating-point type, alongside explicit 32-bit and 64-bit variants:
+
+| Type | Width | Precision |
+|:---|:---|:---|
+| `Float` | 64-bit | Double precision (default) |
+| `Float32` | 32-bit | Single precision |
+| `Float64` | 64-bit | Double precision |
+
+---
+
+## Arithmetic Operators
+
+Arithmetic operators require both operands to share the same numeric type.
+
+| Operator | Operation | Example |
+|:---|:---|:---|
+| `+` | Addition | `10 + 3` -> `13` |
+| `-` | Subtraction | `10 - 3` -> `7` |
+| `*` | Multiplication | `10 * 3` -> `30` |
+| `/` | Division | `10 / 3` -> `3` (integer) or `10.0 / 3.0` -> `3.333...` |
+| `%` | Remainder | `10 % 3` -> `1` |
+| `-` (unary) | Negation | `-count` -> `-42` |
+
+```kura
+let sum = 12 + 8         // 20
+let quotient = 10 / 4    // 2 (truncates toward zero for integers)
+let exact = 10.0 / 4.0   // 2.5
+let rem = 10 % 3         // 1
+```
+
+---
+
+## Explicit Conversions
+
+Kura does not implicitly convert between `Int` and `Float`, or between different bit widths.
+
+Use explicit type constructors to convert between numeric types:
+
+```kura
+let width: Int = 1920
+let scale: Float = 1.5
+
+let scaled = Float(width) * scale // 2880.0
+let rounded = Int(scaled)         // 2880
+
+let scaled = width * scale
+// Compile error: cannot multiply `Int` and `Float`
+```

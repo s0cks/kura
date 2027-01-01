@@ -1,0 +1,98 @@
+---
+title: Errors
+description: The built-in `Error` type, fallible union shorthands (`T!`), propagation, and error coalescing in Kura.
+---
+
+`Error` is Kura's built-in error type, defined as a nominal `distinct String`.
+
+Because it is distinct, a plain `String` cannot be used where an `Error` is expected without explicitly constructing `Error(...)`.
+
+```kura
+let err: Error = Error("an error occurred")
+```
+
+You can unwrap the underlying message of the error using `String(...)`.
+
+```kura
+let err: Error = Error("an error occurred")
+let msg: String = String(err) // "an error occurred"
+```
+
+## Fallible Types (`T!`)
+
+Functions that can fail return a union with `Error`.
+
+The postfix `!` shorthand desugars directly to `T | Error`:
+
+```kura
+// `Int!` is equivalent to `Int | Error`
+fn parse-port(raw: String): Int! ->
+  if raw == "8080" {
+    8080
+  } else {
+    Error("invalid port: {raw}")
+  }
+```
+
+When an operation can fail *or* yield no value, combine `?` and `!` (`T?!` or `T!?`), 
+which flattens into `T | None | Error`:
+
+```kura
+fn lookup-port(key: String): Int?! ->
+  if key == "" {
+    Error("key cannot be empty")
+  } else if key == "http" {
+    80
+  } else {
+    None
+  }
+```
+
+## Handling Errors
+
+### Pattern Matching
+
+Because `T!` is a union type, you can handle success and error branches exhaustively with `match`:
+
+```kura
+let status = match parse-port("8080") {
+  port: Int -> "Listening on {port}",
+  err: Error -> "Failed: {String(err)}",
+}
+```
+
+## Error Propagation
+
+Use the postfix `!` operator on a `T!` expression to unwrap the `T` value on success or 
+return the `Error` early from the enclosing function.
+
+```kura
+fn do-work(ok: Bool): Int! ->
+  if ok { 42 } else { Error("work failed") }
+
+fn execute(ok: Bool): Int! -> {
+  let value = do-work(ok)!
+  value * 2
+}
+
+let a = execute(true)  // 84
+let b = execute(false) // Error("work failed")
+```
+
+## Error Coalescing
+
+Use the binary `!!` error-coalescing operator to provide a fallback value when an expression evaluates to `Error`.
+
+```kura
+fn parse-port(s: String): Int! ->
+  if s == "8080" {
+    8080
+  } else if s == "8081" {
+    8081
+  } else {
+    Error("invalid port")
+  }
+
+let port = parse-port("8081") !! 8080          // 8081
+let invalid-port = parse-port("99999") !! 8080 // 8080
+```

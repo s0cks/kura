@@ -12,9 +12,9 @@ co fn pop-sum(rx: <-chan Int): Int! -> {
 
 co fn run-pipeline(): Int! -> {
   let ch: chan Int = channel(2)
+  defer close(ch)
   push-pair(ch, 10, 32)!
   let total = pop-sum(ch)!
-  close(ch)!
   total
 }
 

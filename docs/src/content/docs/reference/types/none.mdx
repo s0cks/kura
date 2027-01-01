@@ -1,0 +1,29 @@
+---
+title: None
+description: The unit type representing the absence of a value in Kura.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`None` represents the absence of a value and serves as Kura's unit type.
+
+```kura
+let value = None
+```
+
+<Aside>
+
+Because `None` is a distinct type rather than a null pointer, 
+you cannot accidentally pass `None` where a non-optional `T` is expected.
+
+</Aside>
+
+## Unit Return Type
+
+Functions that do not return a meaningful value have a return type of `None`.
+
+```kura
+fn log-message(msg: String): None ->
+  print(msg)
+```
+

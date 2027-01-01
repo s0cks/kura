@@ -1,0 +1,72 @@
+---
+title: Bools
+description: The `Bool` primitive type, boolean literals, logical operators, and conditional expressions in Kura.
+---
+
+`Bool` represents a logical truth value with two literals: `true` and `false`.
+
+```kura
+let is-ready = true
+let is-empty = false
+```
+
+---
+
+## Logical Operators
+
+Kura supports standard boolean logic operators, including logical implication (`implies`). 
+
+`&&`, `||`, and `implies` use short-circuit evaluation.
+
+| Operator | Name | Description | Example |
+|:---|:---|:---|:---|
+| `!` | Logical NOT | Inverts a boolean value | `!true` -> `false` |
+| `&&` | Logical AND | `true` if both operands are `true` | `a && b` |
+| `\|\|` | Logical OR | `true` if either operand is `true` | `a \|\| b` |
+| `implies` | Logical Implication | Equivalent to `!a \|\| b` | `a implies b` |
+
+```kura
+let a = true
+let b = false
+
+let negated = !a         // false
+let both = a && b        // false
+let either = a || b      // true
+let implies-res = a implies b // false
+```
+
+---
+
+## Comparison Operators
+
+Comparison expressions evaluate to a `Bool`.
+
+| Operator | Description |
+|:---|:---|
+| `==` | Equal to |
+| `!=` | Not equal to |
+| `<` | Less than |
+| `<=` | Less than or equal to |
+| `>` | Greater than |
+| `>=` | Greater than or equal to |
+
+```kura
+let count = 10
+let is-valid = count > 0 && count <= 100 // true
+```
+
+---
+
+## Strict Boolean Conditions
+
+Kura does not perform implicit truthy or falsy conversions on non-boolean types. 
+
+Conditions in `if` expressions, `while` loops, and `when` refinements must evaluate strictly to `Bool`.
+
+```kura
+let count = 5
+let label = if count > 0 { "non-empty" } else { "empty" } // "non-empty"
+
+let invalid = if count { "non-empty" } else { "empty" }
+// Compile error: expected `Bool`, found `Int`
+```
