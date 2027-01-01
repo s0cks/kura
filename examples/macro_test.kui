@@ -1,4 +1,5 @@
 use "macros.kui" as m
+use "std/io.kui"
 
 macro my-let ($name:ident: $ty:type = $init:expr) -> let $name: $ty = $init
 
@@ -69,4 +70,19 @@ test "test bind-secret" {
 
 test "test private helper" {
   assert(m.inc!(10) == 11)
+}
+
+fn auto-close(n: Int): None
+  uses io.SystemIO
+->
+  print("value: {n}")
+
+macro let-scoped ($name:ident: $ty:type = $init:expr) -> {
+  let $name: $ty = $init
+  defer auto-close($name)
+}
+
+test "test auto-close" {
+  given io.console
+  let-scoped!(x: Int = 10)
 }
