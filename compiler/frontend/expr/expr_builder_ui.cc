@@ -88,6 +88,17 @@ auto ExprBuilder::BuildUiChildren(NodeExpr* node, const cst::UiElement* ctx) -> 
       // Content that is worked out when the view runs: a call to a helper that returns a node, and the
       // control flow that picks or repeats nodes. What it evaluates to is what the node holds there.
       node->Append(Build(child));
+    } else if (const auto* macro_call = child->As<cst::MacroCall>()) {
+      if (macro_call->expanded == nullptr)
+        Error(macro_call, "macro `" + macro_call->name.text + "!` failed to expand");
+
+      ExpansionScope exp_scope(this, macro_call->span, macro_call->name.text);
+      if (const auto* expanded_bind = macro_call->expanded->As<cst::Binding>()) {
+        for (const auto store : BuildBindings(expanded_bind))
+          node->Append(store);
+      } else {
+        node->Append(Build(macro_call->expanded));
+      }
     } else {
       Unsupported(child, "a spacer");
     }

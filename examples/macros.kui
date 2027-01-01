@@ -1,0 +1,5 @@
+macro secret ($v:expr) -> $v + 1
+
+macro helper ($v:expr) -> $v + 1
+
+pub macro inc ($v:expr) -> helper!($v)

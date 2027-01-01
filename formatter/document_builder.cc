@@ -128,6 +128,18 @@ LOWER_FN(StreamPipe) {
   return parts;
 }
 
+LOWER_FN(MacroCall) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
+LOWER_FN(MacroDecl) {
+  Parts parts{};
+  // TODO(@s0cks): implement
+  return parts;
+}
+
 LOWER_FN(BlackholeSink) {
   Parts parts{};
   // TODO(@s0cks): implement

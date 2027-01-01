@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "compiler/diagnostic/diagnostic.h"
+#include "compiler/frontend/cst/macro.h"
 #include "compiler/frontend/cst/token.h"
 #include "compiler/frontend/source.h"
 #include "runtime/assert_op.h"
@@ -36,7 +37,8 @@ namespace kura::cst {
   V(UseDecl)                  \
   V(ConceptDecl)              \
   V(MountDecl)                \
-  V(CmdDecl)
+  V(CmdDecl)                  \
+  V(MacroDecl)
 
 #define FOR_EACH_NODE(V) \
   FOR_EACH_DECL_NODE(V)  \
@@ -81,6 +83,7 @@ namespace kura::cst {
   V(Unary)               \
   V(Binary)              \
   V(Member)              \
+  V(MacroCall)           \
   V(Call)                \
   V(Pipe)                \
   V(PipeBack)            \
@@ -145,6 +148,7 @@ class Node {
 
  public:
   Span span{};
+  Span expanded_from{};
 
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
@@ -182,6 +186,7 @@ struct Name {
   Span span{};
   std::string text{};
   bool missing = true;
+  uint32_t syntax_context = 0;
 
   auto IsRaw() const -> bool {
     return !text.empty() && text.front() == '`';
@@ -1586,6 +1591,33 @@ struct Select : Node {
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, arms);
+  }
+};
+
+struct MacroDecl : Node {
+  DEFINE_DECL_NODE(MacroDecl);
+  std::vector<Directive*> directives{};
+  bool is_pub = false;
+  Name name{};
+  std::vector<MacroArm> arms{};
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::VisitAll(fn, directives);
+  }
+};
+static_assert(IsPublishable<MacroDecl>);
+
+struct MacroCall : Node {
+  DEFINE_NODE(MacroCall);
+  Name qualifier{};
+  Name name{};
+  Token::Kind open_delim = Token::kLParen;
+  std::vector<TokenTree> args{};
+  std::optional<TokenTree> body{};
+  Node* expanded = nullptr;
+
+  void ForEachChild(const NodeFn& fn) const override {
+    detail::Visit(fn, expanded);
   }
 };
 

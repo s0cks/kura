@@ -1,0 +1,72 @@
+use "macros.kui" as m
+
+macro my-let ($name:ident: $ty:type = $init:expr) -> let $name: $ty = $init
+
+macro bind-secret ($x:expr) -> {
+  let secret = $x
+  secret
+}
+
+macro double-plus-one ($val:expr) -> {
+  let tmp = $val * 2
+  tmp + 1
+}
+
+test "test hygiene prevents var capture" {
+  let tmp = 100
+  let res = double-plus-one!(tmp)
+  assert(tmp == 100)
+  assert(res == 201)
+}
+
+macro sum-all {
+  () -> 0
+  ( $single:expr ) -> $single
+  ( $first:expr, $( $rest:expr ),+ ) -> $first + $( $rest ) + +
+}
+
+test "test sum-all" {
+  let empty = sum-all!()
+  assert(empty == 0)
+  let one = sum-all!(5)
+  assert(one == 5)
+  let many = sum-all!(1, 2, 3, 4)
+  assert(many == 10)
+}
+
+macro wrap ($prefix:expr) $({ $body:block })? -> {
+  $prefix
+  $( $body )?
+}
+
+test "test optional body" {
+  assert(wrap!(10) {
+    20
+  } == 20)
+}
+
+test "test my-let macro" {
+  my-let!(a: Int = 10)
+  assert(a == 10)
+  my-let![b: Int = 20]
+  assert(b == 20)
+  my-let!{c: Int = 12}
+  assert(c == 12)
+  assert((a + b + c) == 42)
+}
+
+test "test bind-secret" {
+  assert(bind-secret!(42) == 42)
+}
+
+// @should-fail
+// test "test redefining x fails" {
+//   my-let!(x: Int = 10)
+//   assert(x == 10)
+//   my-let!(x: Int = 20)
+//   assert(x == 20)
+// }
+
+test "test private helper" {
+  assert(m.inc!(10) == 11)
+}

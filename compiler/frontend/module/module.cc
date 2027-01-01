@@ -8,6 +8,8 @@
 #include <sstream>
 
 #include "compiler/diagnostic/diagnostic.h"
+#include "compiler/frontend/cst/macro_expander.h"
+#include "compiler/frontend/cst/tree_builder.h"
 
 namespace kura::module {
 namespace fs = std::filesystem;
@@ -272,6 +274,17 @@ void Graph::Link(Module& module, std::vector<const Module*>& visiting) {
       }
     }
     module.imports_.push_back(std::move(import));
+  }
+
+  cst::ImportedTrees imported_trees{};
+  for (const auto& imp : module.imports_) {
+    if (imp.is_module && imp.module != nullptr && !imp.module->IsExcluded())
+      imported_trees[imp.alias] = &imp.module->GetTree();
+  }
+
+  if (!imported_trees.empty()) {
+    cst::ExpandMacros(*module.tree_, imported_trees);
+    cst::TreeBuilder::CoverChildren(module.GetRoot());
   }
 }
 

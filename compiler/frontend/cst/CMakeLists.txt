@@ -1,10 +1,11 @@
-find_package(argparse CONFIG REQUIRED)
-
 add_library(kura-cst STATIC
   cst.cc
   cst_printer.cc
   lexer.cc
-  parser.cc)
+  parser.cc
+  macro.cc
+  macro_expander.cc
+  tree_builder.cc)
 target_link_libraries(kura-cst
   PUBLIC kura-heap
          kura-diagnostics

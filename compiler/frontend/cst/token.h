@@ -59,7 +59,8 @@ namespace kura::cst {
   V(Pub, "pub")                        \
   V(Sealed, "sealed")                  \
   V(Defer, "defer")                    \
-  V(Ghost, "ghost")
+  V(Ghost, "ghost")                    \
+  V(Macro, "macro")
 
 #define FOR_EACH_PUNCTUATION_TOKEN(V) \
   V(BinMinus, "-")                    \
@@ -128,7 +129,8 @@ namespace kura::cst {
   V(RBrack,   "]")                    \
   V(TODO,     "???")                  \
   V(Amp,      "&")                    \
-  V(Tilde,    "~")                    
+  V(Tilde,    "~")                    \
+  V(Dollar,   "$")
 
 #define FOR_EACH_VALUE_TOKEN(V)     \
   V(PxLit,      "<px>")             \
@@ -244,6 +246,8 @@ struct Token {
   // (a string or backtick name that is never closed). The parser doesn't pile
   // its own complaint on top of it.
   bool malformed = false;
+  uint32_t syntax_context = 0;
+  const SourceFile* source = nullptr;
 
   constexpr auto Is(const Kind rhs) const -> bool {
     return kind == rhs;
@@ -257,6 +261,16 @@ struct Token {
     return stream << GetName(rhs.kind) << rhs.span;
   }
 };
+
+static inline auto IsCloser(const Token::Kind kind) -> bool {
+  using K = Token::Kind;
+  return kind == K::kRParen || kind == K::kRBrace || kind == K::kRBrack;
+}
+
+static inline auto IsOpener(const Token::Kind kind) -> bool {
+  using K = Token::Kind;
+  return kind == K::kLParen || kind == K::kLBrace || kind == K::kLBrack;
+}
 }  // namespace kura::cst
 
 #endif  // KURA_SYNTAX_TOKEN_H

@@ -42,6 +42,23 @@ static inline auto IsCastTargetName(std::string_view name) -> bool {
   return name == "String" || name == "Int" || name == "Float" || name == "Bool";
 }
 
+struct ScopedSymbol {
+  std::string name;
+  uint32_t syntax_context = 0;
+
+  auto operator==(const ScopedSymbol& other) const -> bool {
+    return syntax_context == other.syntax_context && name == other.name;
+  }
+};
+
+struct ScopedSymbolHash {
+  auto operator()(const ScopedSymbol& s) const noexcept -> size_t {
+    const size_t h1 = std::hash<std::string>{}(s.name);
+    const size_t h2 = std::hash<uint32_t>{}(s.syntax_context);
+    return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
+  }
+};
+
 class BuildError : public std::runtime_error {
  private:
   size_t line_;
@@ -89,6 +106,7 @@ class BuildError : public std::runtime_error {
 // the syntax tree itself knows none of that.
 class ExprBuilder {
   friend class LocalsScope;
+  friend class ExpansionScope;
   friend class ModuleBuilder;
   friend class GhostTracker;
   friend class TestBuilder;
@@ -140,6 +158,15 @@ class ExprBuilder {
   TestBuilder test_builder_;
   BenchmarkBuilder benchmark_builder_;
   std::vector<PendingLawCheck> pending_law_checks_{};
+  Span active_expansion_span_{};
+  std::string active_macro_name_{};
+
+  static inline auto ScopedName(const cst::Name& rhs) -> std::string {
+    if (rhs.syntax_context == 0)
+      return rhs.text;
+
+    return std::format("%m{}.{}", rhs.syntax_context, rhs.text);
+  }
 
   struct FlagScope {
     bool& flag;
@@ -313,6 +340,7 @@ class ExprBuilder {
   auto BuildType(const cst::Node* node) -> TypeExpr*;
   auto BuildTypeDecl(const cst::TypeDecl* decl) -> TypeDecl*;
   auto BuildUseDecl(const cst::UseDecl* decl) -> UseDecl*;
+  auto BuildMacroCall(const cst::MacroCall* call) -> Expr*;
   auto BuildDefer(const cst::Defer* defer, ExprList& setup) -> DeferExpr*;
   auto BuildCSignature(const cst::ExternDecl* decl, const std::string& name) -> CSignature*;
   auto ToCType(const cst::Node* where, TypeExpr* type, const bool is_result, const std::string& what) -> CType;
@@ -440,6 +468,29 @@ class ExprBuilder {
   // Builds the whole module. Throws BuildError.
   auto operator()() -> Module* {
     return BuildModule();
+  }
+};
+
+class ExpansionScope {
+ private:
+  ExprBuilder* owner_;
+  Span prev_span_;
+  std::string prev_name_;
+
+ public:
+  ExpansionScope(ExprBuilder* owner, const Span& call_span, std::string macro_name) :
+    owner_(owner),
+    prev_span_(owner->active_expansion_span_),
+    prev_name_(std::move(owner->active_macro_name_)) {
+    if (call_span.begin != 0 || call_span.end != 0) {
+      owner_->active_expansion_span_ = call_span;
+      owner_->active_macro_name_ = std::move(macro_name);
+    }
+  }
+
+  ~ExpansionScope() {
+    owner_->active_expansion_span_ = prev_span_;
+    owner_->active_macro_name_ = std::move(prev_name_);
   }
 };
 }  // namespace kura::expr

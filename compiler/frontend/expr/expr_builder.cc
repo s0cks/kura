@@ -34,11 +34,17 @@ static inline auto IsBuiltin(const std::string& rhs) -> bool {
 }
 
 void ExprBuilder::Error(const Span& where, const std::string& message) const {
+  std::string full_msg = message;
+  if (active_expansion_span_.begin != 0 || active_expansion_span_.end != 0) {
+    const auto exp_pos = tree_.GetSource().GetPosition(active_expansion_span_.begin);
+    full_msg += std::format(" (in expansion of `{}!` at {}:{})", active_macro_name_, exp_pos.line + 1, exp_pos.column);
+  }
+
   const auto position = tree_.GetSource().GetPosition(where.begin);
-  BuildError error(position.line + 1, position.column, message, where);
-  // A problem in an imported module is in that module's file, not in the one being compiled.
+  BuildError error(position.line + 1, position.column, full_msg, where);
   if (!prefix_.empty() && graph_module_ != nullptr)
     error.SetFile(graph_module_->GetPath().string());
+
   throw error;
 }
 
@@ -795,6 +801,14 @@ auto ExprBuilder::BuildItems() -> void {
     } else if (const auto* binding = item->As<cst::Binding>()) {
       for (const auto store : BuildBindings(binding))
         m->AddBinding(store);
+    } else if (const auto* macro_call = item->As<cst::MacroCall>()) {
+      if (macro_call->expanded != nullptr) {
+        ExpansionScope exp_scope(this, macro_call->span, macro_call->name.text);
+        if (const auto* expanded_bind = macro_call->expanded->As<cst::Binding>()) {
+          for (const auto store : BuildBindings(expanded_bind))
+            m->AddBinding(store);
+        }
+      }
     } else if (item->Is<cst::SetRule>()) {
       // in force for the functions below it: see pass 3
     } else if (const auto* assertion = item->As<cst::StaticAssert>()) {
@@ -1078,6 +1092,14 @@ void ExprBuilder::CheckCallSiteContracts(const cst::Node* call_site, const std::
 
   for (const auto* l : temp_locals)
     constant_folder_.Erase(l);
+}
+
+auto ExprBuilder::BuildMacroCall(const cst::MacroCall* call) -> Expr* {
+  if (call->expanded == nullptr)
+    Error(call, "macro `" + call->name.text + "!` failed to expand");
+
+  ExpansionScope exp_scope(this, call->span, call->name.text);
+  return Build(call->expanded);
 }
 
 auto ExprBuilder::BuildUseDecl(const cst::UseDecl* ctx) -> UseDecl* {
@@ -1901,8 +1923,16 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
     case Node::kGivenExpr:
       return BuildGiven(node->As<cst::GivenExpr>());
 
-    case Node::kVarRef:
-      return LoadName(node, node->As<cst::VarRef>()->name.text);
+    case Node::kVarRef: {
+      const auto* ref = node->As<cst::VarRef>();
+      if (ref->name.syntax_context > 0) {
+        const auto scoped = ScopedName(ref->name);
+        if (const auto local = GetScope()->GetLocalRecursive(scoped))
+          return LoadLocal(local);
+      }
+
+      return LoadName(node, ref->name.text);
+    }
 
     case Node::kVariantRef:
       return VariantExpr::New(QualifyVariant(node->As<cst::VariantRef>()->name.text));
@@ -1969,6 +1999,7 @@ auto ExprBuilder::Build(const Node* node) -> Expr* {
       FORWARD(RecordUpdate);
       FORWARD(PropagateError);
       FORWARD(ErrorCoalesce);
+      FORWARD(MacroCall);
       FORWARD(Binary);
       FORWARD(Block);
       FORWARD(Select);
@@ -2797,6 +2828,7 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
     return store;
   }
 
+  const auto scoped_name = ScopedName(binding->name);
   StoreLocalExpr* store = nullptr;
   if (binding->is_let) {
     if (!binding->name.text.empty() && std::isupper(static_cast<unsigned char>(binding->name.text.front())))
@@ -2814,7 +2846,7 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
     if (binding->annotation != nullptr)
       value = type_refiner_.EnforceRefinement(binding->value, binding->annotation, value);
 
-    const auto local = DeclareLocal(binding->name.span, binding->name.text);
+    const auto local = DeclareLocal(binding->name.span, scoped_name);
     unused_tracker_.TrackLocal(local, binding->name, binding->is_ghost || ghost_.InGhostContext());
     store = StoreLocalExpr::New(local, value);
     store->SetAnnotation(BuildType(binding->annotation));
@@ -2823,18 +2855,16 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
       constant_folder_.Bind(local, *constant);
 
   } else {
-    const auto& name = binding->name.text;
-    if (!GetScope()->GetLocalRecursive(name))
-      Error(binding->name.span, "cannot redefine '" + name + "': it is not defined");
+    if (!GetScope()->GetLocalRecursive(scoped_name))
+      Error(binding->name.span, "cannot redefine '" + binding->name.text + "': it is not defined");
 
     const auto value = Build(binding->value);
-    const auto local = DeclareLocal(binding->name.span, name);
+    const auto local = DeclareLocal(binding->name.span, scoped_name);
     store = StoreLocalExpr::New(local, value);
     if (const auto constant = constant_folder_.Fold(value))
       constant_folder_.Bind(local, *constant);
   }
 
-  const auto local = DeclareLocal(binding->name.span, binding->name.text);
   store->SetDirectives(BuildDirectives(binding->directives));
   return store;
 }
@@ -3288,6 +3318,17 @@ auto ExprBuilder::BuildBlock(const cst::Block* block) -> SeqExpr* {
       body.push_back(a);
     } else if (const auto* sassert = stmt->As<cst::StaticAssert>()) {
       BuildStaticAssert(sassert);
+    } else if (const auto* macro_call = stmt->As<cst::MacroCall>()) {
+      if (macro_call->expanded == nullptr)
+        Error(macro_call, "macro `" + macro_call->name.text + "!` failed to expand");
+
+      ExpansionScope exp_scope(this, macro_call->span, macro_call->name.text);
+      if (const auto* expanded_bind = macro_call->expanded->As<cst::Binding>()) {
+        for (const auto store : BuildBindings(expanded_bind))
+          body.push_back(store);
+      } else {
+        body.push_back(Build(macro_call->expanded));
+      }
     } else {
       body.push_back(Build(stmt));
     }
@@ -3369,7 +3410,7 @@ auto ExprBuilder::BuildPattern(const Node* node) -> PatternExpr* {
     return BuildLiteralPattern(lit);
 
   if (const auto* binding = node->As<cst::BindingPattern>()) {
-    const auto local = CreateLocal(binding->span, binding->name.text);
+    const auto local = CreateLocal(binding->span, ScopedName(binding->name));
     unused_tracker_.TrackParam(local, binding->name);
     return BindingPatternExpr::New(local);
   }

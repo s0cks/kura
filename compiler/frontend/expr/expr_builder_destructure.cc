@@ -4,7 +4,7 @@ namespace kura::expr {
 void ExprBuilder::Destructure(const cst::Node* pattern, const std::string& source, std::vector<StoreLocalExpr*>& out) {
   const auto bind_elem = [&](const cst::Node* elem, Expr* load) {
     if (const auto* binding = elem->As<cst::BindingPattern>()) {
-      const auto local = DeclareLocal(binding->name.span, binding->name.text);
+      const auto local = DeclareLocal(binding->name.span, ScopedName(binding->name));
       unused_tracker_.TrackLocal(local, binding->name);
       out.push_back(StoreLocalExpr::New(local, load));
     } else if (elem->Is<cst::WildcardPattern>()) {

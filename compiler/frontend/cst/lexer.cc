@@ -343,6 +343,9 @@ class Lexer {
           return two(Token::kComposeErr);
         return one(Token::kBang);
 
+      case '$':
+        return one(Token::kDollar);
+
       case '<':
         if (n == '|')
           return two(Token::kPipeBack);
