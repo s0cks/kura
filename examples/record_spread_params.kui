@@ -1,0 +1,19 @@
+type Config = {
+  success: Bool,
+  message: String,
+}
+
+fn build(config: ...Config): String ->
+  if config.success {
+    config.message
+  } else {
+    "failed: {config.message}"
+  }
+
+test "test Record spread params, success is true" {
+  assert(build(success: true, message: "Hello World") == "Hello World")
+}
+
+test "test Record spread params, success is false" {
+  assert(build(success: false, message: "Hello World") == "failed: Hello World")
+}
