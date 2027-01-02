@@ -625,6 +625,100 @@ inline void RetainObj(void* ptr) {
   static_cast<HeapObject*>(ptr)->retain();
 }
 
+class ValueCloner {
+ private:
+  heap::Heap& heap_;
+  heap::Space space_;
+  std::unordered_map<uword, uword> cloned_{};
+
+ public:
+  ValueCloner(heap::Heap& heap, heap::Space space) :
+    heap_(heap),
+    space_(space) {}
+
+  auto Clone(const heap::Value value) -> heap::Value {
+    if (!heap::TagMayHoldHeapPointer(value.tag) || value.bits == 0)
+      return value;
+
+    // Strings and colors are immutable in Kura: retain and share in O(1)
+    if (value.tag == kTagString || value.tag == kTagColor) {
+      RetainObj(reinterpret_cast<void*>(value.bits));
+      return value;
+    }
+
+    return {value.tag, CloneObject(reinterpret_cast<HeapObject*>(value.bits))};
+  }
+
+  auto CloneObject(HeapObject* from) -> uword {
+    if (from == nullptr)
+      return 0;
+
+    if (const auto it = cloned_.find(from->address()); it != cloned_.end()) {
+      RetainObj(reinterpret_cast<void*>(it->second));
+      return it->second;
+    }
+
+    switch (from->kind()) {
+      case ObjKind::kString:
+      case ObjKind::kColor: {
+        RetainObj(from);
+        return from->address();
+      }
+      case ObjKind::kSeq: {
+        const auto* seq = from->As<SeqObj>();
+        auto* copy = heap::NewSeq(heap_, space_, std::max<uint64_t>(seq->capacity, seq->length));
+        cloned_[from->address()] = reinterpret_cast<uword>(copy);
+        for (uint64_t idx = 0; idx < seq->length; idx++)
+          copy->Push(Clone(seq->items()[idx]));
+        return reinterpret_cast<uword>(copy);
+      }
+      case ObjKind::kTuple: {
+        const auto* tuple = from->As<TupleObj>();
+        auto* copy = heap::NewTuple(heap_, space_, tuple->count);
+        cloned_[from->address()] = reinterpret_cast<uword>(copy);
+        for (uint64_t idx = 0; idx < tuple->count; idx++)
+          copy->items()[idx] = Clone(tuple->items()[idx]);
+        return reinterpret_cast<uword>(copy);
+      }
+      case ObjKind::kRecord: {
+        const auto* record = from->As<RecordObj>();
+        auto* copy = heap::NewRecord(heap_, space_, std::max<uint32_t>(record->capacity, record->count));
+        cloned_[from->address()] = reinterpret_cast<uword>(copy);
+        for (uint32_t idx = 0; idx < record->count; idx++) {
+          const auto& field = record->fields()[idx];
+          copy->Set(field.hash, field.name, Clone(field.value));
+        }
+        return reinterpret_cast<uword>(copy);
+      }
+      case ObjKind::kBox: {
+        auto* copy = heap::NewBox(heap_, space_, {});
+        cloned_[from->address()] = reinterpret_cast<uword>(copy);
+        copy->value = Clone(from->As<BoxObj>()->value);
+        return reinterpret_cast<uword>(copy);
+      }
+      case ObjKind::kClosure: {
+        const auto* closure = from->As<ClosureObj>();
+        auto* copy = heap::NewClosure(heap_, space_, closure->function, closure->arity, closure->count);
+        cloned_[from->address()] = reinterpret_cast<uword>(copy);
+        for (uint64_t idx = 0; idx < closure->count; idx++)
+          copy->captures()[idx] = Clone(closure->captures()[idx]);
+        return reinterpret_cast<uword>(copy);
+      }
+      case ObjKind::kNode: {
+        const auto* node = from->As<NodeObj>();
+        auto* copy = heap::NewNode(heap_, space_, node->kind_name);
+        cloned_[from->address()] = reinterpret_cast<uword>(copy);
+        copy->props = reinterpret_cast<RecordObj*>(CloneObject(node->props));
+        copy->children = reinterpret_cast<SeqObj*>(CloneObject(node->children));
+        return reinterpret_cast<uword>(copy);
+      }
+      default:
+        RetainObj(from);
+        return from->address();
+    }
+  }
+};
+
 void ReleaseObj(void* ptr) {
   if (!ptr)
     return;
@@ -696,6 +790,14 @@ extern "C" {
 
 [[nodiscard]] void* kura_rt_alloc(const uint64_t kind, const uint64_t payload) {
   return TheHeap().AllocateObject(AllocationSpace(), static_cast<kura::heap::ObjKind>(kind), payload);
+}
+
+[[nodiscard]] KuraValue kura_rt_clone(uint64_t tag, uint64_t bits) {
+  if (!kura::heap::TagMayHoldHeapPointer(tag) || bits == 0)
+    return {tag, bits};
+
+  ValueCloner cloner(TheHeap(), AllocationSpace());
+  return FromHeap(cloner.Clone({tag, bits}));
 }
 
 const char* kura_rt_string_cstr(void* string) {

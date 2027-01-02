@@ -2997,6 +2997,13 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
   if (const auto* var = ctx->callee->As<cst::VarRef>()) {
     const auto& name = var->name.text;
 
+    if (name == "clone") {
+      if (ctx->args.size() != 1)
+        Error(ctx, std::format("`clone` takes exactly 1 argument, got {}", ctx->args.size()));
+
+      return CloneExpr::New(Build(ctx->args[0]));
+    }
+
     if (name == "scoped")
       Error(ctx, "`scoped(...` can only be used as the initializer of a local `let` binding");
 

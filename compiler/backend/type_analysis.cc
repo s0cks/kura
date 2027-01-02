@@ -1333,6 +1333,51 @@ class Analyzer {
       return Set(def, CompileType::Union({CompileType::Bool(), ErrorCompileType()}));
     }
 
+    if (const auto cl = instr->AsClone()) {
+      const auto val_ty = TypeOf(cl->GetValue());
+      if (val_ty->IsNever())
+        return Set(def, CompileType::Never());
+
+      const auto contains_chan = [](auto& self, CompileType* t) -> bool {
+        if (!t)
+          return false;
+
+        if (t->IsChan())
+          return true;
+
+        if (t->IsDistinct())
+          return self(self, t->GetUnderlying());
+
+        if (t->IsSeq())
+          return self(self, t->GetElementType());
+
+        if (t->IsTuple()) {
+          for (auto* m : t->GetMembers())
+            if (self(self, m))
+              return true;
+        }
+
+        if (t->IsRecord()) {
+          for (const auto& f : t->GetFields())
+            if (self(self, f.type))
+              return true;
+        }
+
+        if (t->IsUnion()) {
+          for (auto* alt : t->GetAlternatives())
+            if (self(self, alt))
+              return true;
+        }
+
+        return false;
+      };
+
+      if (contains_chan(contains_chan, val_ty))
+        Report(instr, "cannot clone `" + val_ty->ToString() + "` because channels cannot be duplicated");
+
+      return Set(def, val_ty);
+    }
+
     if (const auto tr = instr->AsTryRecv()) {
       const auto ch_ty = TypeOf(tr->GetTarget());
       if (ch_ty->IsNever())

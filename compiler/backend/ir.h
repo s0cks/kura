@@ -40,6 +40,7 @@ class Inserter;
   V(LoadIndex)                  \
   V(SeqAppend)                  \
   V(SliceTuple)                 \
+  V(Clone)                      \
   V(Perform)                    \
   V(Suspend)                    \
   V(Cancel)                     \
@@ -2800,6 +2801,22 @@ class SelectInstr : public DynamicTemplateDefinition {
   static inline auto New(ValueList inputs, std::vector<CaseMeta> cases, bool has_default,
                          TargetEntryInstr* target = nullptr, uint32_t step = 0) -> SelectInstr* {
     return new SelectInstr(std::move(inputs), std::move(cases), has_default, target, step);
+  }
+};
+
+class CloneInstr : public TemplateDefinition<1> {
+ public:
+  explicit CloneInstr(Value* value) {
+    SetValue(value);
+  }
+  ~CloneInstr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_INSTRUCTION_TYPE(Clone);
+
+ public:
+  static inline auto New(Value* value) -> CloneInstr* {
+    return new CloneInstr(value);
   }
 };
 

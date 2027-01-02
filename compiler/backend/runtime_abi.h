@@ -183,6 +183,7 @@ void DestroyChannelObj(void* chan_ptr);
   V(kura_rt_panic_tuple_oob)      \
   V(kura_rt_panic_store_oob)      \
   V(kura_rt_alloc)                \
+  V(kura_rt_clone)                \
   V(kura_rt_set_source)           \
   V(kura_rt_register_variant)     \
   V(kura_rt_coro_alloc)           \
@@ -293,6 +294,7 @@ void kura_rt_register_variant(uint64_t hash, const char* name);
 [[noreturn]] void kura_rt_panic_store_oob(const int64_t index, const uint64_t length, const uint64_t capacity);
 
 [[nodiscard]] void* kura_rt_alloc(const uint64_t kind, const uint64_t payload);
+[[nodiscard]] KuraValue kura_rt_clone(uint64_t tag, uint64_t bits);
 
 void kura_rt_color_unbox(const void* color_obj, uint64_t target_model, float* out);
 

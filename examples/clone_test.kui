@@ -1,0 +1,40 @@
+test "test clone number" {
+  let x = 10
+  let y = clone(x)
+  assert(x == y)
+}
+
+test "test clone string" {
+  let x = "Hello World"
+  let y = clone(x)
+  assert(x == y)
+}
+
+type Pos = {
+  x: Int,
+  y: Int,
+}
+
+test "test clone flat record" {
+  let x: Pos = { x: 11, y: 12 }
+  let y: Pos = clone(x)
+  assert(x.x == y.x)
+  assert(x.y == y.y)
+}
+
+type Entity = {
+  id: String,
+  pos: Pos,
+}
+
+test "test clone nested records" {
+  let x: Entity = {
+    id: "Player",
+    pos: { x: 11, y: 12 },
+  }
+  let y = clone(x)
+
+  assert(x.id == y.id)
+  assert(x.pos.x == y.pos.x)
+  assert(x.pos.y == y.pos.y)
+}

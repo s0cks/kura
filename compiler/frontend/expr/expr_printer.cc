@@ -101,6 +101,11 @@ auto ExprPrinter::VisitCase(CaseExpr* expr) -> VisitResult {
   return true;
 }
 
+auto ExprPrinter::VisitClone(expr::CloneExpr* expr) -> VisitResult {
+  NOT_IMPLEMENTED;
+  return true;
+}
+
 auto ExprPrinter::VisitStreamPipe(StreamPipeExpr* expr) -> VisitResult {
   NOT_IMPLEMENTED;
   return true;

@@ -598,6 +598,29 @@ class Generator {
     return arr_ptr;
   }
 
+  LOWER_FN(Clone) {
+    Value* src = instr->GetValue();
+    CompileType* src_ty = Type(src);
+    CompileType* dst_ty = instr->GetCompileType() ? instr->GetCompileType() : src_ty;
+    llvm::Value* val = Val(src);
+    const Rep rep = RepOf(src_ty);
+
+    if (rep == Rep::kInt || rep == Rep::kFloat || rep == Rep::kBool || rep == Rep::kNone || rep == Rep::kVec)
+      return Define(instr, val, src_ty);
+
+    if (src_ty->IsString()) {
+      EmitRetainPtr(val);
+      return Define(instr, val, src_ty);
+    }
+
+    if (rep == Rep::kColor)
+      return Define(instr, val, src_ty);
+
+    llvm::Value* tagged_src = As(src, CompileType::Any());
+    llvm::Value* cloned_tagged = CallRt("kura_rt_clone", value_ty_, {tagged_src});
+    Define(instr, Convert(cloned_tagged, CompileType::Any(), dst_ty), dst_ty);
+  }
+
   LOWER_FN(NewChan) {
     llvm::Value* cap = As(instr->GetCapacity(), CompileType::Int());
     llvm::Value* ch = CallRt("kura_rt_chan_new", ptr_ty_, {cap});
@@ -2791,6 +2814,7 @@ class Generator {
   if (const auto i = instr->As##Name()) \
     return Emit##Name(i);
 
+    CHECK(Clone);
     CHECK(Parameter);
     CHECK(Perform);
     CHECK(PushHandler);

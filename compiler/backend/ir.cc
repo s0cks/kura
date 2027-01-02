@@ -638,4 +638,12 @@ auto SuspendChanInstr::ToString() const -> std::string {
 auto SelectInstr::ToString() const -> std::string {
   return "Select(cases=" + std::to_string(cases_.size()) + ", default=" + (has_default_ ? "true" : "false") + ")";
 }
+
+auto CloneInstr::ToString() const -> std::string {
+  std::stringstream ss{};
+  ss << "Clone(";
+  ss << "value=" << Value::Name(GetValue());
+  ss << ")";
+  return ss.str();
+}
 }  // namespace kura

@@ -141,6 +141,10 @@ class FreeLocals : public expr::ExprVisitor {
     return Walk(expr->GetCapacity());
   }
 
+  auto VisitClone(expr::CloneExpr* expr) -> VisitResult override {
+    return Walk(expr->GetValue());
+  }
+
   auto VisitClose(expr::CloseExpr* expr) -> VisitResult override {
     return Walk(expr->GetTarget());
   }

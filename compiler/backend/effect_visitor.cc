@@ -1662,6 +1662,16 @@ auto EffectVisitor::VisitNode(expr::NodeExpr* expr) -> VisitResult {
   return true;
 }
 
+auto EffectVisitor::VisitClone(expr::CloneExpr* expr) -> VisitResult {
+  const auto value = Eval(expr->GetValue());
+  if (!value)
+    return false;
+
+  if (WantsValue())
+    ReturnDefinition(CloneInstr::New(value));
+  return true;
+}
+
 auto EffectVisitor::VisitBenchmarkKeep(expr::BenchmarkKeepExpr* expr) -> VisitResult {
   const auto value = Eval(expr->GetValue());
   if (!value)

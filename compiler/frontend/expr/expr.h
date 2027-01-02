@@ -43,6 +43,7 @@ namespace kura::expr {
   V(StoreLocal)          \
   V(GetProperty)         \
   V(Index)               \
+  V(Clone)               \
   V(StoreProperty)       \
   V(WildcardPattern)     \
   V(LiteralPattern)      \
@@ -2474,6 +2475,22 @@ class StreamForkExpr : public TemplateExpr<3> {
  public:
   static inline auto New(Expr* source, Expr* ok_target, Expr* err_target) -> StreamForkExpr* {
     return new StreamForkExpr(source, ok_target, err_target);
+  }
+};
+
+class CloneExpr : public TemplateExpr<1> {
+ public:
+  CloneExpr(Expr* value) {
+    SetValue(value);
+  }
+  ~CloneExpr() override = default;
+
+  HAS_NAMED_INPUT(Value, 0);
+  DECLARE_EXPR_TYPE(Clone);
+
+ public:
+  static inline auto New(Expr* value) -> CloneExpr* {
+    return new CloneExpr(value);
   }
 };
 
