@@ -5,7 +5,9 @@ description: Operators that connect channels - forwarding, zip, merge, broadcast
 
 import { Aside } from '@astrojs/starlight/components';
 
-Stream operators start a background coroutine that moves values from a source channel to a target. They suspend, so use them inside a `co fn`.
+Stream operators start a background coroutine that moves values from a source channel to a target.
+
+They suspend, so use them inside a `co fn`.
 
 ## Forwarding
 
@@ -20,7 +22,9 @@ Stream operators start a background coroutine that moves values from a source ch
 
 ## Stages
 
-If the target is a function, the result is a new channel of mapped values. With `~?>` errors pass through untouched. With `~!>` only errors reach the function.
+If the target is a function, the result is a new channel of mapped values.
+
+With `~?>` errors pass through untouched. With `~!>` only errors reach the function.
 
 ```kura
 let parsed = rx ~> parse-positive
@@ -47,8 +51,15 @@ Successes go to the first branch and errors to the second. Both branches must be
 
 ## Closing
 
-Stages, merge and zip close the channel they create when their input ends. Channels you name as sinks are never closed for you.
+Stages, merge and zip close the channel they create when their input ends. 
+
+Channels you name as sinks are never closed for you.
 
 <Aside type="caution">
-Closure is signalled as an `Error`. If a buffered `Error` item is the last thing left in a closed channel, a stream operator treats it as the end of the stream and drops it.
+
+Closure is signalled as an `Error`. 
+
+If a buffered `Error` item is the last thing left in a closed channel, a stream operator treats it as the end of the stream
+and drops it.
+
 </Aside>

@@ -1,0 +1,23 @@
+---
+title: When
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`when` is a single-branch conditional shorthand that evaluates to `Optional<T>`. When the condition is `true`, it returns the body value; when `false`, it evaluates to `None`:
+
+```kura
+let n = 11
+let node: Node? = when n > 10 {
+  #text("Hello World")
+}
+// Evaluates to #text("Hello World")
+```
+
+```kura
+let n = 11
+let node: Node? = when n > 20 {
+  #text("Hello World")
+}
+// Evaluates to None (renders nothing in a UI tree)
+```

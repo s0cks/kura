@@ -1,0 +1,46 @@
+---
+title: For
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kura replaces imperative loops (`while`, C-style `for`) with declarative collection expressions over sequences (`Seq<T>`).
+
+### Loop Bindings
+
+Loop variable bindings follow Go conventions: one binding receives the **index**, two bindings receive the **index and element**, and `_` ignores a position:
+
+```kura
+for i in items -> i               // index only
+for i, item in items -> i * item  // index and element
+for _, item in items -> item      // element only
+```
+
+Elements can also be destructured inline:
+
+```kura
+for _, { x, y } in points -> x + y
+```
+
+### Sequence Comprehensions
+
+Wrapping a `for` expression in square brackets (`[ ... ]`) constructs a new `Seq<T>`, with the output expression placed before `for` and an optional `if` guard at the end:
+
+```kura
+let plus-one = [ x + 1 for _, x in items ]
+let big = [ x for _, x in items if x > 10 ]
+```
+
+### Fold Reductions
+
+Attach a `fold` clause to accumulate a single result across a sequence, optionally filtering elements with an `if` guard:
+
+```kura
+fn sum-positive(items: Seq<Number>): Number ->
+  for _, item in items if item > 0 fold total = 0 -> total + item
+```
+
+* `fold total = 0` declares the accumulator (`total`) and its initial seed value (`0`).
+* For each element passing the `if` guard, the body expression (`total + item`) evaluates to the accumulator's next value.
+* When the sequence finishes, the `for` expression evaluates directly to the final accumulator value.
+

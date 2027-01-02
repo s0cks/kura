@@ -1,0 +1,33 @@
+---
+title: If
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kura is a functional-first language. Control flow constructs are **expressions** that evaluate to a value rather than statements that mutate state.
+
+## `if` Expressions
+
+`if` evaluates a boolean condition and returns the value of the taken branch. Because `if` is an expression, both branches must evaluate to compatible types:
+
+```kura
+fn get-text(count: Int): String ->
+  if count > 10 {
+    "Too much"
+  } else {
+    "Keep going"
+  }
+```
+
+Branches can be chained with `else if`:
+
+```kura
+fn get-text(count: Int): String ->
+  if count > 10 {
+    "Too much"
+  } else if count > 5 {
+    "Almost there"
+  } else {
+    "Keep going"
+  }
+```

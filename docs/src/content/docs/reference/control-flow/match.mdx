@@ -1,0 +1,43 @@
+---
+title: Match
+---
+
+`match` is Kura's primary mechanism for conditional branching and structural destructuring. Every `match` expression must be **exhaustive**—the compiler rejects any `match` that leaves a possible runtime value unhandled.
+
+### Destructuring Variants and Records
+
+Match arms can inspect primitives, record fields, and algebraic variants, binding extracted payloads to local immutable identifiers:
+
+```kura
+type Position = { x: Int, y: Int }
+type Message = Click(Position) | Tick
+
+fn update(message: Message, count: Int): Int ->
+  match message {
+    Click(position) -> count + 1,
+    Tick            -> count,
+    _               -> 0, // Catch-all wildcard
+  }
+```
+
+### Nested Patterns and Wildcards
+
+Patterns can match arbitrarily nested structures—such as variants inside `Optional<T>`—without cascading conditionals. Use `_` as a wildcard to match any shape without binding a name:
+
+```kura
+type Optional<T> = Some(T) | None
+
+fn nested(m: Optional<Message>): Int ->
+  match m {
+    Some(Click(p)) -> 1, // Matches Some wrapping a Click variant
+    Some(other)    -> 2, // Matches any other wrapped Message variant
+    None           -> 3, // Matches the absence of a value
+  }
+
+fn only-clicks(m: Optional<Message>): Int ->
+  match m {
+    Some(Click(p)) -> 1, // Matches Some wrapping a Click variant
+    _              -> 0, // Matches None or any other Message variant
+  }
+```
+
