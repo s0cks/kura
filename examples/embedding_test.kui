@@ -1,0 +1,31 @@
+type Base = {
+  success: Bool,
+}
+
+type Result = {
+  Base,
+  message: String,
+}
+
+fn to-string(res: Result): String ->
+  if res.success {
+    "success: {res.message}"
+  } else {
+    "failed: {res.message}"
+  }
+
+test "test Record embedding, success is true" {
+  let res: Result = {
+    success: true,
+    message: "Hello World",
+  }
+  assert(to-string(res) == "success: Hello World")
+}
+
+test "test Record embedding, success is false" {
+  let res: Result = {
+    success: false,
+    message: "Hello World",
+  }
+  assert(to-string(res) == "failed: Hello World")
+}
