@@ -11,14 +11,6 @@ a deterministic rendering pipeline.
 
 By treating the UI as a compile-time data structure, Kura bypasses the overhead of traditional virtual DOM architectures.
 
----
-
-## Influenced By
-
-- ***Functional Languages:*** Elm, Haskell and Jsonnet
-- ***Layout & Typesetting:*** Typst
-- ***UI Frameworks:*** Flutter, React, Dear ImGui
-
 ## Why Kura?
 
 Traditional UI frameworks for renderers typically fall into 2 categories: Immediate Mode & DOM-based.
