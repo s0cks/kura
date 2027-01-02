@@ -660,8 +660,6 @@ auto TreeBuilder::ParseName(const std::string& what) -> Name {
       return MakeName(token, Text(token));
 
     case K::kUnderscore:
-      ReportHere(DiagnosticCodes::kWildcardAsName, "`_` can't be used as a name", "not a name")
-          .WithHelp("`_` only works as a wildcard in `match` patterns; give this a real name instead");
       Next();
       return MakeName(token.span, "_");
 
@@ -2414,7 +2412,7 @@ auto TreeBuilder::DiagnoseAssignToExpression(Node* target) -> bool {
 
   const auto eq = Next();
   auto& d = Report(DiagnosticCodes::kAssignToProperty, Span(target->span.begin, eq.span.end),
-                   "`" + Text(target->span) + "` can't be assigned to", "can't assign here");
+                   "`" + Text(target->span) + "` can't be assigned to", "can't assign here to");
   if (const auto* member = target->As<Member>(); member != nullptr && member->member.IsRaw() == false) {
     d.WithHelp("records are immutable; build a new one instead: `" + Text(member->object->span) + " = { ..." +
                Text(member->object->span) + ", " + member->member.text + ": ... }`");
@@ -2473,7 +2471,7 @@ auto TreeBuilder::ParseBinding(std::vector<Directive*> directives) -> Node* {
 }
 
 auto TreeBuilder::AtBindingStart() const -> bool {
-  return Is(K::kLet) || (Is(K::kIdent) && PeekKind(1) == K::kAssign);
+  return Is(K::kLet) || ((Is(K::kIdent) || Is(K::kUnderscore)) && PeekKind(1) == K::kAssign);
 }
 
 auto TreeBuilder::ParseAssert(const bool allow_assert) -> Node* {

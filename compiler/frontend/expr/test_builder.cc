@@ -161,6 +161,11 @@ auto TestBuilder::Build(const TestDecl& rhs) -> Result {
 
   active_test_flags_ = 0;
 
+  for (const auto& [local, sym] : GetOwner()->unused_tracker_.GetTrackedSymbols()) {
+    if (sym.read_count == 0 && !sym.is_ghost)
+      GetOwner()->EmitUnusedWarning(sym);
+  }
+
   return std::make_pair(
       TestCase{
           rhs.name,

@@ -194,6 +194,14 @@ class Analyzer {
         const auto arg = Resolve(args[0], params, where);
         return name == "Seq" ? CompileType::Seq(arg) : CompileType::Union({arg, CompileType::None()});
       }
+      if (name == "Scoped") {
+        if (args.size() != 1) {
+          Error(where + ": `Scoped` takes one type argument");
+          return CompileType::Any();
+        }
+
+        return Resolve(args[0], params, where);
+      }
 
       if (const auto decl = decls_.find(name); decl != decls_.end()) {
         const auto& formal = decl->second->GetParams();

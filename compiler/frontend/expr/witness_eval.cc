@@ -42,7 +42,18 @@ auto ComptimeWitnessEvaluator::LiftWitnessCallable(const cst::Node* expr_node, c
 
     fn->SetParameters(std::move(params));
     fn->SetReturnType(new NamedTypeExpr("Any"));
+
+    const auto saved_fn_name = GetOwner()->current_function_name_;
+    GetOwner()->current_function_name_ = lifted_name;
+    GetOwner()->PushEffectScope(ExprBuilder::EffectScope{});
+
     fn->SetBody(GetOwner()->BuildSeq(lam->body));
+
+    ExprBuilder::EffectScope completed_eff = std::move(GetOwner()->effect_scopes_.back());
+    GetOwner()->PopEffectScope();
+    GetOwner()->current_function_name_ = saved_fn_name;
+    GetOwner()->fn_used_cmds_[lifted_name].insert_range(completed_eff.observed_cmds);
+
     GetOwner()->module_->AddFunction(fn);
     return fn;
   }

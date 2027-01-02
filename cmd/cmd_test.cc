@@ -136,6 +136,24 @@ COMMAND_FN(test) {
   std::unique_ptr<llvm::LLVMContext> ctx{};
   std::unique_ptr<llvm::Module> module{};
   CompileAndLink(opts, ctx, module, m);
+
+  if (root_mod->HasErrors()) {
+    if (root_mod->IsExcluded())
+      return EXIT_FAILURE;
+
+    const auto& tree = root_mod->GetTree();
+
+    DiagnosticList diagnostics{};
+    if (!tree.GetDiagnostics().empty())
+      diagnostics.Append(tree.GetDiagnostics());
+
+    if (!root_mod->GetDiagnostics().empty())
+      diagnostics.Append(root_mod->GetDiagnostics());
+
+    Render(std::cerr, tree.GetSource(), diagnostics);
+    return EXIT_FAILURE;
+  }
+
   const auto jit = CreateJit(opts, ctx, module);
 #ifdef KURA_DEBUG
   const auto comp_end = std::chrono::high_resolution_clock::now();

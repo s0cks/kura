@@ -24,6 +24,7 @@ struct TrackedSymbol {
   uint32_t read_count = 0;
   bool is_ghost = false;
   bool is_exported = false;
+  bool is_toplevel = false;
 };
 
 class UnusedTracker {
@@ -87,16 +88,16 @@ class UnusedTracker {
   }
 
   void TrackDeclaration(const LocalVariable* local, const std::string& name, const Span& span, SymbolRole role,
-                        bool is_ghost = false, bool is_exported = false);
+                        bool is_ghost = false, bool is_exported = false, bool is_toplevel = false);
 
-#define DEFINE_TRACK(_Name)                                                                          \
-  inline void Track##_Name(const LocalVariable* local, const std::string& name, const Span& span,    \
-                           bool is_ghost = false, bool is_exported = false) {                        \
-    return TrackDeclaration(local, name, span, SymbolRole::k##_Name, is_ghost, is_exported);         \
-  }                                                                                                  \
-  inline void Track##_Name(const LocalVariable* local, const cst::Name& name, bool is_ghost = false, \
-                           bool is_exported = false) {                                               \
-    return Track##_Name(local, name.text, name.span, is_ghost, is_exported);                         \
+#define DEFINE_TRACK(_Name)                                                                               \
+  inline void Track##_Name(const LocalVariable* local, const std::string& name, const Span& span,         \
+                           bool is_ghost = false, bool is_exported = false, bool is_toplevel = false) {   \
+    return TrackDeclaration(local, name, span, SymbolRole::k##_Name, is_ghost, is_exported, is_toplevel); \
+  }                                                                                                       \
+  inline void Track##_Name(const LocalVariable* local, const cst::Name& name, bool is_ghost = false,      \
+                           bool is_exported = false, bool is_toplevel = false) {                          \
+    return Track##_Name(local, name.text, name.span, is_ghost, is_exported, is_toplevel);                 \
   }
 
   FOR_EACH_SYMBOL_ROLE(DEFINE_TRACK);

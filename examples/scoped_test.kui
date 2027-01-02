@@ -1,0 +1,35 @@
+use "std/io.kui"
+
+concept Close<T> = (T) -> None
+
+type User = {
+  name: String,
+}
+
+let CloseMyValue: Close<User> = (_: User) -> {
+  print("CloseMyValue witness called")
+}
+
+fn close(_: User): None 
+  uses io.SystemIO
+-> print("close(User) called")
+
+test "test close(User) is called with default initializer" {
+  given io.console
+
+  let s: Scoped<User> = {
+    name: "Tazz",
+  }
+  _ = s
+}
+
+test "test CloseMyValue witness is called" {
+  given io.console
+
+  let s: Scoped<User> = scoped({
+    name: "Tazz",
+  }, CloseMyValue)
+  _ = s
+
+  let _ = 10
+}

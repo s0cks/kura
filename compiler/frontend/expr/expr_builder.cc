@@ -635,7 +635,7 @@ void ExprBuilder::EmitUnusedWarning(const TrackedSymbol& sym) {
                           : sym.role == SymbolRole::kParam    ? "parameter"
                                                               : "local variable";
 
-  auto& diag = const_cast<cst::SyntaxTree&>(tree_).GetDiagnostics().Warning(
+  auto& diag = const_cast<cst::SyntaxTree&>(tree_).GetDiagnostics().Error(
       code, sym.span, std::format("{} `{}` is never used", label, sym.name), "unused");
 
   if (sym.role == SymbolRole::kParam || sym.role == SymbolRole::kLocal) {
@@ -1789,6 +1789,13 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
     return new VariantTypeExpr(Qualify(variant->name.text), BuildType(variant->payload));
 
   if (const auto* named = node->As<cst::NamedType>()) {
+    if (named->name.text == "Scoped") {
+      if (named->args.size() != 1)
+        Error(named, "`Scoped<T>` requires exactly 1 type argument");
+
+      return BuildType(named->args[0]);
+    }
+
     if (active_type_params_.contains(named->name.text))
       return new NamedTypeExpr("Any");
 
@@ -2710,6 +2717,212 @@ auto ExprBuilder::BuildResume(const cst::Call* ctx, ExprList args) -> ResumeExpr
   return ResumeExpr::New(args[0]);
 }
 
+auto ExprBuilder::ResolveScopedCloserCall(const cst::Node* where, const cst::Node* inner_type_node,
+                                          LocalVariable* target_local) -> Expr* {
+  if (inner_type_node != nullptr && inner_type_node->Is<cst::ChanType>()) {
+    if (current_function_name_ == "view")
+      Error(where, "`view` must be pure and cannot close channels");
+    return SeqExpr::New({CloseExpr::New(LoadLocalExpr::New(target_local)), Literal(None::Get())});
+  }
+
+  const auto qclose = Qualify("close");
+  if (fn_decls_.contains(qclose) || generic_functions_.contains(qclose)) {
+    Expr* arg = LoadLocal(target_local);
+    if (generic_functions_.contains(qclose))
+      return BuildCall(LoadExactName(where, qclose), {arg}, where);
+
+    return BuildCall(LoadExactName(where, qclose), {arg}, where);
+  }
+
+  if (!prefix_.empty() && fn_decls_.contains("close"))
+    return BuildCall(LoadExactName(where, qclose), {LoadLocalExpr::New(target_local)}, where);
+
+  Error(where, "no `close` function found for `" + TextOf(inner_type_node) + "`; define `fn close(v: " +
+                   TextOf(inner_type_node) + "): None` or initialize with `scoped(val, witness)`");
+}
+
+auto ExprBuilder::TryBuildScopedBinding(const cst::Binding* binding, std::vector<DeferExpr*>& deferred)
+    -> std::optional<StoreLocalExpr*> {
+  const auto* annot_named = binding->annotation ? binding->annotation->As<cst::NamedType>() : nullptr;
+  const bool has_scoped_annot = annot_named != nullptr && annot_named->name.text == "Scoped";
+
+  const auto* init_call = binding->value ? binding->value->As<cst::Call>() : nullptr;
+  const auto* init_callee = init_call && init_call->callee ? init_call->callee->As<cst::VarRef>() : nullptr;
+  const bool has_scoped_call = init_callee != nullptr && init_callee->name.text == "scoped";
+
+  if (!has_scoped_annot && !has_scoped_call)
+    return std::nullopt;
+
+  if (!binding->is_let)
+    Error(binding, "`Scoped<T>` can only be used with `let` bindings");
+
+  if (binding->pattern != nullptr)
+    Error(binding, "`Scoped<T>` does not support destructuring patterns");
+
+  if (GetScope() == module_scope_)
+    Error(binding, "`Scoped<T>` cannot be used for top-level module bindings");
+
+  if (binding->name.text == "_")
+    Error(binding->name.span, "`Scoped<T>` binding cannot be discarded with `_`");
+
+  if (!binding->name.text.empty() && std::isupper(static_cast<unsigned char>(binding->name.text.front())))
+    Error(binding->name.span, "capitalized name `" + binding->name.text + "` cannot be used for a `Scoped` binding");
+
+  const cst::Node* inner_type_node = nullptr;
+  if (has_scoped_annot) {
+    if (annot_named->is_optional)
+      Error(annot_named, "`Scoped<T>?` is not supported; unwrap the value before wrapping in `Scoped<T>`");
+
+    if (annot_named->args.size() != 1)
+      Error(annot_named, "`Scoped<T>` requires exactly 1 type argument");
+
+    inner_type_node = annot_named->args[0];
+  }
+
+  Expr* init_value = nullptr;
+  Expr* deferred_call = nullptr;
+  LocalVariable* local = nullptr;
+
+  if (has_scoped_call) {
+    if (init_call->optional || init_call->HasPlaceholder())
+      Error(init_call, "`scoped(...)` cannot use optional calls or `_` placeholders");
+
+    if (init_call->args.size() != 2)
+      Error(init_call,
+            "`scoped` expects 2 arguments `(value, close_witness)`, got " + std::to_string(init_call->args.size()));
+
+    if (init_call->type_args.size() > 1)
+      Error(init_call, "`scoped` takes at most 1 type argument `<T>`");
+
+    if (inner_type_node == nullptr && init_call->type_args.size() == 1)
+      inner_type_node = init_call->type_args[0];
+
+    const auto unwrap_arg = [](const cst::Node* arg_node) -> const cst::Node* {
+      if (const auto* arg = arg_node->As<cst::Arg>(); arg && arg->form == cst::Arg::kPositional)
+        return arg->value;
+
+      return arg_node;
+    };
+
+    const cst::Node* val_node = unwrap_arg(init_call->args[0]);
+    const cst::Node* witness_node = unwrap_arg(init_call->args[1]);
+
+    const RecordSpec* prev_expected = expected_record_spec_;
+    const RecordSpec* prev_soa = expected_soa_spec_;
+    if (inner_type_node != nullptr) {
+      expected_record_spec_ = ResolveRecordSpec(inner_type_node);
+      expected_soa_spec_ = ResolveSoaRecordSpec(inner_type_node);
+    }
+
+    init_value = Build(val_node);
+    expected_record_spec_ = prev_expected;
+    expected_soa_spec_ = prev_soa;
+
+    if (auto* chan_new = init_value->AsChanNew(); chan_new && inner_type_node != nullptr) {
+      if (const auto* chan_annot = inner_type_node->As<cst::ChanType>())
+        chan_new->SetElement(BuildType(chan_annot->inner));
+    }
+
+    if (inner_type_node != nullptr)
+      init_value = type_refiner_.EnforceRefinement(val_node, inner_type_node, init_value);
+
+    local = DeclareLocal(binding->name.span, ScopedName(binding->name));
+    scoped_locals_.insert(local);
+
+    std::optional<std::string> witness_name{};
+    if (const auto* w_variant = witness_node->As<cst::VariantRef>())
+      witness_name = w_variant->name.text;
+    else if (const auto* w_var = witness_node->As<cst::VarRef>())
+      witness_name = w_var->name.text;
+
+    if (witness_name.has_value()) {
+      if (const auto w_it = witnesses_.find(*witness_name); w_it != witnesses_.end()) {
+        if (w_it->second.methods.size() != 1)
+          Error(witness_node, "witness `" + *witness_name + "` is not a valid `Close<T>` single-method witness");
+
+        const auto fn_name = std::string(w_it->second.methods.begin()->second->GetName()->GetData());
+        deferred_call = BuildCall(LoadExactName(witness_node, fn_name), {LoadLocalExpr::New(local)}, init_call);
+      }
+    } else if (const auto* w_mem = witness_node->As<cst::Member>()) {
+      if (const auto* head = w_mem->object ? w_mem->object->As<cst::VarRef>() : nullptr) {
+        if (const auto mod_it = module_aliases_.find(head->name.text); mod_it != module_aliases_.end()) {
+          const auto w_it = mod_it->second->witnesses.find(w_mem->member.text);
+          if (w_it != mod_it->second->witnesses.end()) {
+            if (!InTest() && !mod_it->second->pub_witnesses.contains(w_mem->member.text))
+              Error(witness_node,
+                    "witness `" + w_mem->member.text + "` is private to module `" + head->name.text + "`");
+
+            const auto fn_name = std::string(w_it->second.methods.begin()->second->GetName()->GetData());
+            deferred_call = BuildCall(LoadExactName(witness_node, fn_name), {LoadLocalExpr::New(local)}, init_call);
+          }
+        }
+      }
+    }
+
+    if (deferred_call == nullptr) {
+      if (const auto* w_variant = witness_node->As<cst::VariantRef>())
+        Error(witness_node, "undefined `Close<T>` witness `" + w_variant->name.text + "`");
+
+      Expr* closer_fn = Build(witness_node);
+      if (!closer_fn->IsLoadLocal()) {
+        const auto fn_tmp = "%scoped_close" + std::to_string(pipe_count_++);
+        const auto fn_local = DeclareLocal(witness_node->span, fn_tmp);
+        init_value = SeqExpr::New({StoreLocalExpr::New(fn_local, closer_fn), init_value});
+        closer_fn = LoadLocalExpr::New(fn_local);
+      }
+
+      deferred_call = BuildCall(closer_fn, {LoadLocalExpr::New(local)}, init_call);
+    }
+  } else {
+    const RecordSpec* prev_expected = expected_record_spec_;
+    const RecordSpec* prev_soa = expected_soa_spec_;
+    expected_record_spec_ = ResolveRecordSpec(inner_type_node);
+    expected_soa_spec_ = ResolveSoaRecordSpec(inner_type_node);
+
+    init_value = Build(binding->value);
+    expected_record_spec_ = prev_expected;
+    expected_soa_spec_ = prev_soa;
+
+    if (auto* chan_new = init_value->AsChanNew()) {
+      if (const auto* chan_annot = inner_type_node->As<cst::ChanType>())
+        chan_new->SetElement(BuildType(chan_annot->inner));
+    }
+
+    init_value = type_refiner_.EnforceRefinement(binding->value, inner_type_node, init_value);
+
+    local = DeclareLocal(binding->name.span, ScopedName(binding->name));
+    scoped_locals_.insert(local);
+
+    deferred_call = ResolveScopedCloserCall(binding, inner_type_node, local);
+  }
+
+  // Attach record/SoA metadata so field access (`user.name`) works identically to `let user: User`
+  if (inner_type_node != nullptr) {
+    if (const auto* soa_spec = ResolveSoaRecordSpec(inner_type_node))
+      local_soa_types_[local] = soa_spec->qualified_name;
+
+    if (const auto* rspec = ResolveRecordSpec(inner_type_node))
+      local_record_types_[local] = rspec->qualified_name;
+  } else if (const auto* val_rec =
+                 has_scoped_call ? init_call->args[0]->As<cst::RecordLit>() : binding->value->As<cst::RecordLit>();
+             val_rec && val_rec->has_name) {
+    const auto qname = QualifyType(val_rec->name.text);
+    if (records_.contains(qname))
+      local_record_types_[local] = qname;
+  }
+
+  unused_tracker_.TrackLocal(local, binding->name, binding->is_ghost || ghost_.InGhostContext());
+
+  auto* store = StoreLocalExpr::New(local, init_value);
+  if (inner_type_node != nullptr)
+    store->SetAnnotation(BuildType(inner_type_node));
+
+  store->SetDirectives(BuildDirectives(binding->directives));
+
+  deferred.push_back(DeferExpr::New(deferred_call, binding->span, /*desugared=*/true));
+  return store;
+}
+
 auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
   if (ctx != partial_ && pipe_locals_.empty() && ctx->HasPlaceholder())
     return BuildPartial(ctx);
@@ -2734,7 +2947,6 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
       return CastExpr::New(qtype, checked);
     }
 
-    // Existing variant constructor: `Click(payload)`
     const auto args = BuildArgs(ctx->args);
     if (args.size() != 1)
       Error(ctx, "variant '" + name + "' takes exactly one payload");
@@ -2742,7 +2954,6 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
     return VariantExpr::New(QualifyVariant(name), args.front());
   }
 
-  // `inv.Click(payload)` or `inv.SealedDistinctType(val)`
   if (const auto* member = ctx->callee->As<cst::Member>()) {
     const auto* head = member->object ? member->object->As<cst::VarRef>() : nullptr;
     const auto module = head ? module_aliases_.find(head->name.text) : module_aliases_.end();
@@ -2785,6 +2996,9 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
 
   if (const auto* var = ctx->callee->As<cst::VarRef>()) {
     const auto& name = var->name.text;
+
+    if (name == "scoped")
+      Error(ctx, "`scoped(...` can only be used as the initializer of a local `let` binding");
 
     if (name == "spawn") {
       if (current_function_name_ == "view")
@@ -3327,6 +3541,11 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
     }
 
     auto value = Build(binding->value);
+    if (const auto* rhs_load = value->AsLoadLocal(); rhs_load && scoped_locals_.contains(rhs_load->GetLocal())) {
+      Error(binding->value, "cannot copy or move `Scoped` binding `" +
+                                std::string(rhs_load->GetLocal()->GetName()->GetData()) + "` into another variable");
+    }
+
     expected_record_spec_ = prev_expected;
     expected_soa_spec_ = prev_soa;
     if (auto* chan_new = value->AsChanNew(); chan_new && binding->annotation != nullptr) {
@@ -3355,7 +3574,9 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
         local_record_types_[local] = qname;
     }
 
-    unused_tracker_.TrackLocal(local, binding->name, binding->is_ghost || ghost_.InGhostContext());
+    const bool is_toplevel = (GetScope() == module_scope_);
+    unused_tracker_.TrackLocal(local, binding->name, binding->is_ghost || ghost_.InGhostContext(), binding->is_pub,
+                               is_toplevel);
     store = StoreLocalExpr::New(local, value);
     store->SetAnnotation(BuildType(binding->annotation));
 
@@ -3388,6 +3609,13 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
     if (const auto constant = constant_folder_.Fold(value))
       constant_folder_.Bind(local, *constant);
   }
+
+  const auto existing = GetScope()->GetLocalRecursive(scoped_name);
+  if (!existing)
+    Error(binding->name.span, "cannot redefine '" + binding->name.text + "': it is not defined");
+
+  if (scoped_locals_.contains(existing))
+    Error(binding->name.span, "cannot reassign `Scoped` binding '" + binding->name.text + "'");
 
   store->SetDirectives(BuildDirectives(binding->directives));
   return store;
@@ -3496,7 +3724,20 @@ auto ExprBuilder::CheckCommandRefinements(const cst::Node* where, const CommandS
 
 // `let { a, b: c } = value` evaluates the value once into a local, then binds each name to a field of it.
 // A name that isn't a field of the value is an error where the field is read.
-auto ExprBuilder::BuildBindings(const cst::Binding* binding) -> std::vector<StoreLocalExpr*> {
+auto ExprBuilder::BuildBindings(const cst::Binding* binding, std::vector<DeferExpr*>* deferred)
+    -> std::vector<StoreLocalExpr*> {
+  if (deferred != nullptr) {
+    if (auto scoped_store = TryBuildScopedBinding(binding, *deferred))
+      return {*scoped_store};
+  } else {
+    const auto* annot_named = binding->annotation ? binding->annotation->As<cst::NamedType>() : nullptr;
+    const auto* init_call = binding->value ? binding->value->As<cst::Call>() : nullptr;
+    const auto* init_callee = init_call && init_call->callee ? init_call->callee->As<cst::VarRef>() : nullptr;
+    if ((annot_named && annot_named->name.text == "Scoped") || (init_callee && init_callee->name.text == "scoped")) {
+      Error(binding, "`Scoped<T>` can only be used inside a block `let` binding");
+    }
+  }
+
   if (binding->is_let && binding->pattern == nullptr) {
     const bool annotated_concept =
         binding->annotation != nullptr && concept_resolver_.IsConceptTypeNode(binding->annotation);
@@ -3873,7 +4114,7 @@ auto ExprBuilder::BuildBlock(const cst::Block* block) -> SeqExpr* {
 
   const auto lower_stmt = [&](auto& self, const cst::Node* stmt) -> void {
     if (const auto* binding = stmt->As<cst::Binding>()) {
-      for (const auto store : BuildBindings(binding))
+      for (const auto store : BuildBindings(binding, &deferred))
         body.push_back(store);
     } else if (const auto* rule = stmt->As<cst::SetRule>()) {
       set_rule_tracker_.RejectViewRules(rule, "a block");
@@ -3920,6 +4161,11 @@ auto ExprBuilder::BuildBlock(const cst::Block* block) -> SeqExpr* {
     lower_stmt(lower_stmt, stmt);
 
   Expr* result = block->result ? Build(block->result) : Literal(None::Get());
+  if (const auto* load = result->AsLoadLocal(); load && scoped_locals_.contains(load->GetLocal())) {
+    Error(block->result, "cannot return `Scoped` binding `" + std::string(load->GetLocal()->GetName()->GetData()) +
+                             "` from its enclosing block");
+  }
+
   if (deferred.empty()) {
     body.push_back(result);
     return SeqExpr::New(std::move(body));

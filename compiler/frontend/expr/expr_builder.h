@@ -169,6 +169,7 @@ class ExprBuilder {
       local_soa_types_{};  // local -> qualified element RecordSpec name
   const RecordSpec* expected_soa_spec_ = nullptr;
   std::unordered_map<std::string, std::string> soa_aliases_{};  // e.g. "MyRecordSoA" -> "MyRecord"
+  std::unordered_set<const LocalVariable*> scoped_locals_{};
 
   static inline auto ScopedName(const cst::Name& rhs) -> std::string {
     if (rhs.syntax_context == 0)
@@ -328,6 +329,11 @@ class ExprBuilder {
 
   void Warn(const Span& where, const std::string& message) const;
 
+  auto TryBuildScopedBinding(const cst::Binding* binding, std::vector<DeferExpr*>& deferred)
+      -> std::optional<StoreLocalExpr*>;
+  auto ResolveScopedCloserCall(const cst::Node* where, const cst::Node* inner_type_node, LocalVariable* target_local)
+      -> Expr*;
+
   // An Int (`10`) or a Float (`10.0`).
   auto NumberLiteral(const Span& where, const std::string& text, const bool negate) const -> Object*;
   // Syntax that parses (it is part of v1) but that the Expr IR cannot represent yet.
@@ -348,6 +354,8 @@ class ExprBuilder {
 
   // The properties the rules in force give the View, for the root of `view`'s body: the innermost, latest wins.
   auto ViewRuleProperties() -> NodeExpr::PropertyList;
+  auto BuildBindings(const cst::Binding* binding, std::vector<DeferExpr*>* deferred = nullptr)
+      -> std::vector<StoreLocalExpr*>;
   auto BuildBinding(const cst::Binding* binding) -> StoreLocalExpr*;
   auto BuildDirectives(const std::vector<cst::Directive*>& directives) -> DirectiveList;
   auto BuildType(const cst::Node* node) -> TypeExpr*;
@@ -390,14 +398,10 @@ class ExprBuilder {
   // index or the arguments are only evaluated when `a` isn't None.
   auto BuildOptionalChain(const cst::Node* object, const cst::Node* where,
                           const std::function<Expr*(Expr* object)>& build) -> Expr*;
-  // `let { a, b: c } = value` is a binding of the value followed by one binding per name
-  auto BuildBindings(const cst::Binding* binding) -> std::vector<StoreLocalExpr*>;
   void Destructure(const cst::Node* pattern, const std::string& source, std::vector<StoreLocalExpr*>& out);
-  // `{ p | x: 1, pos.y += 2 }` is a record that spreads `p` and sets the listed fields
   auto BuildRecordUpdate(const cst::RecordUpdate* update) -> Expr*;
   auto BuildUpdateLevel(const cst::Node* base, const std::vector<std::string>& prefix,
                         const std::vector<const cst::UpdateEntry*>& entries) -> Expr*;
-  // `f <| x`, and the shared part of `x |> stage` when the stage has a `_`
   auto BuildPipeBack(const cst::PipeBack* back) -> Expr*;
   auto BuildPipedStage(const cst::Node* value, const cst::Node* stage, const Span& where) -> Expr*;
   void BuildStaticAssert(const cst::StaticAssert* assertion);
