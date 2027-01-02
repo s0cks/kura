@@ -1,0 +1,48 @@
+type Result = {
+  success: Bool = true,
+  message: String?,
+}
+
+fn do-work(): Result -> Result{}
+
+test "test do-work" {
+  let res = do-work()
+  assert(res.success == true)
+  assert(res.message == None)
+}
+
+fn do-work2(): Result ->
+  {
+    success: false,
+    message: "failed",
+  }
+
+test "test do-work2" {
+  let res = do-work2()
+  assert(res.success == false)
+  assert(res.message == "failed")
+}
+
+fn do-work3(success: Bool = false, message: String? = None): Result ->
+  {
+    success:,
+    message:,
+  }
+
+test "test do-work3 defaults" {
+  let res = do-work3()
+  assert(res.success == false)
+  assert(res.message == None)
+}
+
+test "test do-work3, failed with message" {
+  let res = do-work3(message: "failed")
+  assert(res.success == false)
+  assert(res.message == "failed")
+}
+
+test "test do-work3, success" {
+  let res = do-work3(success: true, message: "Hello World")
+  assert(res.success == true)
+  assert(res.message == "Hello World")
+}
