@@ -1243,9 +1243,41 @@ auto TreeBuilder::ParseRecordType() -> Node* {
   const auto open = Next();
   auto* record = New<RecordType>(begin);
   ParseDelimited(K::kRBrace, open.span, [&] {
+    if (record->is_open)
+      ReportHere(DiagnosticCodes::kUnexpectedToken, "fields can't follow a row variable `..` in a record type",
+                 "put the row variable last");
+
+    if (Is(K::kDotDot) || Is(K::kSpread)) {
+      const auto tok = Next();
+      record->is_open = true;
+      if (tok.kind == K::kDotDot) {
+        record->row_name = ParseName("a row variable name");
+      } else if (Is(K::kIdent)) {
+        record->row_name = ParseName("a row variable name");
+      }
+
+      return;
+    }
+
     const auto field_begin = Here();
     auto* field = Field::New(Span(field_begin, field_begin));
     field->is_ghost = AcceptGhostModifier();
+
+    if (Is(K::kUpperIdent) || (Is(K::kIdent) && PeekKind(1) == K::kDot && PeekKind(2) == K::kUpperIdent)) {
+      field->is_embedded = true;
+      field->type = ParseTypeMember();
+      if (auto* named = field->type->As<NamedType>()) {
+        field->name = named->name;
+      } else if (auto* qual = field->type->As<QualifiedType>()) {
+        field->name = qual->member;
+      }
+
+      field->span = SpanFrom(field_begin);
+      record->fields.push_back(field);
+      return;
+    }
+
+    // 3. Normal field: `name: Type` or `name: Type = default`
     field->name = ParseName("a field name");
     field->optional = Accept(K::kQMark);
     Expect(K::kColon);
@@ -1258,12 +1290,43 @@ auto TreeBuilder::ParseRecordType() -> Node* {
     }
 
     field->type = ParseTypeExpr();
+    if (Accept(K::kAssign))
+      field->default_value = ParseExpression();
+
     field->span = SpanFrom(field_begin);
     record->fields.push_back(field);
   });
 
   record->span = SpanFrom(begin);
   return record;
+}
+
+auto TreeBuilder::AtTypedRecordLit() const -> bool {
+  if (!Is(K::kUpperIdent))
+    return false;
+
+  if (PeekKind(1) == K::kLBrace)
+    return true;
+
+  if (PeekKind(1) != K::kLt)
+    return false;
+
+  int depth = 0;
+  for (size_t ahead = 1; ahead < 128; ++ahead) {
+    const auto k = PeekKind(ahead);
+    if (k == K::kEof)
+      return false;
+
+    if (k == K::kLt)
+      depth++;
+    else if (k == K::kGt) {
+      depth--;
+      if (depth == 0)
+        return PeekKind(ahead + 1) == K::kLBrace;
+    }
+  }
+
+  return false;
 }
 
 auto TreeBuilder::ParseFunctionType() -> Node* {
@@ -1930,7 +1993,6 @@ auto TreeBuilder::ParseUnary() -> Node* {
   return ParsePostfix();
 }
 
-// The arguments of a call, up to and including the `)`. A bare `_` is a placeholder: `add(_, 10)`.
 void TreeBuilder::ParseArguments(std::vector<Node*>& args, const Span& opener) {
   FlagScope no_guard(in_guard_, false);
   FlagScope no_contract(in_contract_clause_, false);
@@ -1939,6 +2001,29 @@ void TreeBuilder::ParseArguments(std::vector<Node*>& args, const Span& opener) {
     if (Is(K::kUnderscore) && (PeekKind(1) == K::kComma || PeekKind(1) == K::kRParen)) {
       const auto token = Next();
       args.push_back(Placeholder::New(token.span));
+      return;
+    }
+
+    if (AtPun()) {
+      const auto arg_begin = Here();
+      auto* arg = Arg::New(Span(arg_begin, arg_begin));
+      arg->form = Arg::kPun;
+      arg->value = ParsePun(arg->name);
+      arg->span = SpanFrom(arg_begin);
+      args.push_back(arg);
+      return;
+    }
+
+    if (Is(K::kIdent) && PeekKind(1) == K::kColon) {
+      const auto arg_begin = Here();
+      auto* arg = Arg::New(Span(arg_begin, arg_begin));
+      const auto name_tok = Next();
+      Next();  // ':'
+      arg->form = Arg::kNamed;
+      arg->name = MakeName(name_tok.span, Text(name_tok.span));
+      arg->value = ParseExpression();
+      arg->span = SpanFrom(arg_begin);
+      args.push_back(arg);
       return;
     }
 
@@ -3026,6 +3111,18 @@ auto TreeBuilder::ParsePrimary() -> Node* {
         ExpectClosing(K::kRParen, open.span);
         cast->span = SpanFrom(begin);
         return cast;
+      } else if (!no_brace_pattern_ && AtTypedRecordLit()) {
+        Next();
+        const auto type_name = MakeName(token, name_text);
+        std::vector<Node*> type_args{};
+        ParseTypeArgs(type_args);
+
+        auto* rec = static_cast<RecordLit*>(ParseRecordLiteral());
+        rec->has_name = true;
+        rec->name = type_name;
+        rec->type_args = std::move(type_args);
+        rec->span = SpanFrom(begin);
+        return rec;
       }
 
       Next();
@@ -3423,7 +3520,14 @@ auto TreeBuilder::ParseTopLevelGhostBlock() -> Node* {
 // Parameters up to and including the `)`. `variadic` is set for a trailing
 // `...` when the caller allows one.
 void TreeBuilder::ParseParams(std::vector<Node*>& params, const Span& open, bool* variadic) {
-  enum class ParamPhase : uint8_t { kPositional = 0, kDefaulted = 1, kGhosted = 2, kVariadic = 3 };
+  enum class ParamPhase : uint8_t {
+    kPositional,
+    kDefaulted,
+    kSpread,
+    kGhosted,
+    kVariadic,
+  };
+
   ParamPhase phase = ParamPhase::kPositional;
 
   while (true) {
@@ -3458,30 +3562,42 @@ void TreeBuilder::ParseParams(std::vector<Node*>& params, const Span& open, bool
 
     if (Expect(K::kColon)) {
       if (AcceptGhostModifier()) {
-        if (param->is_ghost) {
+        if (param->is_ghost)
           Report(DiagnosticCodes::kUnexpectedToken, SpanFrom(begin),
                  "redundant `ghost` / `~` on an already ghost parameter", "remove one modifier");
-        }
 
         param->is_ghost = true;
       }
+
+      if (Accept(K::kSpread))
+        param->is_spread = true;
 
       param->type = ParseTypeExpr();
     } else {
       param->type = NewMissing();
     }
 
-    if (Accept(K::kAssign))
+    if (Accept(K::kAssign)) {
+      if (param->is_spread)
+        ReportHere(DiagnosticCodes::kUnexpectedToken, "a spread parameter cannot have its own default value",
+                   "set defaults on the record fields instead");
+
       param->default_value = ParseExpression();
+    }
 
     param->span = SpanFrom(begin);
 
-    const ParamPhase current = param->is_ghost
-                                 ? ParamPhase::kGhosted
-                                 : (param->default_value != nullptr ? ParamPhase::kDefaulted : ParamPhase::kPositional);
+    const ParamPhase current =
+        param->is_ghost
+            ? ParamPhase::kGhosted
+            : (param->is_spread ? ParamPhase::kSpread
+                                : (param->default_value != nullptr ? ParamPhase::kDefaulted : ParamPhase::kPositional));
 
     if (current < phase) {
-      if (phase == ParamPhase::kGhosted) {
+      if (phase == ParamPhase::kSpread && !param->is_ghost) {
+        Report(DiagnosticCodes::kUnexpectedToken, param->span,
+               "non-ghost parameters cannot follow a `...` spread parameter", "put the spread parameter last");
+      } else if (phase == ParamPhase::kGhosted) {
         Report(DiagnosticCodes::kUnexpectedToken, param->span, "non-ghost parameters cannot follow ghost parameters",
                "move this parameter before any `ghost` / `~` parameters");
       } else if (phase == ParamPhase::kDefaulted) {

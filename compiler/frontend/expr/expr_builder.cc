@@ -33,6 +33,16 @@ static inline auto IsBuiltin(const std::string& rhs) -> bool {
   return rhs == "panic" || rhs == "spawn";
 }
 
+static inline auto IsOptionalTypeNode(const cst::Node* node) -> bool {
+  if (!node)
+    return false;
+
+  if (const auto* named = node->As<cst::NamedType>())
+    return named->is_optional || (named->name.text == "Optional" && named->args.size() == 1);
+
+  return false;
+}
+
 void ExprBuilder::Error(const Span& where, const std::string& message) const {
   std::string full_msg = message;
   if (active_expansion_span_.begin != 0 || active_expansion_span_.end != 0) {
@@ -341,11 +351,79 @@ void ExprBuilder::ImportModule(const cst::UseDecl* ctx, const std::string& alias
       command_ops_[op_name] = op_spec;
   }
 
+  for (const auto& [name, spec] : info->records)
+    records_[info->prefix + name] = spec;
+
   for (const auto& [concept_name, concept_spec] : info->concepts)
     concepts_[info->prefix + concept_name] = concept_spec;
 
   for (const auto& sealed_ty : info->sealed_types)
     external_sealed_types_.insert(info->prefix + sealed_ty);
+}
+
+auto ExprBuilder::ResolveRecordSpec(const cst::Node* type_node) const -> const RecordSpec* {
+  if (!type_node)
+    return nullptr;
+
+  if (const auto* named = type_node->As<cst::NamedType>()) {
+    const auto qname = QualifyType(named->name.text);
+    if (const auto it = records_.find(qname); it != records_.end())
+      return &it->second;
+  } else if (const auto* qual = type_node->As<cst::QualifiedType>()) {
+    if (const auto mod_it = module_aliases_.find(qual->qualifier.text); mod_it != module_aliases_.end()) {
+      const auto qname = mod_it->second->prefix + qual->member.GetValue();
+      if (const auto it = records_.find(qname); it != records_.end())
+        return &it->second;
+    }
+  }
+
+  return nullptr;
+}
+
+auto ExprBuilder::BuildRecordWithSpec(const cst::RecordLit* ctx, const RecordSpec* spec) -> Expr* {
+  if (spec == nullptr) {
+    ExprList entries{};
+    for (const auto* entry_node : ctx->entries) {
+      const auto* entry = entry_node->As<cst::Arg>();
+      if (entry->form == cst::Arg::kNamed || entry->form == cst::Arg::kPun) {
+        const auto property = Property::FindOrCreate(String::New(entry->name.text), Type::NoneType());
+        entries.push_back(StorePropertyExpr::New(property, Build(entry->value)));
+      } else if (entry->form == cst::Arg::kSpread) {
+        entries.push_back(SpreadExpr::New(Build(entry->value)));
+      }
+    }
+
+    return RecordExpr::NewOrdered(std::move(entries));
+  }
+
+  bool has_spread = false;
+  std::unordered_map<std::string, Expr*> provided{};
+  ExprList raw_entries{};
+
+  for (const auto* entry_node : ctx->entries) {
+    const auto* entry = entry_node->As<cst::Arg>();
+    if (entry->form == cst::Arg::kSpread) {
+      has_spread = true;
+      raw_entries.push_back(SpreadExpr::New(Build(entry->value)));
+    } else if (entry->form == cst::Arg::kNamed || entry->form == cst::Arg::kPun) {
+      const auto& fname = entry->name.text;
+      if (!spec->resolved_fields.contains(fname))
+        Error(entry, "record '" + spec->qualified_name + "' has no field named '" + fname + "'");
+
+      if (provided.contains(fname))
+        Error(entry, "duplicate field '" + fname + "' in record literal");
+
+      Expr* val = Build(entry->value);
+      provided[fname] = val;
+      const auto property = Property::FindOrCreate(String::New(fname), Type::NoneType());
+      raw_entries.push_back(StorePropertyExpr::New(property, val));
+    }
+  }
+
+  if (has_spread)
+    return RecordExpr::NewOrdered(std::move(raw_entries));
+
+  return BuildRecordFromValues(ctx, spec, provided);
 }
 
 auto ExprBuilder::ResolveCommandName(const cst::Node* type_node) const -> std::optional<std::string> {
@@ -574,17 +652,32 @@ void ExprBuilder::EmitUnusedWarning(const TrackedSymbol& sym) {
   diag.WithSuggestion(MakeAddIgnoreEdit(tree_.GetSource(), diag));
 }
 
+static inline auto ContainsOpenRecordType(const cst::Node* node) -> bool {
+  if (!node)
+    return false;
+
+  if (const auto* rec = node->As<cst::RecordType>())
+    return rec->is_open;
+
+  bool found = false;
+  node->ForEachChild([&](const cst::Node* child) {
+    if (!found && ContainsOpenRecordType(child))
+      found = true;
+  });
+  return found;
+}
+
 auto ExprBuilder::HasConceptParamsOrGenerics(const cst::FnDecl* fn) const -> bool {
   if (!fn->type_params.empty())
     return true;
 
   for (const auto* param_node : fn->params) {
     if (const auto* param = param_node->As<cst::Param>();
-        param && (concept_resolver_.IsConceptTypeNode(param->type) || param->default_value))
+        param && (concept_resolver_.IsConceptTypeNode(param->type) || ContainsOpenRecordType(param->type)))
       return true;
   }
 
-  return false;
+  return ContainsOpenRecordType(fn->result);
 }
 
 void ExprBuilder::EmitLawAssertions(const cst::LawDecl* law, const std::vector<ExprList>& param_samples, size_t idx,
@@ -847,6 +940,8 @@ auto ExprBuilder::BuildItems() -> void {
       } else {
         const auto local = CreateLocal(param->span, param->name.text);
         unused_tracker_.TrackParam(local, param->name, param->is_ghost);
+        if (const auto* rspec = ResolveRecordSpec(param->type))
+          local_record_types_[local] = rspec->qualified_name;
         parameters.push_back({local, BuildType(param->type)});
       }
     }
@@ -1749,13 +1844,100 @@ auto ExprBuilder::BuildType(const Node* node) -> TypeExpr* {
       fields.push_back({field->name.text, BuildType(field->type), field->optional});
     }
 
-    return new RecordTypeExpr(std::move(fields));
+    return new RecordTypeExpr(std::move(fields), record->is_open, record->row_name.text);
   }
 
   if (const auto* function = node->As<cst::FunctionType>())
     return new FunctionTypeExpr(build_all(function->params), BuildType(function->result));
 
   Error(node, "invalid type");
+}
+
+auto ExprBuilder::BuildRecordFromValues(const cst::Node* where, const RecordSpec* spec,
+                                        const std::unordered_map<std::string, Expr*>& provided) -> Expr* {
+  // Check for unknown fields
+  for (const auto& [fname, _] : provided) {
+    if (spec->ambiguous_fields.contains(fname))
+      Error(where, "field '" + fname + "' is ambiguous in record '" + spec->qualified_name + "'");
+    if (!spec->resolved_fields.contains(fname))
+      Error(where, "record '" + spec->qualified_name + "' has no field named '" + fname + "'");
+  }
+
+  ExprList final_entries{};
+  final_entries.reserve(spec->direct_fields.size());
+
+  for (const auto& field : spec->direct_fields) {
+    const auto property = Property::FindOrCreate(String::New(field.name), Type::NoneType());
+
+    if (field.is_embedded) {
+      const RecordSpec* base_spec = ResolveRecordSpec(field.type_node);
+      // Collect all `provided` entries whose access_path starts with `field.name`
+      std::unordered_map<std::string, Expr*> sub_provided{};
+      for (const auto& [fname, val] : provided) {
+        if (fname == field.name)
+          continue;
+        const auto& target_fspec = spec->resolved_fields.at(fname);
+        if (!target_fspec.access_path.empty() && target_fspec.access_path[0] == field.name) {
+          sub_provided[fname] = val;
+        }
+      }
+
+      if (const auto explicit_it = provided.find(field.name); explicit_it != provided.end()) {
+        if (!sub_provided.empty()) {
+          Error(where, "cannot specify both embedded record '" + field.name + "' and its promoted field '" +
+                           sub_provided.begin()->first + "'");
+        }
+        final_entries.push_back(StorePropertyExpr::New(property, explicit_it->second));
+      } else {
+        // Recursively construct `Base{ ... }` with promoted fields + `Base`'s defaults!
+        Expr* nested = BuildRecordFromValues(where, base_spec, sub_provided);
+        final_entries.push_back(StorePropertyExpr::New(property, nested));
+      }
+      continue;
+    }
+
+    if (const auto it = provided.find(field.name); it != provided.end()) {
+      final_entries.push_back(StorePropertyExpr::New(property, it->second));
+    } else if (field.default_value != nullptr) {
+      final_entries.push_back(StorePropertyExpr::New(property, Build(field.default_value)));
+    } else if (field.optional) {
+      final_entries.push_back(StorePropertyExpr::New(property, Literal(None::Get())));
+    } else {
+      Error(where, "missing required field '" + field.name + "' for record '" + spec->qualified_name + "'");
+    }
+  }
+
+  return RecordExpr::NewOrdered(std::move(final_entries));
+}
+
+auto ExprBuilder::ResolveSoaRecordSpec(const cst::Node* type_node) const -> const RecordSpec* {
+  if (!type_node)
+    return nullptr;
+
+  if (const auto* named = type_node->As<cst::NamedType>()) {
+    if (named->name.text == "SoA" && named->args.size() == 1) {
+      const RecordSpec* elem = ResolveRecordSpec(named->args[0]);
+      if (!elem)
+        Error(named, "`SoA<T>` requires `T` to be a known record type");
+      return elem;
+    }
+
+    const auto qname = QualifyType(named->name.text);
+    if (const auto it = soa_aliases_.find(qname); it != soa_aliases_.end()) {
+      if (const auto rec_it = records_.find(it->second); rec_it != records_.end())
+        return &rec_it->second;
+    }
+  } else if (const auto* qual = type_node->As<cst::QualifiedType>()) {
+    if (const auto mod_it = module_aliases_.find(qual->qualifier.text); mod_it != module_aliases_.end()) {
+      const auto qname = mod_it->second->prefix + qual->member.GetValue();
+      if (const auto it = soa_aliases_.find(qname); it != soa_aliases_.end()) {
+        if (const auto rec_it = records_.find(it->second); rec_it != records_.end())
+          return &rec_it->second;
+      }
+    }
+  }
+
+  return nullptr;
 }
 
 auto ExprBuilder::BuildTypeDecl(const cst::TypeDecl* ctx) -> TypeDecl* {
@@ -1769,6 +1951,87 @@ auto ExprBuilder::BuildTypeDecl(const cst::TypeDecl* ctx) -> TypeDecl* {
 
   const auto qname = Qualify(ctx->name.text);
   TypeExpr* lowered_def = BuildType(ctx->type);
+
+  if (const auto* inner_soa = ResolveSoaRecordSpec(ctx->type))
+    soa_aliases_[qname] = inner_soa->qualified_name;
+
+  if (const auto* rec_ty = ctx->type ? ctx->type->As<cst::RecordType>() : nullptr) {
+    std::unordered_set<std::string> ambiguous_fields{};
+
+    RecordSpec spec{
+        .qualified_name = qname,
+        .type_params = params,
+        .is_open = rec_ty->is_open,
+        .row_name = rec_ty->row_name.text,
+    };
+
+    for (const auto* field_node : rec_ty->fields) {
+      const auto* field = field_node->As<cst::Field>();
+      if (!field)
+        continue;
+
+      if (field->is_embedded) {
+        const RecordSpec* base_spec = ResolveRecordSpec(field->type);
+        if (!base_spec)
+          Error(field, "embedded field '" + field->name.text + "' must be a known record type");
+
+        RecordFieldSpec embed_fspec{
+            .name = field->name.text,
+            .type = BuildType(field->type),
+            .type_node = field->type,
+            .default_value = nullptr,
+            .optional = false,
+            .is_embedded = true,
+            .access_path = {field->name.text},
+        };
+        spec.direct_fields.push_back(embed_fspec);
+        spec.resolved_fields[embed_fspec.name] = embed_fspec;
+
+        for (const auto& [promoted_name, base_field] : base_spec->resolved_fields) {
+          if (base_field.is_embedded)
+            continue;
+
+          if (const auto existing = spec.resolved_fields.find(promoted_name);
+              existing != spec.resolved_fields.end() && existing->second.access_path.size() == 1)
+            continue;
+
+          if (spec.resolved_fields.contains(promoted_name)) {
+            ambiguous_fields.insert(promoted_name);
+            continue;
+          }
+
+          RecordFieldSpec promoted = base_field;
+          promoted.access_path.insert(promoted.access_path.begin(), field->name.text);
+          spec.resolved_fields[promoted_name] = std::move(promoted);
+        }
+
+        continue;
+      }
+
+      const bool is_opt = field->optional || IsOptionalTypeNode(field->type);
+      RecordFieldSpec fspec{
+          .name = field->name.text,
+          .type = BuildType(field->type),
+          .type_node = field->type,
+          .default_value = field->default_value,
+          .optional = is_opt,
+          .is_embedded = false,
+          .access_path = {field->name.text},
+      };
+
+      ambiguous_fields.erase(fspec.name);
+      spec.resolved_fields[fspec.name] = fspec;
+      spec.direct_fields.push_back(std::move(fspec));
+    }
+
+    for (const auto& amb : ambiguous_fields)
+      spec.resolved_fields.erase(amb);
+
+    if (!prefix_.empty() && info_ != nullptr)
+      info_->records[ctx->name.text] = spec;
+
+    records_[qname] = std::move(spec);
+  }
 
   if (ctx->is_distinct || ctx->predicate != nullptr) {
     RefinedType spec{
@@ -2102,6 +2365,39 @@ auto ExprBuilder::BuildIndex(const cst::Index* ctx) -> Expr* {
     });
   }
 
+  if (!ctx->optional) {
+    if (const auto* var = ctx->object->As<cst::VarRef>()) {
+      if (const auto* local = GetScope()->GetLocalRecursive(var->name.text)) {
+        if (const auto soa_it = local_soa_types_.find(local); soa_it != local_soa_types_.end()) {
+          const auto& elem_spec = records_.at(soa_it->second);
+
+          LocalsScope gather_scope(this);
+          const auto soa_tmp_name = "%soa" + std::to_string(pipe_count_++);
+          const auto idx_tmp_name = "%soa_idx" + std::to_string(pipe_count_++);
+          auto* soa_local = CreateLocal(ctx->object->span, soa_tmp_name);
+          auto* idx_local = CreateLocal(ctx->index->span, idx_tmp_name);
+
+          ExprList seq{};
+          seq.push_back(StoreLocalExpr::New(soa_local, Build(ctx->object)));
+          seq.push_back(StoreLocalExpr::New(idx_local, Build(ctx->index)));
+
+          std::unordered_map<std::string, Expr*> gathered{};
+          for (const auto& [fname, fspec] : elem_spec.resolved_fields) {
+            if (fspec.is_embedded)
+              continue;
+
+            const auto col_prop = Property::FindOrCreate(String::New(fname), Type::NoneType());
+            Expr* col_seq = GetPropertyExpr::New(LoadLocalExpr::New(soa_local), col_prop, false);
+            gathered[fname] = IndexExpr::New(col_seq, LoadLocalExpr::New(idx_local));
+          }
+
+          seq.push_back(BuildRecordFromValues(ctx, &elem_spec, gathered));
+          return SeqExpr::New(std::move(seq));
+        }
+      }
+    }
+  }
+
   const auto object = Build(ctx->object);
   const auto index = Build(ctx->index);
   if (const auto constant = constant_folder_.Fold(index); constant && constant->kind == Constant::kInt) {
@@ -2191,8 +2487,48 @@ auto ExprBuilder::BuildMember(const cst::Member* ctx) -> Expr* {
     }
   }
 
+  if (const auto* idx_node = ctx->object->As<cst::Index>(); idx_node && !idx_node->optional && !ctx->optional) {
+    if (const auto* var = idx_node->object->As<cst::VarRef>()) {
+      if (const auto* local = GetScope()->GetLocalRecursive(var->name.text)) {
+        if (const auto soa_it = local_soa_types_.find(local); soa_it != local_soa_types_.end()) {
+          const auto& elem_spec = records_.at(soa_it->second);
+          if (!elem_spec.resolved_fields.contains(member))
+            Error(ctx, "record '" + elem_spec.qualified_name + "' has no field named '" + member + "'");
+
+          Expr* soa_obj = Build(idx_node->object);
+          const auto col_prop = Property::FindOrCreate(String::New(member), Type::NoneType());
+          Expr* col_seq = GetPropertyExpr::New(soa_obj, col_prop, false);
+          return IndexExpr::New(col_seq, Build(idx_node->index));
+        }
+      }
+    }
+  }
+
   const auto target = Build(ctx->object);
   const auto property = Property::FindOrCreate(String::New(member), Type::NoneType());
+
+  if (const auto* var = ctx->object->As<cst::VarRef>()) {
+    if (const auto* local = GetScope()->GetLocalRecursive(var->name.text)) {
+      if (const auto ty_it = local_record_types_.find(local); ty_it != local_record_types_.end()) {
+        if (const auto rec_it = records_.find(ty_it->second); rec_it != records_.end()) {
+          if (rec_it->second.ambiguous_fields.contains(member))
+            Error(ctx, "field '" + member + "' is ambiguous in record '" + rec_it->second.qualified_name + "'");
+
+          if (const auto f_it = rec_it->second.resolved_fields.find(member);
+              f_it != rec_it->second.resolved_fields.end() && f_it->second.access_path.size() > 1) {
+            Expr* cur = target;
+            for (size_t i = 0; i < f_it->second.access_path.size(); ++i) {
+              const auto prop = Property::FindOrCreate(String::New(f_it->second.access_path[i]), Type::NoneType());
+              cur = GetPropertyExpr::New(cur, prop, i == 0 ? ctx->optional : false);
+            }
+
+            return cur;
+          }
+        }
+      }
+    }
+  }
+
   return GetPropertyExpr::New(target, property, ctx->optional);
 }
 
@@ -2626,8 +2962,130 @@ auto ExprBuilder::BuildCallExpr(const cst::Call* ctx) -> Expr* {
     }
   }
 
+  if (const auto* var = ctx->callee->As<cst::VarRef>()) {
+    const auto qname = Qualify(var->name.text);
+    if (const auto fn_it = fn_decls_.find(qname); fn_it != fn_decls_.end()) {
+      ExprList args = NormalizeCallArgs(ctx, var->name.text, fn_it->second->params);
+      return BuildCall(Build(ctx->callee), std::move(args), ctx);
+    }
+  }
+
   const auto target = Build(ctx->callee);
   return BuildCall(target, BuildArgs(ctx->args));
+}
+
+auto ExprBuilder::NormalizeCallArgs(const cst::Call* ctx, const std::string& callee_name,
+                                    const std::vector<cst::Node*>& params) -> ExprList {
+  std::vector<const cst::Node*> positional{};
+  std::unordered_map<std::string, const cst::Node*> named{};
+  bool saw_named = false;
+
+  for (const auto* arg_node : ctx->args) {
+    if (const auto* arg = arg_node->As<cst::Arg>()) {
+      if (arg->form == cst::Arg::kNamed || arg->form == cst::Arg::kPun) {
+        saw_named = true;
+        if (!named.emplace(arg->name.text, arg->value).second)
+          Error(arg_node, "duplicate named argument '" + arg->name.text + "' in call to '" + callee_name + "'");
+        continue;
+      }
+    }
+
+    if (saw_named)
+      Error(arg_node, "positional arguments cannot follow named arguments");
+
+    positional.push_back(arg_node);
+  }
+
+  ExprList normalized{};
+  normalized.reserve(params.size());
+
+  for (size_t i = 0; i < params.size(); ++i) {
+    const auto* param = params[i]->As<cst::Param>();
+    const RecordSpec* param_rec = param ? ResolveRecordSpec(param->type) : nullptr;
+
+    // 1. V-Style Record Spread Parameter (`config: ...MyConfig`)
+    if (param && param->is_spread) {
+      if (!param_rec) {
+        Error(param, "spread parameter '" + param->name.text + "' must have a record type");
+      }
+
+      // Allow passing a positional MyConfig directly (`build(cfg)`) OR named fields (`build(success: true, ...)`)
+      if (i < positional.size()) {
+        if (!named.empty())
+          Error(ctx, "cannot mix positional record argument with spread fields for '" + param->name.text + "'");
+        if (positional.size() > i + 1)
+          Error(ctx, "too many positional arguments in call to '" + callee_name + "'");
+
+        const RecordSpec* saved = expected_record_spec_;
+        expected_record_spec_ = param_rec;
+        normalized.push_back(Build(positional[i]));
+        expected_record_spec_ = saved;
+        continue;
+      }
+
+      std::unordered_map<std::string, Expr*> spread_values{};
+      for (auto it = named.begin(); it != named.end();) {
+        const auto& key = it->first;
+        if (param_rec->resolved_fields.contains(key) || param_rec->ambiguous_fields.contains(key)) {
+          const auto& fspec = param_rec->resolved_fields.at(key);
+          const RecordSpec* saved = expected_record_spec_;
+          expected_record_spec_ = ResolveRecordSpec(fspec.type_node);
+          spread_values[key] = Build(it->second);
+          expected_record_spec_ = saved;
+          it = named.erase(it);
+        } else {
+          ++it;
+        }
+      }
+
+      normalized.push_back(BuildRecordFromValues(ctx, param_rec, spread_values));
+      continue;
+    }
+
+    // 2. Standard / Defaulted Parameter
+    const auto build_with_expected = [&](const cst::Node* expr_node) -> Expr* {
+      const RecordSpec* saved = expected_record_spec_;
+      expected_record_spec_ = param_rec;
+      Expr* built = Build(expr_node);
+      expected_record_spec_ = saved;
+      return built;
+    };
+
+    if (i < positional.size()) {
+      if (!param->name.missing && named.contains(param->name.text))
+        Error(ctx, "argument '" + param->name.text + "' passed both positionally and by name");
+
+      normalized.push_back(build_with_expected(positional[i]));
+      continue;
+    }
+
+    if (!param->name.missing) {
+      if (const auto it = named.find(param->name.text); it != named.end()) {
+        normalized.push_back(build_with_expected(it->second));
+        named.erase(it);
+        continue;
+      }
+    }
+
+    if (param->default_value != nullptr) {
+      normalized.push_back(build_with_expected(param->default_value));
+      continue;
+    }
+
+    Error(ctx, "missing required argument '" + param->name.text + "' in call to '" + callee_name + "'");
+  }
+
+  if (positional.size() > params.size()) {
+    Error(ctx, std::format("function `{}` expects at most {} argument(s), got {}", callee_name, params.size(),
+                           positional.size()));
+  }
+
+  if (!named.empty()) {
+    const auto& unknown = named.begin()->first;
+    Error(ctx, "unknown argument or spread field '" + unknown + "' in call to '" + callee_name + "'");
+  }
+
+  return normalized;
 }
 
 auto ExprBuilder::BuildGiven(const cst::GivenExpr* ctx) -> Expr* {
@@ -2780,19 +3238,44 @@ auto ExprBuilder::BuildLambda(const cst::Lambda* lambda) -> Expr* {
 }
 
 auto ExprBuilder::BuildRecord(const cst::RecordLit* ctx) -> Expr* {
-  ExprList entries{};
-  for (const auto* entry_node : ctx->entries) {
-    const auto* entry = entry_node->As<cst::Arg>();
-    if (entry->form == cst::Arg::kNamed || entry->form == cst::Arg::kPun) {
-      // a pun, `{ width, }`, has the name's own value as its value
-      const auto property = Property::FindOrCreate(String::New(entry->name.text), Type::NoneType());
-      entries.push_back(StorePropertyExpr::New(property, Build(entry->value)));
-    } else if (entry->form == cst::Arg::kSpread) {
-      entries.push_back(SpreadExpr::New(Build(entry->value)));
+  const RecordSpec* spec = expected_record_spec_;
+  const RecordSpec* saved_expected = expected_record_spec_;
+  expected_record_spec_ = nullptr;
+
+  if (ctx->has_name) {
+    const auto qname = QualifyType(ctx->name.text);
+    const auto it = records_.find(qname);
+    if (it == records_.end()) {
+      expected_record_spec_ = saved_expected;
+      Error(ctx, "unknown record type '" + ctx->name.text + "'");
     }
+
+    spec = &it->second;
   }
 
-  return RecordExpr::NewOrdered(std::move(entries));
+  if (expected_soa_spec_ != nullptr) {
+    const RecordSpec* soa_spec = expected_soa_spec_;
+    expected_soa_spec_ = nullptr;
+    expected_record_spec_ = saved_expected;
+
+    if (!ctx->entries.empty())
+      Error(ctx, "`SoA<" + soa_spec->qualified_name + ">` must be initialized with empty `{}`");
+
+    ExprList cols{};
+    for (const auto& [fname, fspec] : soa_spec->resolved_fields) {
+      if (fspec.is_embedded)
+        continue;
+
+      const auto prop = Property::FindOrCreate(String::New(fname), Type::NoneType());
+      cols.push_back(StorePropertyExpr::New(prop, ListExpr::New({})));
+    }
+
+    return RecordExpr::NewOrdered(std::move(cols));
+  }
+
+  Expr* result = BuildRecordWithSpec(ctx, spec);
+  expected_record_spec_ = saved_expected;
+  return result;
 }
 
 auto ExprBuilder::IsSealedConceptNode(const cst::Node* type_node) const -> bool {
@@ -2836,7 +3319,16 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
                                     "` can only be bound to a `concept` type (for example `let " + binding->name.text +
                                     ": MyConcept<T> = ...`)");
 
+    const RecordSpec* prev_expected = expected_record_spec_;
+    const RecordSpec* prev_soa = expected_soa_spec_;
+    if (binding->annotation != nullptr) {
+      expected_record_spec_ = ResolveRecordSpec(binding->annotation);
+      expected_soa_spec_ = ResolveSoaRecordSpec(binding->annotation);
+    }
+
     auto value = Build(binding->value);
+    expected_record_spec_ = prev_expected;
+    expected_soa_spec_ = prev_soa;
     if (auto* chan_new = value->AsChanNew(); chan_new && binding->annotation != nullptr) {
       if (const auto* chan_annot = binding->annotation->As<cst::ChanType>()) {
         chan_new->SetElement(BuildType(chan_annot->inner));
@@ -2847,6 +3339,22 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
       value = type_refiner_.EnforceRefinement(binding->value, binding->annotation, value);
 
     const auto local = DeclareLocal(binding->name.span, scoped_name);
+
+    if (binding->annotation != nullptr) {
+      if (const auto* soa_spec = ResolveSoaRecordSpec(binding->annotation))
+        local_soa_types_[local] = soa_spec->qualified_name;
+    }
+
+    if (binding->annotation != nullptr) {
+      if (const auto* rspec = ResolveRecordSpec(binding->annotation))
+        local_record_types_[local] = rspec->qualified_name;
+    } else if (const auto* rec_lit = binding->value ? binding->value->As<cst::RecordLit>() : nullptr;
+               rec_lit && rec_lit->has_name) {
+      const auto qname = QualifyType(rec_lit->name.text);
+      if (records_.contains(qname))
+        local_record_types_[local] = qname;
+    }
+
     unused_tracker_.TrackLocal(local, binding->name, binding->is_ghost || ghost_.InGhostContext());
     store = StoreLocalExpr::New(local, value);
     store->SetAnnotation(BuildType(binding->annotation));
@@ -2860,6 +3368,22 @@ auto ExprBuilder::BuildBinding(const cst::Binding* binding) -> StoreLocalExpr* {
 
     const auto value = Build(binding->value);
     const auto local = DeclareLocal(binding->name.span, scoped_name);
+
+    if (binding->annotation != nullptr) {
+      if (const auto* soa_spec = ResolveSoaRecordSpec(binding->annotation))
+        local_soa_types_[local] = soa_spec->qualified_name;
+    }
+
+    if (binding->annotation != nullptr) {
+      if (const auto* rspec = ResolveRecordSpec(binding->annotation))
+        local_record_types_[local] = rspec->qualified_name;
+    } else if (const auto* rec_lit = binding->value ? binding->value->As<cst::RecordLit>() : nullptr;
+               rec_lit && rec_lit->has_name) {
+      const auto qname = QualifyType(rec_lit->name.text);
+      if (records_.contains(qname))
+        local_record_types_[local] = qname;
+    }
+
     store = StoreLocalExpr::New(local, value);
     if (const auto constant = constant_folder_.Fold(value))
       constant_folder_.Bind(local, *constant);
@@ -2897,10 +3421,25 @@ auto ExprBuilder::SubstituteTypeParams(TypeExpr* type, const std::unordered_map<
 
   if (const auto* rec = type->AsRecord()) {
     std::vector<RecordTypeExpr::Field> fields{};
-    for (const auto& f : rec->GetFields())
+    std::unordered_set<std::string> seen{};
+    for (const auto& f : rec->GetFields()) {
+      seen.insert(f.name);
       fields.push_back({f.name, SubstituteTypeParams(f.type, sub), f.optional});
+    }
 
-    return new RecordTypeExpr(std::move(fields));
+    if (rec->IsOpen() && !rec->GetRowVar().empty()) {
+      if (const auto it = sub.find(rec->GetRowVar()); it != sub.end() && it->second != nullptr) {
+        if (const auto* residual = it->second->AsRecord()) {
+          for (const auto& rf : residual->GetFields()) {
+            if (seen.insert(rf.name).second)
+              fields.push_back(rf);
+          }
+          return new RecordTypeExpr(std::move(fields), residual->IsOpen(), residual->GetRowVar());
+        }
+      }
+    }
+
+    return new RecordTypeExpr(std::move(fields), rec->IsOpen(), rec->GetRowVar());
   }
 
   if (const auto* chan = type->AsChan()) {
@@ -3087,9 +3626,48 @@ auto ExprBuilder::BuildPropagateError(const cst::PropagateError* node) -> Expr* 
 }
 
 auto ExprBuilder::BuildRecordUpdate(const cst::RecordUpdate* update) -> Expr* {
+  const RecordSpec* base_spec = nullptr;
+  if (const auto* var = update->base ? update->base->As<cst::VarRef>() : nullptr) {
+    if (const auto* local = GetScope()->GetLocalRecursive(var->name.text)) {
+      if (const auto ty_it = local_record_types_.find(local); ty_it != local_record_types_.end()) {
+        if (const auto rec_it = records_.find(ty_it->second); rec_it != records_.end())
+          base_spec = &rec_it->second;
+      }
+    }
+  }
+
+  std::vector<std::unique_ptr<cst::UpdateEntry>> expanded_storage{};
   std::vector<const cst::UpdateEntry*> entries{};
-  for (const auto* entry : update->entries)
-    entries.push_back(entry->As<cst::UpdateEntry>());
+  entries.reserve(update->entries.size());
+
+  for (const auto* entry_node : update->entries) {
+    const auto* entry = entry_node->As<cst::UpdateEntry>();
+    if (base_spec != nullptr && !entry->path.empty()) {
+      const auto& head = entry->path[0].text;
+      if (base_spec->ambiguous_fields.contains(head))
+        Error(entry, "field '" + head + "' is ambiguous in record '" + base_spec->qualified_name + "'");
+
+      if (const auto f_it = base_spec->resolved_fields.find(head);
+          f_it != base_spec->resolved_fields.end() && f_it->second.access_path.size() > 1) {
+        auto rewritten = std::make_unique<cst::UpdateEntry>();
+        rewritten->span = entry->span;
+        rewritten->op = entry->op;
+        rewritten->op_span = entry->op_span;
+        rewritten->value = entry->value;
+        for (const auto& seg : f_it->second.access_path)
+          rewritten->path.push_back(cst::Name{.span = entry->path[0].span, .text = seg, .missing = false});
+
+        for (size_t i = 1; i < entry->path.size(); ++i)
+          rewritten->path.push_back(entry->path[i]);
+
+        entries.push_back(rewritten.get());
+        expanded_storage.push_back(std::move(rewritten));
+        continue;
+      }
+    }
+
+    entries.push_back(entry);
+  }
 
   return BuildUpdateLevel(update->base, {}, entries);
 }

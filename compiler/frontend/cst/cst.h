@@ -19,12 +19,6 @@
 #include "runtime/pipe.h"
 
 namespace kura::cst {
-// The syntax tree is *only* syntax: it mirrors what was written, keeps a Span
-// on everything, and knows nothing about scopes, types or C headers. Name
-// resolution and the rest of the meaning live in the ExprBuilder, which walks
-// this tree. That split is what lets the LSP get a tree (with ErrorNodes in the
-// broken places) out of a file that doesn't compile.
-//
 // clang-format off
 #define FOR_EACH_DECL_NODE(V) \
   V(Module)                   \
@@ -421,6 +415,7 @@ struct Param : Node {
   Node* type = nullptr;
   Node* pattern = nullptr;
   Node* default_value = nullptr;
+  bool is_spread = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, type);
@@ -436,11 +431,14 @@ struct Field : Node {
   DEFINE_NODE(Field);
   Name name{};
   Node* type = nullptr;
+  Node* default_value = nullptr;
   bool optional = false;
   bool is_ghost = false;
+  bool is_embedded = false;
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::Visit(fn, type);
+    detail::Visit(fn, default_value);
   }
 };
 static_assert(HasName<Field>);
@@ -757,6 +755,8 @@ struct NoneType : Node {
 struct RecordType : Node {
   DEFINE_NODE(RecordType)
   std::vector<Node*> fields{};  // Field
+  bool is_open = false;
+  Name row_name{};
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, fields);
@@ -895,10 +895,16 @@ struct TuplePattern : Node {
 // `{ name: value, ...rest }`; the entries are named or spread Args
 struct RecordLit : Node {
   DEFINE_NODE(RecordLit)
+  Name name{};
+  bool has_name = false;
+  std::vector<Node*> type_args{};
+  Node* base = nullptr;
   std::vector<Node*> entries{};
 
   void ForEachChild(const NodeFn& fn) const override {
     detail::VisitAll(fn, entries);
+    detail::VisitAll(fn, type_args);
+    detail::Visit(fn, base);
   }
 };
 

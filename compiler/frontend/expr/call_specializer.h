@@ -2,13 +2,21 @@
 #define KURA_CALL_SPECIALIZER_H
 
 #include "compiler/frontend/cst/cst.h"
+#include "compiler/frontend/expr/record_spec.h"
 
 namespace kura::expr {
 class Expr;
 class ExprBuilder;
 class CallSpecializer {
+  struct InferredRecordShape {
+    std::vector<std::string> field_names{};
+    const RecordSpec* spec = nullptr;
+  };
+
  private:
   ExprBuilder* owner_;
+
+  auto InferArgRecordShape(ExprBuilder* owner, Expr* arg_expr) -> std::optional<InferredRecordShape>;
 
  public:
   CallSpecializer(ExprBuilder* owner) :

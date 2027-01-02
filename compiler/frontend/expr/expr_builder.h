@@ -23,6 +23,7 @@
 #include "compiler/frontend/expr/expr.h"
 #include "compiler/frontend/expr/ghost.h"
 #include "compiler/frontend/expr/module_builder.h"
+#include "compiler/frontend/expr/record_spec.h"
 #include "compiler/frontend/expr/set_rule_tracker.h"
 #include "compiler/frontend/expr/test_builder.h"
 #include "compiler/frontend/expr/type_refiner.h"
@@ -118,6 +119,7 @@ class ExprBuilder {
   friend class BenchmarkBuilder;
   friend class BenchmarkScope;
   friend class TypeRefiner;
+  friend class CallSpecializer;
 
  private:
   ModuleBuilder* owner_;
@@ -131,6 +133,9 @@ class ExprBuilder {
   SetRuleTracker set_rule_tracker_;
   CallSpecializer call_specializer_;
   TypeRefiner type_refiner_;
+  std::unordered_map<std::string, RecordSpec> records_{};
+  std::unordered_map<const LocalVariable*, std::string> local_record_types_{};
+  const RecordSpec* expected_record_spec_ = nullptr;
   std::unordered_set<std::string> external_sealed_types_{};
   std::unordered_set<std::string> function_names_{};
   std::unordered_set<std::string> use_aliases_{};
@@ -160,6 +165,10 @@ class ExprBuilder {
   std::vector<PendingLawCheck> pending_law_checks_{};
   Span active_expansion_span_{};
   std::string active_macro_name_{};
+  std::unordered_map<const LocalVariable*, std::string>
+      local_soa_types_{};  // local -> qualified element RecordSpec name
+  const RecordSpec* expected_soa_spec_ = nullptr;
+  std::unordered_map<std::string, std::string> soa_aliases_{};  // e.g. "MyRecordSoA" -> "MyRecord"
 
   static inline auto ScopedName(const cst::Name& rhs) -> std::string {
     if (rhs.syntax_context == 0)
@@ -189,6 +198,10 @@ class ExprBuilder {
 
   void MarkSymbolRead(const LocalVariable* local);
   void EmitUnusedWarning(const TrackedSymbol& sym);
+
+  auto ResolveSoaRecordSpec(const cst::Node* type_node) const -> const RecordSpec*;
+  auto BuildRecordFromValues(const cst::Node* where, const RecordSpec* spec,
+                             const std::unordered_map<std::string, Expr*>& provided) -> Expr*;
 
   std::unordered_set<std::string> distinct_types_{};
   std::unordered_map<std::string, const cst::FnDecl*> fn_decls_{};
@@ -417,6 +430,11 @@ class ExprBuilder {
   // local; redefinition from a nested block shadows it for that block only.
   auto DeclareLocal(const Span& where, const std::string& name) -> LocalVariable*;
   auto CreateLocal(const Span& where, const std::string& name) -> LocalVariable*;
+
+  auto ResolveRecordSpec(const cst::Node* type_node) const -> const RecordSpec*;
+  auto BuildRecordWithSpec(const cst::RecordLit* ctx, const RecordSpec* spec) -> Expr*;
+  auto NormalizeCallArgs(const cst::Call* ctx, const std::string& callee, const std::vector<cst::Node*>& params)
+      -> ExprList;
 
   // The text of a node, as it was written.
   auto TextOf(const cst::Node* node) const -> std::string {

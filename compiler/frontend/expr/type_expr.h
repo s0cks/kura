@@ -137,14 +137,26 @@ class RecordTypeExpr : public TypeExpr {
 
  private:
   std::vector<Field> fields_;
+  bool is_open_ = false;
+  std::string row_name_{};
 
  public:
-  explicit RecordTypeExpr(const std::vector<Field> fields) :
-    fields_(std::move(fields)) {}
+  explicit RecordTypeExpr(const std::vector<Field> fields, bool is_open = false, std::string row_name = {}) :
+    fields_(std::move(fields)),
+    is_open_(is_open),
+    row_name_(std::move(row_name)) {}
   ~RecordTypeExpr() override = default;
 
   auto GetFields() const -> const std::vector<Field>& {
     return fields_;
+  }
+
+  auto IsOpen() const -> bool {
+    return is_open_;
+  }
+
+  auto GetRowVar() const -> const std::string& {
+    return row_name_;
   }
 
   auto ToString() const -> std::string override {
@@ -153,6 +165,14 @@ class RecordTypeExpr : public TypeExpr {
     for (size_t i = 0; i < fields_.size(); i++)
       ss << (i ? ", " : "") << fields_[i].name << (fields_[i].optional ? "?" : "") << ": "
          << fields_[i].type->ToString();
+
+    if (is_open_) {
+      if (!fields_.empty())
+        ss << ", ";
+
+      ss << ".." << row_name_;
+    }
+
     ss << " }";
     return ss.str();
   }

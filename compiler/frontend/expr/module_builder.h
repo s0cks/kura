@@ -13,6 +13,7 @@
 #include "compiler/frontend/cst/parser.h"
 #include "compiler/frontend/expr/concept.h"
 #include "compiler/frontend/expr/expr.h"
+#include "compiler/frontend/expr/record_spec.h"
 #include "compiler/frontend/expr/witness.h"
 #include "runtime/local_scope.h"
 
@@ -53,6 +54,8 @@ struct ModuleInfo {
   std::unordered_set<std::string> ghost_bindings{};
   std::unordered_set<std::string> ghost_types{};
   std::unordered_map<std::string, std::unordered_set<std::string>> ghost_record_fields{};
+
+  std::unordered_map<std::string, RecordSpec> records{};
 };
 
 struct ModuleBuildContext {

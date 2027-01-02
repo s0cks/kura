@@ -217,6 +217,7 @@ class TreeBuilder {
   auto ParseComprehensionTail(Node* element) -> ForExpr*;
   auto AtRecordStart() const -> bool;
   auto AtRecordUpdateStart() const -> bool;
+  auto AtTypedRecordLit() const -> bool;
 
   auto AcceptGhostModifier() -> bool {
     if (!IsGhostModifier())
