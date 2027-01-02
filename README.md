@@ -38,7 +38,13 @@ Kura is engineered to solve these friction points by providing:
 A complete counter implementation in Kura follows the Model-View-Update (MVU) pattern:
 
 ```kura
-type Message = Increment | Decrement | Reset | Set(Int) | Resized(Size) | Append(Int) | InitValue(String)
+type Message = Increment
+  | Decrement
+  | Reset
+  | Set(Int)
+  | Resized(Size)
+  | Append(Int)
+  | InitValue(String)
 
 type State = {
   value: Int,
@@ -104,7 +110,10 @@ test "test decrement" {
 fn counter-buttons(): Node =>
   set text(size: 24px, 
            text-align: "center")
-  set button(justify: "center", padding: 16px, fill: rgb(255, 252, 240), radius: 16px)
+  set button(justify: "center",
+             padding: 16px,
+             fill: rgb(255, 252, 240),
+             radius: 16px)
 
   #fragment{
     #button(on-click: Increment){
@@ -120,13 +129,19 @@ fn counter-buttons(): Node =>
 fn row(label: String): Node =>
   set text(size: 24px)
 
-  #block(width: 100%, direction: "row", justify: "center", padding: 4px){
+  #block(width: 100%,
+         direction: "row",
+         justify: "center",
+         padding: 4px){
     #text(label)
   }
 
 fn view(state: State): Node => {
   set text(size: 24px)
-  set button(justify: "center", padding: 16px, fill: rgb(255, 252, 240), radius: 16px)
+  set button(justify: "center",
+             padding: 16px,
+             fill: rgb(255, 252, 240),
+             radius: 16px)
   set block(gap: 16px, padding: 32px, justify: "center")
   set line(fill: rgb(67, 133, 190))
 
@@ -152,7 +167,11 @@ fn view(state: State): Node => {
       set block(direction: "row")
 
       #block(gap: 16px){
-        #input(size: 24px, grow: 1, placeholder: "Init value...", on-input: InitValue, state.message)
+        #input(size: 24px,
+               grow: 1,
+               placeholder: "Init value...",
+               on-input: InitValue,
+               state.message)
 
         #button(shrink: 0){
           #text("Set")
@@ -194,92 +213,6 @@ fn view(state: State): Node => {
 
 ![Counter Demo](./assets/counter-demo.gif)
 
-## Host Integration
-
-> ***Warning*** Subject to change.
-
-Here is a simple example of how Kura integrates with an engine loop:
-
-```cpp
-#include "kura.h"
-#include "counter.h" // from the counter example above
-
-Counter* counter = NewCounter();
-while(running) {
-  KuraSend(counter, NewInputEvent());
-  KuraUpdate(counter, delta_time);
-  KuraRender(counter);
-}
-```
-
-## Examples
-
-> The following example is ran using the headless renderer, and therefore don't draw any graphics.
-
-### A simple example
-
-The following example demonstrates how UI becomes a first class citizen of the language and allows
-mixing of UI content and logic in the same blocks while compiling down to flat sequences of render commands:
-
-```kura
-fn view(count: Int): Node => {
-  let text = if count > 1 { "Done" } else { "Hello World" }
-  #button{
-    #text(text)
-  }
-}
-```
-
-```text
-$ kura examples/hello-world.kui --run view 1
-compilation finished in 31ms
-kura_rt_fill_rect()
-kura_rt_render_text("Hello World")
-finished in 82us
-```
-
-```text
-$ kura examples/hello-world.kui --run view 11
-compilation finished in 8ms
-kura_rt_fill_rect()
-kura_rt_render_text("Done")
-finished in 82us
-```
-
-### C Interoperability
-
-The following example demonstrates Kura's robust C interoperability - inspired by Zig:
-
-```kura
-use "stdio.h"
-
-type Position = {
-  x: Float,
-  y: Float,
-}
-
-type Rect = {
-  pos: Position,
-  width: Float,
-  height: Float,
-}
-
-fn apply-print-rect(rect: Rect) =>
-  stdio.printf("%lf, %lf, %lf, %lf\n", rect.pos.x, rect.pos.y, rect.width, rect.height)
-
-fn print-rect(x: Float, y: Float, w: Float, h: Float) =>
-  apply-print-rect({ width: w, height: h } + { pos: { x: x, y: y }})
-```
-
-```text
-$ kura examples/test-ffi.kui --run print-rect 10.0 10.0 240.0 120.0
-compilation finished in 28ms
-10.000000, 10.000000, 240.000000, 120.000000
-=> 45  (30us)
-```
-
-See [examples/](examples/)
-
 ## Docs
 
 Checkout the [docs/](https://s0cks.github.io/kura/getting-started).
@@ -291,4 +224,5 @@ Checkout the [docs/](https://s0cks.github.io/kura/getting-started).
 
 ## License
 
-Kura is distributed under the MIT license. See [LICENSE](LICENSE) for more details.
+Kura is distributed under the MIT license.
+See [LICENSE](LICENSE) for more details.
